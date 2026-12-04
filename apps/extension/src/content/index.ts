@@ -377,7 +377,7 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
       }
       return {
         kind: action.kind, ...(target ? { targetRef: getElementRef(target) } : {}), dispatched: true, verified: true,
-        verification: `The requested ${action.field} value was extracted from the referenced element.`,
+        verification: `The requested ${action.field} value was extracted successfully.`,
         extractedValue, urlAfter: location.href
       };
     }
