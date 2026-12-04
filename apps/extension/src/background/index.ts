@@ -12,7 +12,7 @@ import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
 import { createOpenAICompatibleClient } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
-import { appendAgentJournalEvent, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns, AGENT_JOURNAL_KEY, AGENT_JOURNAL_LIMIT, type AgentJournalRecord } from "../shared/agent-journal";
+import { appendAgentJournalEvent, appendAgentPlan, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns, AGENT_JOURNAL_KEY, AGENT_JOURNAL_LIMIT, type AgentJournalRecord } from "../shared/agent-journal";
 
 const activeWorkflows = new Map<string, AbortController>();
 const activeAgentJournals = new Map<string, AgentJournalRecord>();
@@ -186,6 +186,22 @@ async function runConversationalAgent(
     const [snapshot, rawTabs, focusedWindow] = await Promise.all([getSnapshotAfterNavigation(currentTabId), chrome.tabs.query({}), chrome.windows.getLastFocused()]);
     const tabs = rawTabs.map((tab) => toTabSummary(tab, focusedWindow.id)).filter((tab): tab is TabSummary => tab !== null);
     const plan = await draftWorkflow(request.instruction, snapshot, client, undefined, history, true, tabs);
+    const currentJournal = activeAgentJournals.get(request.runId);
+    if (currentJournal) {
+      const planned = appendAgentPlan(currentJournal, {
+        round: round + 1,
+        steps: plan.steps.map((step) => ({
+          id: step.id,
+          kind: step.action.kind,
+          ...("elementRef" in step.action && step.action.elementRef ? { targetRef: step.action.elementRef } : {}),
+          ...(step.action.kind === "extract" ? { field: step.action.field } : {}),
+          ...(step.saveAs ? { saveAs: step.saveAs } : {})
+        })),
+        browserOperations: (plan.browserActions ?? []).map((action) => ({ kind: action.kind, ...("tabId" in action ? { tabId: action.tabId } : {}) }))
+      });
+      activeAgentJournals.set(request.runId, planned);
+      await saveAgentJournal(planned);
+    }
     responseText = plan.response ?? "";
 
     let contextChanged = false;
