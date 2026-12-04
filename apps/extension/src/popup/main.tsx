@@ -181,6 +181,11 @@ function Popup() {
     const action = step.action;
     setTargetRef("elementRef" in action ? action.elementRef || "" : "");
     if (action.kind === "extract") {
+      if (action.field === "attribute") {
+        setStatus("Attribute extraction editing is not yet available in the popup.");
+        setEditingStepId("");
+        return;
+      }
       setActionKind("extract");
       setExtractField(action.field);
       setSaveAs(step.saveAs || "result");
