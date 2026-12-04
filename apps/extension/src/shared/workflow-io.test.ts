@@ -29,7 +29,7 @@ describe("workflow import/export", () => {
 
   it("rejects malformed or unsafe actions", () => {
     const malformed = { ...workflow, steps: [{ id: "bad", action: { kind: "click" } }] };
-    expect(() => parseWorkflowExport(createWorkflowExport([malformed as unknown as PortableWorkflow]))).toThrow("elementRef");
+    expect(() => parseWorkflowExport(createWorkflowExport([malformed as unknown as PortableWorkflow]))).toThrow("element target");
   });
 
   it("accepts valid indexed element targets", () => {
@@ -44,6 +44,6 @@ describe("workflow import/export", () => {
 
   it("rejects empty or oversized imports", () => {
     expect(() => parseWorkflowExport(createWorkflowExport([]))).toThrow("between 1 and 100");
-    expect(() => parseWorkflowExport({ format: "omnibrowse-workflows", version: 1, workflows: Array(101).fill(workflow) })).toThrow("between 1 and 100");
+    expect(() => parseWorkflowExport({ format: "omnibrowse-workflows", version: 1, exportedAt: "2026-12-04T10:00:00.000Z", workflows: Array(101).fill(workflow) })).toThrow("between 1 and 100");
   });
 });
