@@ -251,8 +251,11 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
   if (action.kind === "press") {
     if (action.elementRef !== undefined || action.elementIndex !== undefined) target = getTarget(action);
     else target = document.activeElement ?? undefined;
-  } else if (action.kind === "extract" && (action.field === "page-text" || action.field === "page-title" || action.field === "url")) {
+  } else if (action.kind === "extract") {
     // Page-level extraction does not require an element reference.
+    if (action.field !== "page-text" && action.field !== "page-title" && action.field !== "url") {
+      target = getTarget(action);
+    }
   } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
     target = getTarget(action);
   }
