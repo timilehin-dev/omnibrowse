@@ -122,7 +122,6 @@ function describeElement(element: Element, index: number): InteractiveElement {
     item.name = element.name || undefined;
     item.placeholder = element instanceof HTMLTextAreaElement ? element.placeholder || undefined : undefined;
     item.required = element.required;
-    if (element instanceof HTMLSelectElement) item.checked = undefined;
   } else {
     const name = element.getAttribute("name");
     const placeholder = element.getAttribute("placeholder");
@@ -202,10 +201,10 @@ function executeAction(action: PageAction): PageActionResult {
       }
       if (target instanceof HTMLElement && target.isContentEditable) {
         target.focus();
-        if (action.clearFirst !== false) target.textContent = "";
-        target.textContent = (target.textContent ?? "") + action.value;
+        const nextText = (action.clearFirst === false ? target.textContent ?? "" : "") + action.value;
+        target.textContent = nextText;
         target.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: action.value }));
-        const verified = target.textContent === (action.clearFirst === false ? (target.textContent ?? "").slice(0, -action.value.length) + action.value : action.value);
+        const verified = target.textContent === nextText;
         return {
           kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified,
           verification: "Text was written and an input event was dispatched to the contenteditable element.",
