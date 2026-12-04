@@ -36,7 +36,9 @@
 - Run the current workflow against the active tab and inspect step-level results and extracted variables.
 - Chrome validation completed: the builder successfully extracted a live page title and stored it as a workflow variable.
 - Added step editing for supported action types, workflow duplication and a local execution history showing the latest 20 runs.
-- Next: validate editing, duplication and history in Chrome; then add robust workflow import/export and natural-language workflow drafting.
+- Chrome validation completed: step editing and workflow duplication work. Basic extraction workflows are also validated.
+- Manual testing of click, typing, selection, scrolling and other interaction actions is deferred until AI workflow generation is available, so these can be tested through AI-generated tasks.
+- Next: add robust workflow import/export, then natural-language workflow drafting. Validate remaining interaction actions during AI integration.
 
 ## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
