@@ -147,6 +147,7 @@ export async function draftWorkflow(
   return {
     ...validated,
     id: `ai-draft-${Date.now()}`,
-    steps: validated.steps as WorkflowStep[]
+    steps: validated.steps as WorkflowStep[],
+    response: responseText
   };
 }
