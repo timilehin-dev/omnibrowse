@@ -2,12 +2,13 @@
   "manifest_version": 3,
   "name": "OmniBrowse",
   "version": "0.1.0",
-  "description": "Local-first natural-language browser automation.",
+  "description": "Local-first conversational browser automation.",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
-    "tabs"
+    "tabs",
+    "sidePanel"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -17,7 +18,6 @@
   "optional_permissions": [
     "debugger",
     "downloads",
-    "sidePanel",
     "webNavigation"
   ],
   "host_permissions": [
@@ -29,8 +29,10 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Open OmniBrowse",
-    "default_popup": "src/popup/index.html"
+    "default_title": "Open OmniBrowse"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
   },
   "content_scripts": [
     {
