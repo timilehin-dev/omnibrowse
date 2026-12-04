@@ -55,6 +55,27 @@ export type PageAction =
   | { kind: "wait"; condition: "element-visible" | "element-hidden" | "text-present" | "url-contains"; elementRef?: string; value?: string; timeoutMs?: number }
   | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number };
 
+export type WorkflowStep = {
+  id: string;
+  label?: string;
+  action: PageAction;
+  /** Continue to later steps if this step fails. Defaults to false. */
+  continueOnError?: boolean;
+};
+
+export type WorkflowRunResult = {
+  runId: string;
+  status: "completed" | "failed" | "cancelled";
+  steps: Array<{
+    stepId: string;
+    status: "succeeded" | "failed" | "skipped";
+    result?: PageActionResult;
+    error?: string;
+  }>;
+  startedAt: string;
+  finishedAt: string;
+};
+
 export type BrowserRequest =
   | { type: "BROWSER_GET_TABS" }
   | { type: "BROWSER_GET_ACTIVE_TAB" }
@@ -66,14 +87,16 @@ export type BrowserRequest =
   | { type: "BROWSER_ACTIVATE_TAB"; tabId: number }
   | { type: "BROWSER_CLOSE_TAB"; tabId: number }
   | { type: "BROWSER_GET_SNAPSHOT"; tabId: number }
-  | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction };
+  | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction }
+  | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
+  | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string };
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | { executed: true } }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } }
   | { ok: false; error: string };
 
 export type ContentResponse =
