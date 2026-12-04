@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { AgentApprovalRequest, AgentRunResult, AgentTaskSummary, BrowserRequest, BrowserResponse, NativeBridgeStatus, TabSummary, WorkflowRunResult } from "../shared/messages";
 import type { AgentJournalRecord } from "../shared/agent-journal";
 import { AGENT_JOURNAL_KEY } from "../shared/agent-journal";
+import { getWorkspaceStatus, requestWorkspacePermission, saveWorkspaceRoot, type WorkspaceDirectoryHandle } from "../shared/workspace";
 import "./style.css";
 
 type ChatMessage = {
@@ -111,9 +112,9 @@ function SidePanel() {
     if (!picker) { setStatus("This Chrome version does not support the File System Access API."); return; }
     try {
       const handle = await picker({ mode: "readwrite" });
-      const permission = await handle.requestPermission({ mode: "readwrite" });
+      const permission = await (handle as WorkspaceDirectoryHandle).requestPermission({ mode: "readwrite" });
       if (permission !== "granted") { setStatus("Workspace access was not granted."); return; }
-      await saveWorkspaceRoot(handle);
+      await saveWorkspaceRoot(handle as WorkspaceDirectoryHandle);
       setWorkspaceStatus({ selected: true, name: handle.name, permission });
       setStatus("Workspace folder connected. File operations are restricted to this folder.");
     } catch (error) { setStatus(error instanceof Error ? error.message : "Could not select the workspace folder."); }
