@@ -95,14 +95,15 @@ export type BrowserRequest =
   | { type: "BROWSER_GET_SNAPSHOT"; tabId: number }
   | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction }
   | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
-  | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string };
+  | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string }
+  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string };
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string } }
   | { ok: false; error: string };
 
 export type ContentResponse =
