@@ -67,6 +67,7 @@ async function readJson(req) {
 }
 
 const tools = [
+  { name: "browser.get_capabilities", description: "Return the live OmniBrowse capability registry and optional permission availability.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "browser.list_tabs", description: "List tabs across Chrome windows.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "browser.create_tab", description: "Create a browser tab.", inputSchema: { type: "object", properties: { url: { type: "string" }, active: { type: "boolean" } }, additionalProperties: false } },
   { name: "browser.navigate_tab", description: "Navigate a known tab to an HTTP or HTTPS URL.", inputSchema: { type: "object", required: ["tabId", "url"], properties: { tabId: { type: "integer" }, url: { type: "string" } }, additionalProperties: false } },
