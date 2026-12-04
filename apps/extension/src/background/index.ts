@@ -446,7 +446,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
         await taskRecovery;
         const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
         const tasks = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
-        return { ok: true, data: tasks.slice(-20).reverse() };
+        return { ok: true, data: { tasks: tasks.slice(-20).reverse() } };
       }
       case "AI_RESUME_AGENT": {
         await taskRecovery;
@@ -461,7 +461,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
         const tab = await chrome.tabs.get(previous.currentTabId).catch(() => null);
         if (!tab || tab.id === undefined) throw new Error("The previous browser tab is no longer available. Open the relevant page and start a new task.");
         const continuation = "Continue the interrupted task from the current browser state. Original task: " + previous.task + "\nPrior checkpoint: " + JSON.stringify(recoveryContext) + "\nThis is a fresh continuation, not a replay. Inspect the current browser state first. Do not repeat actions whose outcomes are uncertain. Verify completed work and continue only with remaining work. If the task may already be complete, report that rather than repeating consequential actions.";
-        return { ok: true, data: await runConversationalAgent({ type: "AI_RUN_AGENT", runId: request.newRunId, tabId: tab.id, endpoint: request.endpoint, model: request.model, apiKey: request.apiKey, instruction: continuation, history: request.history }) };
+        return { ok: true, data: await runConversationalAgent({ type: "AI_RUN_AGENT", runId: request.newRunId, tabId: tab.id, endpoint: request.endpoint, model: request.model, apiKey: request.apiKey, instruction: continuation, ...(request.history ? { history: request.history } : {}) }) };
       }
       case "AI_CANCEL_AGENT": {
         const controller = activeAgentControllers.get(request.runId);
