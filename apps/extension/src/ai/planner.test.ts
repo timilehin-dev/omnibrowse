@@ -171,6 +171,17 @@ describe("natural-language workflow planner", () => {
     const result = await draftWorkflow("Close the research tab", snapshot, client, undefined, [], true, tabs);
     expect(result.browserActions).toEqual([{ kind: "close-tab", tabId: 41 }]);
   });
+  it("validates browser download capabilities and safe filenames", async () => {
+    const listing = clientReturning(JSON.stringify({ name: "List downloads", steps: [], browserActions: [{ kind: "list-downloads" }] }));
+    const listed = await draftWorkflow("List recent downloads", snapshot, listing, undefined, [], true, []);
+    expect(listed.browserActions).toEqual([{ kind: "list-downloads" }]);
+    const download = clientReturning(JSON.stringify({ name: "Download report", steps: [], browserActions: [{ kind: "download-file", url: "https://example.com/report.pdf", filename: "report.pdf" }] }));
+    const result = await draftWorkflow("Download the report", snapshot, download, undefined, [], true, []);
+    expect(result.browserActions).toEqual([{ kind: "download-file", url: "https://example.com/report.pdf", filename: "report.pdf" }]);
+    const unsafe = clientReturning(JSON.stringify({ name: "Unsafe filename", steps: [], browserActions: [{ kind: "download-file", url: "https://example.com/report.pdf", filename: "../secret.txt" }] }));
+    await expect(draftWorkflow("Download the file", snapshot, unsafe, undefined, [], true, [])).rejects.toThrow("simple filename");
+  });
+
   it("rejects close-tab plans without explicit non-negated user intent", async () => {
     const tabs = [{ id: 41, title: "Research", url: "https://example.com", active: true, windowId: 1 }];
     const implicit = clientReturning(JSON.stringify({ name: "Inspect tabs", steps: [], browserActions: [{ kind: "close-tab", tabId: 41 }] }));
