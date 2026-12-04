@@ -8,6 +8,8 @@ import type {
 } from "../shared/messages";
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
+import { createOpenAICompatibleClient } from "../ai/openai-compatible";
+import { draftWorkflow } from "../ai/planner";
 
 const activeWorkflows = new Map<string, AbortController>();
 
@@ -113,6 +115,16 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
         return { ok: true, data: await getSnapshot(request.tabId) };
       case "BROWSER_EXECUTE_PAGE_ACTION": {
         return { ok: true, data: await executePageAction(request.tabId, request.action) };
+      }
+      case "AI_DRAFT_WORKFLOW": {
+        const snapshot = await getSnapshot(request.tabId);
+        const client = createOpenAICompatibleClient({
+          endpoint: request.endpoint,
+          model: request.model,
+          apiKey: request.apiKey
+        });
+        const workflow = await draftWorkflow(request.instruction, snapshot, client);
+        return { ok: true, data: workflow };
       }
       case "BROWSER_RUN_WORKFLOW": {
         if (typeof request.runId !== "string" || !request.runId.trim() || request.runId.length > 128) {
