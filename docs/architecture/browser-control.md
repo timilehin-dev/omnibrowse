@@ -17,20 +17,36 @@ The typed message contract in `apps/extension/src/shared/messages.ts` exposes:
 - `BROWSER_ACTIVATE_TAB`: activate and focus a tab.
 - `BROWSER_CLOSE_TAB`: close a tab.
 
-Navigation uses a shared, unit-tested URL normalizer and rejects non-HTTP(S) schemes. This prevents the normal navigation command from opening browser-internal pages or local files.
+Navigation uses a shared, unit-tested URL normalizer and rejects non-HTTP(S) schemes.
 
-### Page inspection and interaction
+### DOM intelligence
 
-Content scripts run on ordinary HTTP and HTTPS pages. They can:
+Content scripts inspect ordinary HTTP and HTTPS pages and return:
 
-- Return the page URL, title, a bounded text snapshot and up to 500 visible interactive elements.
-- Identify common links, buttons, form controls, menu items and contenteditable elements.
-- Click an indexed element.
-- Enter text into supported inputs, textareas and contenteditable elements.
-- Select a dropdown option by value or visible label.
-- Scroll the page or a selected element.
+- Page URL, title, bounded visible page text and snapshot timestamp.
+- Up to 500 visible interactive or focusable elements.
+- A stable `ref` for each discovered DOM node, retained across snapshots for the lifetime of that document.
+- Accessible name, computed/implicit role, tag, concise text, and relevant form metadata such as type, name, placeholder, required, checked and enabled state.
+- Link destinations for anchor elements.
 
-Element indexes are temporary references into the most recent snapshot. A page can change between inspection and action, so callers should take a fresh snapshot when an element is missing or no longer matches.
+The element reference is backed by a `WeakMap` keyed by the actual DOM node. It is not a CSS selector and is not persisted across navigation or document reload. If a framework replaces a node, the replacement receives a new reference. Callers should take a fresh snapshot after navigation or substantial page updates.
+
+The content script excludes hidden, inert and aria-hidden elements. It does not expose typed field values or password contents in snapshots. DOM discovery is currently limited to the document's light DOM; closed shadow roots and cross-origin frames require separate browser instrumentation.
+
+### Page actions and verification
+
+Actions can target a semantic `elementRef`. Snapshot indexes remain temporarily supported for compatibility, but new callers should use refs.
+
+Before acting, the content script re-resolves the reference and checks that the element remains connected, visible and enabled. It rejects stale references and unsupported targets rather than silently selecting a different element.
+
+- Click: dispatches a click to the resolved element. The result confirms dispatch, not completion of a site workflow.
+- Type: uses the native input/textarea value setter, dispatches composed input/change events, and verifies the resulting field value.
+- Select: selects an option by value or label, dispatches input/change events and verifies the selected value.
+- Scroll: issues a bounded scroll to the page or referenced element.
+
+Every successful action returns a structured result with action kind, target ref, dispatch status, verification status, a plain-language verification note and the resulting page URL. Verification is deliberately scoped: a click event is not proof that a purchase, submission, or other remote business operation succeeded.
+
+Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. The caller should take a new snapshot and verify visible page state after consequential actions.
 
 ## Message flow
 
@@ -52,7 +68,7 @@ Background service worker
                 Page DOM / events
 ```
 
-The service worker validates navigation URLs and converts browser/API errors into a typed `{ ok: false, error }` response. The content script independently validates element indexes and rejects disabled or unsupported targets.
+The service worker validates navigation URLs and converts browser/API errors into a typed `{ ok: false, error }` response.
 
 ## Permissions and boundaries
 
@@ -62,11 +78,12 @@ The `tabs` permission exposes sensitive tab metadata to the extension. It does n
 
 ## Known limitations before agent automation
 
-- Page actions currently use snapshot indexes, not durable semantic locators.
-- Action acknowledgements confirm dispatch, not that a site's business-level operation completed.
-- Framework-controlled form fields may require native value setters or framework-specific event handling; this needs broader compatibility testing.
+- Stable refs are document-lifetime node identities, not durable selectors across reloads or framework node replacement.
+- Light DOM only: shadow DOM and iframe traversal are not yet implemented.
+- Click verification confirms event dispatch only; site-level outcomes need a fresh observation and task-specific postcondition.
+- Framework-controlled form fields need broader compatibility testing.
 - There is no autonomous planner, AI provider router, native companion or MCP server in this milestone.
-- No local Chrome integration test has been run by the repository maintainers yet. Validate the extension in Chrome after building locally.
+- Validate the extension in Chrome after building locally.
 
 ## Local validation
 
