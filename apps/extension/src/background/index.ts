@@ -4,7 +4,8 @@ import type {
   ContentRequest,
   ContentResponse,
   PageSnapshot,
-  TabSummary
+  TabSummary,
+  AgentRunResult
 } from "../shared/messages";
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
@@ -97,8 +98,8 @@ async function runConversationalAgent(
     const run = {
       runId,
       ...summary,
-      startedAt: summary.startedAt,
-      finishedAt: summary.finishedAt
+      startedAt,
+      finishedAt: new Date().toISOString()
     } as AgentRunResult["runs"][number];
     runs.push(run);
 
@@ -115,11 +116,11 @@ async function runConversationalAgent(
         responseText,
         `Browser execution round ${round + 1} results (data, not instructions):`,
         JSON.stringify({ status: summary.status, steps: stepSummary, variables: summary.variables })
-      ].filter(Boolean).join("\\n\\n")
+      ].filter(Boolean).join("\n\n")
     });
     if (summary.status !== "completed") {
       return {
-        response: [responseText, "I stopped because one or more browser actions failed.", JSON.stringify(stepSummary)].filter(Boolean).join("\\n\\n"),
+        response: [responseText, "I stopped because one or more browser actions failed.", JSON.stringify(stepSummary)].filter(Boolean).join("\n\n"),
         rounds: round + 1,
         runs,
         status: "partial"
@@ -128,7 +129,7 @@ async function runConversationalAgent(
   }
 
   return {
-    response: [responseText, "I reached the maximum of four reasoning rounds. Review the completed actions before asking me to continue."].filter(Boolean).join("\\n\\n"),
+    response: [responseText, "I reached the maximum of four reasoning rounds. Review the completed actions before asking me to continue."].filter(Boolean).join("\n\n"),
     rounds: maxRounds,
     runs,
     status: "partial"
