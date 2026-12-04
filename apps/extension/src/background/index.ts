@@ -1,6 +1,7 @@
-import type { BrowserRequest, BrowserResponse, ContentRequest, ContentResponse, PageSnapshot, TabSummary, AgentRunResult, BrowserAgentAction, AgentApprovalRequest } from "../shared/messages";
+import type { BrowserRequest, BrowserResponse, ContentRequest, ContentResponse, PageSnapshot, TabSummary, AgentRunResult, BrowserAgentAction, AgentApprovalRequest, NativeBridgeStatus, PageAction } from "../shared/messages";
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
+import { parseWorkflowExport } from "../shared/workflow-io";
 import { createOpenAICompatibleClient, type ChatMessage } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
 import { assessBrowserOperationRisk, assessPageActionRisk } from "../ai/agent-policy";
@@ -14,6 +15,8 @@ const activeAgentTasks = new Map<string, AgentTaskRecord>();
 const pendingAgentApprovals = new Map<string, (approved: boolean) => void>();
 let journalWriteQueue: Promise<void> = Promise.resolve();
 let taskWriteQueue: Promise<void> = Promise.resolve();
+let nativeBridgePort: chrome.runtime.Port | null = null;
+let nativeBridgeStatus: NativeBridgeStatus = { connected: false };
 
 const journalRecovery = (async () => {
   const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
