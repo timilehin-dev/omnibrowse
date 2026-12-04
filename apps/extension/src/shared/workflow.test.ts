@@ -71,7 +71,7 @@ describe("executeWorkflow", () => {
       { id: "second", action: click }
     ], execute);
 
-    expect(summary.status).toBe("completed");
+    expect(summary.status).toBe("failed");
     expect(summary.steps.map((step) => step.status)).toEqual(["failed", "succeeded"]);
   });
 
