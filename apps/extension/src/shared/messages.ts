@@ -32,6 +32,7 @@ export type PageActionResult = {
   verified: boolean;
   verification: string;
   urlAfter: string;
+  extractedValue?: string | null;
 };
 
 export type TabSummary = {
@@ -53,12 +54,15 @@ export type PageAction =
   | ({ kind: "select"; value: string } & ElementTarget)
   | { kind: "press"; key: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; elementRef?: string; elementIndex?: number }
   | { kind: "wait"; condition: "element-visible" | "element-hidden" | "text-present" | "url-contains"; elementRef?: string; value?: string; timeoutMs?: number }
-  | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number };
+  | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number }
+  | ({ kind: "extract"; field: "text" | "value" | "href" | "attribute"; attributeName?: string } & ElementTarget);
 
 export type WorkflowStep = {
   id: string;
   label?: string;
   action: PageAction;
+  /** Store an extract action result under this workflow variable name. */
+  saveAs?: string;
   /** Continue to later steps if this step fails. Defaults to false. */
   continueOnError?: boolean;
 };
@@ -74,6 +78,7 @@ export type WorkflowRunResult = {
   }>;
   startedAt: string;
   finishedAt: string;
+  variables: Record<string, string | number | boolean | null>;
 };
 
 export type BrowserRequest =
