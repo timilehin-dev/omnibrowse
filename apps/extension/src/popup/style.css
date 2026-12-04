@@ -37,3 +37,15 @@ button:disabled { opacity: .55; cursor: wait; }
 .element-list li span:first-child { color: #52627a; font-weight: 700; }
 .element-list li span:last-child { color: #65738a; overflow-wrap: anywhere; }
 footer { color: #8993a3; text-align: center; font-size: 10px; padding: 2px; }
+
+.workflow-output { margin-top: 10px; border-top: 1px solid #e5eaf1; padding-top: 8px; }
+.workflow-output ol { display: grid; gap: 5px; padding-left: 18px; margin: 8px 0; }
+.workflow-output li { font-size: 10px; color: #59677c; }
+.workflow-output li span { margin-right: 8px; }
+.workflow-output strong { font-size: 9px; text-transform: uppercase; }
+.workflow-output .succeeded { color: #168354; }
+.workflow-output .failed { color: #c23c3c; }
+.workflow-output .skipped { color: #8b6b20; }
+.workflow-output small { display: block; color: #bd3434; overflow-wrap: anywhere; }
+.workflow-output p { font-size: 10px; margin: 5px 0; overflow-wrap: anywhere; }
+.workflow-output pre { max-height: 100px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f6f9; border-radius: 6px; padding: 8px; font-size: 9px; line-height: 1.4; }
