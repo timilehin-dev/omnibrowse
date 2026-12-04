@@ -102,7 +102,7 @@ function safeHttpUrl(value: unknown): string {
 function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): BrowserAgentAction[] {
   if (rawActions === undefined) return [];
   if (!Array.isArray(rawActions) || rawActions.length > 8) throw new Error("The AI must return no more than 8 browser operations.");
-  const knownTabs = new Set(tabs.map((tab) => tab.id));
+  const knownTabs = new Set(tabs.slice(0, 50).map((tab) => tab.id));
   return rawActions.map((raw): BrowserAgentAction => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("The AI returned an invalid browser operation.");
     const item = raw as Record<string, unknown>;
