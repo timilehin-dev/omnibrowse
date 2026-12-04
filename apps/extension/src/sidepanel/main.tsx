@@ -12,7 +12,7 @@ type ChatMessage = {
   tabUrl?: string;
   run?: WorkflowRunResult;
 };
-type Draft = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };
+type Draft = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };\ntype AgentRun = { response: string; rounds: number; runs: WorkflowRunResult[]; status: "completed" | "partial" };
 const CHAT_KEY = "omnibrowse.chat.default";
 const ENDPOINT_KEY = "omnibrowse.aiEndpoint";
 const MODEL_KEY = "omnibrowse.aiModel";
@@ -134,42 +134,36 @@ function SidePanel() {
         role: item.role,
         content: item.role === "user" ? `[Browser tab: ${item.tabTitle || "unknown"} | ${item.tabUrl || "unknown"}]\n${item.content}` : item.content
       }));
-      const planned = await request({
-        type: "AI_DRAFT_WORKFLOW", tabId: activeTab.id, endpoint: endpoint.trim(),
-        model: model.trim(), apiKey, instruction, history, chatMode: true
-      });
-      if (!planned.ok) throw new Error(planned.error);
-      if (Array.isArray(planned.data) || !isDraft(planned.data)) throw new Error("The AI returned an invalid task plan.");
-
-      const plannedDraft = planned.data as Draft & { response?: string };
-      if (plannedDraft.steps.length === 0) {
-        const assistantMessage: ChatMessage = {
-          id: crypto.randomUUID(), role: "assistant",
-          content: plannedDraft.response || "I can help with that.",
-          createdAt: new Date().toISOString(), tabTitle: activeTab.title, tabUrl: activeTab.url
-        };
-        await persistMessages([...nextMessages, assistantMessage]);
-        setStatus("Response ready");
-        return;
-      }
-
-      setStatus(`Executing ${plannedDraft.steps.length} browser actions…`);
-      const executed = await request({
-        type: "BROWSER_RUN_WORKFLOW",
+      setStatus("Reasoning about the task and inspecting the active page…");
+      const agentResult = await request({
+        type: "AI_RUN_AGENT",
         tabId: activeTab.id,
-        runId: `chat-${crypto.randomUUID()}`,
-        steps: plannedDraft.steps
+        endpoint: endpoint.trim(),
+        model: model.trim(),
+        apiKey,
+        instruction,
+        history
       });
-      if (!executed.ok) throw new Error(executed.error);
-      if (Array.isArray(executed.data) || !("runId" in executed.data)) throw new Error("Chrome returned an invalid execution result.");
-      const run = executed.data as WorkflowRunResult;
+      if (!agentResult.ok) throw new Error(agentResult.error);
+      if (Array.isArray(agentResult.data) || !("rounds" in agentResult.data) || !("runs" in agentResult.data)) {
+        throw new Error("The browser agent returned an invalid result.");
+      }
+      const result = agentResult.data as AgentRun;
+      const lastRun = result.runs[result.runs.length - 1];
+      const executionText = result.runs.map((item, index) =>
+        `Round ${index + 1}: ${item.status} · ${item.steps.length} actions`
+      ).join("\\n");
       const assistantMessage: ChatMessage = {
-        id: crypto.randomUUID(), role: "assistant", content: [plannedDraft.response, formatRun(run)].filter(Boolean).join("\n\n"),
-        createdAt: new Date().toISOString(), tabTitle: activeTab.title, tabUrl: activeTab.url, run
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: [result.response, executionText ? `Execution summary\\n${executionText}` : ""].filter(Boolean).join("\\n\\n"),
+        createdAt: new Date().toISOString(),
+        tabTitle: activeTab.title,
+        tabUrl: activeTab.url,
+        ...(lastRun ? { run: lastRun } : {})
       };
       await persistMessages([...nextMessages, assistantMessage]);
-      setStatus(run.status === "completed" ? "Task completed" : `Task ${run.status}`);
-    } catch (error) {
+      setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : "Task partially completed. Review the results.");    } catch (error) {
       const message = error instanceof Error ? error.message : "The task could not be completed.";
       await persistMessages([...nextMessages, {
         id: crypto.randomUUID(), role: "assistant", content: `I couldn't complete that task. ${message}`,
