@@ -96,6 +96,7 @@ function safeHttpUrl(value: unknown): string {
   const candidate = value.trim().match(/^https?:\/\//i) ? value.trim() : `https://${value.trim()}`;
   const parsed = new URL(candidate);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Only HTTP and HTTPS navigation is allowed.");
+  if (parsed.username || parsed.password) throw new Error("URLs containing credentials are not allowed.");
   return parsed.href;
 }
 
