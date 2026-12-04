@@ -102,3 +102,18 @@
 - Integration and security tests.
 - Recovery, crash handling and audit logs.
 - Windows installer/uninstaller and complete user documentation.
+
+
+## Agent reliability and durable runtime — implemented, awaiting local validation
+- Added a shared capability registry that documents every agent-callable browser and page tool with its purpose, input shape, side-effect class and safety constraints.
+- Injected the live capability registry into every planning request so model tool awareness is sourced from runtime capabilities rather than an independent prompt-only list.
+- Added one bounded schema-repair attempt for malformed or invalid model plans. Provider/network/authentication failures are not retried, and invalid repaired plans are rejected.
+- Added readiness checks that wait for the tab's completed load state, reject protected Chrome pages clearly and retry only missing content-script receiver errors with bounded backoff.
+- Added explicit focused-window metadata to tab context so multiple selected tabs across multiple Chrome windows are not confused.
+- Corrected target-tab tracking after navigation, reload and history operations.
+- Exposed close-tab to the planner only with an explicit, non-negated user-intent guard.
+- Added a local durable agent journal with per-plan and per-action checkpoints, bounded history, redacted workflow outlines and interrupted-run detection.
+- On service-worker restart, in-flight actions are marked uncertain and are never automatically replayed. The side panel displays interrupted runs and their saved plan outlines.
+- API keys, typed values, navigation URLs and page contents are excluded from the redacted plan outline.
+- Added automated CI for typecheck, unit tests and production build.
+- Next validation: run typecheck, tests and build locally; then repeat the BCG extraction and cross-window tab/new-tab inspection tasks in Chrome.
