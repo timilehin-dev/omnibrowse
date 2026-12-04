@@ -82,7 +82,14 @@ export type WorkflowRunResult = {
   variables: Record<string, string | number | boolean | null>;
 };
 
-export type AgentRunResult = {\n  response: string;\n  rounds: number;\n  runs: WorkflowRunResult[];\n  status: "completed" | "partial";\n};\n\nexport type BrowserRequest =
+export type AgentRunResult = {
+  response: string;
+  rounds: number;
+  runs: WorkflowRunResult[];
+  status: "completed" | "partial";
+};
+
+export type BrowserRequest =
   | { type: "BROWSER_GET_TABS" }
   | { type: "BROWSER_GET_ACTIVE_TAB" }
   | { type: "BROWSER_CREATE_TAB"; url?: string; active?: boolean }
@@ -96,7 +103,8 @@ export type AgentRunResult = {\n  response: string;\n  rounds: number;\n  runs: 
   | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction }
   | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
   | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string }
-  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean }\n  | { type: "AI_RUN_AGENT"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
+  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean }
+  | { type: "AI_RUN_AGENT"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
