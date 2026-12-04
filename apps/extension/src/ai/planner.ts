@@ -181,6 +181,11 @@ async function draftWorkflowOnce(
   }
   if (!Array.isArray(record.steps) || record.steps.length > 15) throw new Error("The AI must return an array of no more than 15 page actions.");
   const browserActions = validateBrowserActions(record.browserActions, tabs);
+  if (browserActions.some((action) => action.kind === "close-tab")) {
+    const explicitClose = /\b(close|shut)\b.{0,40}\btab(s)?\b/i.test(task);
+    const negatedClose = /\b(don't|do not|never|avoid)\b.{0,40}\b(close|shut)\b/i.test(task);
+    if (!explicitClose || negatedClose) throw new Error("Closing a tab requires an explicit, non-negated user instruction to close a tab.");
+  }
   if (record.steps.length === 0 && browserActions.length === 0 && !allowNoActions) {
     throw new Error("The AI must return at least one browser operation for this workflow.");
   }
