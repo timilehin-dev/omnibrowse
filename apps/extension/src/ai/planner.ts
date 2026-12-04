@@ -86,7 +86,7 @@ export async function draftWorkflow(
     .filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string")
     .map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }));
   const content = await client.complete([
-    { role: "system", content: allowNoActions ? SYSTEM_PROMPT + "\\nFor this chat request, use an empty steps array if no browser operation is required. Always include a response field." : SYSTEM_PROMPT },
+    { role: "system", content: allowNoActions ? SYSTEM_PROMPT + "\nFor this chat request, use an empty steps array if no browser operation is required. Always include a response field." : SYSTEM_PROMPT },
     ...recentHistory,
     {
       role: "user",
