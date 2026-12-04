@@ -12,8 +12,33 @@ import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
 import { createOpenAICompatibleClient } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
+import { appendAgentJournalEvent, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns, AGENT_JOURNAL_KEY, AGENT_JOURNAL_LIMIT, type AgentJournalRecord } from "../shared/agent-journal";
 
 const activeWorkflows = new Map<string, AbortController>();
+const activeAgentJournals = new Map<string, AgentJournalRecord>();
+let journalWriteQueue: Promise<void> = Promise.resolve();
+const journalRecovery = (async () => {
+  const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
+  const records = Array.isArray(stored[AGENT_JOURNAL_KEY]) ? stored[AGENT_JOURNAL_KEY] as AgentJournalRecord[] : [];
+  const recovered = recoverInterruptedAgentRuns(records);
+  if (JSON.stringify(records) !== JSON.stringify(recovered)) await chrome.storage.local.set({ [AGENT_JOURNAL_KEY]: recovered.slice(-AGENT_JOURNAL_LIMIT) });
+})();
+async function saveAgentJournal(record: AgentJournalRecord): Promise<void> {
+  journalWriteQueue = journalWriteQueue.then(async () => {
+    await journalRecovery;
+    const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
+    const records = Array.isArray(stored[AGENT_JOURNAL_KEY]) ? stored[AGENT_JOURNAL_KEY] as AgentJournalRecord[] : [];
+    await chrome.storage.local.set({ [AGENT_JOURNAL_KEY]: [...records.filter((item) => item.id !== record.id), record].slice(-AGENT_JOURNAL_LIMIT) });
+  });
+  await journalWriteQueue;
+}
+async function recordAgentEvent(runId: string, event: Parameters<typeof appendAgentJournalEvent>[1]): Promise<void> {
+  const current = activeAgentJournals.get(runId);
+  if (!current) return;
+  const next = appendAgentJournalEvent(current, event);
+  activeAgentJournals.set(runId, next);
+  await saveAgentJournal(next);
+}
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((error) => {
   console.error("Unable to configure OmniBrowse side panel behavior.", error);
@@ -25,7 +50,7 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-function toTabSummary(tab: chrome.tabs.Tab): TabSummary | null {
+function toTabSummary(tab: chrome.tabs.Tab, focusedWindowId?: number): TabSummary | null {
   if (tab.id === undefined || tab.windowId === undefined) return null;
   return {
     id: tab.id,
@@ -33,6 +58,7 @@ function toTabSummary(tab: chrome.tabs.Tab): TabSummary | null {
     url: tab.url ?? "",
     active: tab.active,
     windowId: tab.windowId,
+    ...(focusedWindowId === undefined ? {} : { windowFocused: tab.windowId === focusedWindowId }),
     ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {})
   };
 }
@@ -71,17 +97,35 @@ function safeTabForModel(tab: TabSummary | null): Record<string, unknown> | null
   return { id: tab.id, title: tab.title.slice(0, 200), url, active: tab.active, windowId: tab.windowId };
 }
 
+function isRestrictedPageUrl(url: string): boolean {
+  return !/^https?:\\/\\//i.test(url) || /^(chrome|chrome-extension|devtools):/i.test(url);
+}
+
+async function waitForTabComplete(tabId: number, timeoutMs = 12_000): Promise<chrome.tabs.Tab> {
+  const started = Date.now();
+  let tab = await chrome.tabs.get(tabId);
+  while (tab.status !== "complete" && Date.now() - started < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    tab = await chrome.tabs.get(tabId);
+  }
+  if (isRestrictedPageUrl(tab.url ?? "")) throw new Error("This page is protected by Chrome and cannot be inspected. Open a regular HTTP or HTTPS webpage.");
+  if (tab.status !== "complete") throw new Error("The page is still loading. Wait for it to finish, then try again.");
+  return tab;
+}
+
 async function getSnapshotAfterNavigation(tabId: number): Promise<PageSnapshot> {
+  await waitForTabComplete(tabId);
   let lastError: unknown;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    try {
-      return await getSnapshot(tabId);
-    } catch (error) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try { return await getSnapshot(tabId); }
+    catch (error) {
       lastError = error;
-      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 300));
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/receiving end does not exist|could not establish connection|message port closed/i.test(message)) throw error;
+      if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, Math.min(250 * (attempt + 1), 1000)));
     }
   }
-  throw lastError instanceof Error ? lastError : new Error("The active page did not become available after navigation.");
+  throw new Error("The page loaded, but OmniBrowse content script did not respond. Refresh the webpage once and try again. Details: " + (lastError instanceof Error ? lastError.message : "No receiver."));
 }
 
 async function executeAgentBrowserAction(
