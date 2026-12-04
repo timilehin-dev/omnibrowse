@@ -4,6 +4,12 @@
 
 OmniBrowse is a local-first application whose primary experience is a built-in natural-language command centre and workflow system. External agent connectivity is an optional integration surface, not a prerequisite for normal use.
 
+## Primary user experience
+
+The Chrome extension uses the native Side Panel API as its primary interface. The panel remains available as users switch tabs in the same browser window. Conversation messages are persisted in `chrome.storage.local`; each new task is paired with a fresh snapshot of the currently active page. This preserves conversational continuity without silently sharing every open page's contents with the model. Provider endpoint and model preferences are stored locally; the API key is held in `chrome.storage.session` for the current browser session.
+
+The side panel is chat-first. Browser capabilities are invoked internally through typed extension messages rather than exposed as a manual tool palette. The current chat executor uses the existing workflow planner and sequential workflow engine. It is an initial conversational task runner, not yet a full multi-round tool-calling agent: it does not yet ask the model to inspect execution results and autonomously choose follow-up tool calls, and the planner currently generates page-action workflows rather than arbitrary tab-management sequences.
+
 ## Runtime boundaries
 
 1. **Chrome extension**: observes and operates ordinary webpages in the user's existing Chrome profile. Manifest V3 service workers are ephemeral; durable execution state must live outside the service worker.
