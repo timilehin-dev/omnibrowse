@@ -50,35 +50,51 @@
 - Provider/planner unit tests pass (10 tests); end-to-end popup/provider integration still requires local validation.
 - Next: validate the popup AI flow with a real provider, then exercise click, typing, selection and scrolling through reviewed AI-generated workflows.
 
-## Milestone 5 — Natural-language command centre
+## Milestone 5 — Persistent conversational side panel (initial implementation)
+- Migrated the primary extension entry point from the ephemeral popup to Chrome's native Side Panel API.
+- Toolbar action opens the side panel; the same panel instance remains available while switching tabs in a window.
+- Added a chat-first interface with provider settings tucked away and browser actions hidden from the user.
+- Persisted conversation messages in Chrome local storage and include recent user/assistant turns in subsequent AI planning requests.
+- Refresh the active-tab context on tab activation/navigation and pair each new task with the current page snapshot.
+- Store provider endpoint/model locally and API key in session storage.
+- Current limitation: the chat executor wraps the existing single-pass workflow planner and sequential executor. It does not yet perform multi-round model/tool reasoning, and AI-generated actions are limited to the existing page-action schema. Full tab-management tool calling, post-action reflection, approvals for consequential actions and recovery are next.
+
+## Milestone 6 — Conversational agent runtime
+- Provider-independent multi-round tool-calling loop.
+- Browser tool registry for tabs, navigation, snapshots, DOM actions and workflows.
+- Tool-result feedback to the model, bounded turns, cancellation and checkpointing.
+- Action approval policy for destructive, financial, identity and external communication actions.
+- Conversation and execution state recovery across Manifest V3 service-worker suspension.
+
+## Milestone 7 — AI provider router
 - Local companion and authenticated loopback API.
 - Command interface and task state machine.
 - Provider-independent planning interface.
 - Human approval and execution history.
 
-## Milestone 6 — AI provider router
+## Milestone 8 — AI provider router
 - OpenAI-compatible adapter.
 - OpenRouter, NVIDIA and user-configured endpoints.
 - Multiple keys/models, free-only mode and rotation.
 - Capability registry, quota/health tracking and safe failover.
 
-## Milestone 7 — Visual and network intelligence
+## Milestone 9 — Visual and network intelligence
 - Screenshot capture and vision tasks.
 - CDP network events and response metadata.
 - Redaction and sensitive-data controls.
 
-## Milestone 8 — Native companion capabilities
+## Milestone 10 — Native companion capabilities
 - Native Messaging registration.
 - Credential vault integration.
 - Scoped filesystem operations.
 - Windows desktop automation behind explicit permissions.
 
-## Milestone 9 — Agent API and integrations
+## Milestone 11 — Agent API and integrations
 - Workflow authoring, persistence and replay.
 - REST API and WebSocket events.
 - Optional MCP server and agent documentation.
 
-## Milestone 10 — Hardening
+## Milestone 12 — Hardening
 - Integration and security tests.
 - Recovery, crash handling and audit logs.
 - Windows installer/uninstaller and complete user documentation.
