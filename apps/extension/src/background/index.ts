@@ -635,6 +635,31 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         return JSON.parse((await executeAgentBrowserAction({ kind: "inspect-network", durationMs }, activeTabId)).summary);
       });
     }
+    case "workspace.list_files":
+    case "workspace.read_file":
+    case "workspace.create_directory": {
+      const kind = name === "workspace.list_files" ? "workspace-list" : name === "workspace.read_file" ? "workspace-read" : "workspace-mkdir";
+      const action = { kind, ...(typeof args.path === "string" ? { path: args.path } : {}) } as BrowserAgentAction;
+      return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
+    }
+    case "workspace.write_file": {
+      if (typeof args.path !== "string" || typeof args.content !== "string") throw new Error("Workspace write requires path and content.");
+      return await withExternalTask(requestId, "External agent requested a workspace file write", activeTabId, async (signal) => {
+        const risk = assessBrowserOperationRisk("workspace-write");
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-write " + args.path, signal);
+        if (!approved) throw new Error("The user declined or did not approve the workspace write.");
+        return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-write", path: args.path as string, content: args.content as string }, activeTabId)).summary);
+      });
+    }
+    case "workspace.delete_file": {
+      if (typeof args.path !== "string") throw new Error("Workspace delete requires a relative path.");
+      return await withExternalTask(requestId, "External agent requested a workspace file deletion", activeTabId, async (signal) => {
+        const risk = assessBrowserOperationRisk("workspace-delete");
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-delete " + args.path, signal);
+        if (!approved) throw new Error("The user declined or did not approve the workspace deletion.");
+        return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-delete", path: args.path as string }, activeTabId)).summary);
+      });
+    }
     default:
       throw new Error("The requested external agent tool is not registered.");
   }
