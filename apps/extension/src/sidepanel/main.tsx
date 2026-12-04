@@ -146,7 +146,8 @@ function SidePanel() {
         ...(lastRun ? { run: lastRun } : {})
       };
       await persistMessages([...nextMessages, assistantMessage]);
-      setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : "Task partially completed. Review the results.");    } catch (error) {
+      setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : "Task partially completed. Review the results.");
+    } catch (error) {
       const message = error instanceof Error ? error.message : "The task could not be completed.";
       await persistMessages([...nextMessages, {
         id: crypto.randomUUID(), role: "assistant", content: `I couldn't complete that task. ${message}`,
