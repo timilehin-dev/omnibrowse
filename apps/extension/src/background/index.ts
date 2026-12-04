@@ -180,9 +180,9 @@ async function inspectTabNetwork(tabId: number, durationMs = 4000): Promise<Reco
   if (!allowed) throw new Error("Network inspection permission is not enabled. Open OmniBrowse settings and enable Network inspection first.");
   const debuggee: chrome.debugger.Debuggee = { tabId };
   const requests = new Map<string, Record<string, unknown>>();
-  const onEvent = (source: chrome.debugger.Debuggee, method: string, params: object) => {
+  const onEvent = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
     if (source.tabId !== tabId) return;
-    const data = params as Record<string, unknown>;
+    const data = (params ?? {}) as Record<string, unknown>;
     if (method === "Network.requestWillBeSent") {
       const request = data.request as Record<string, unknown> | undefined;
       const id = typeof data.requestId === "string" ? data.requestId : crypto.randomUUID();
