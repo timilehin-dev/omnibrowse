@@ -12,7 +12,10 @@ Convert the user's task into safe, typed browser operations. Return only JSON.
 Required shape:
 {"name":"Short task name","response":"Brief progress or final answer","steps":[],"browserActions":[]}
 
-Page action steps:
+Page action steps MUST use this exact wrapper structure. The action object goes inside the step's "action" property, never directly on the step:
+{"id":"step-1","label":"Optional description","action":{"kind":"extract","field":"page-title"},"saveAs":"pageTitle"}
+
+Examples of action objects (place each inside the step's action property):
 - click: {"kind":"click","elementRef":"ob-1"}
 - type: {"kind":"type","elementRef":"ob-1","value":"text","clearFirst":true}
 - select: {"kind":"select","elementRef":"ob-1","value":"option"}
@@ -21,7 +24,7 @@ Page action steps:
 - scroll: {"kind":"scroll","direction":"down","amount":500,"elementRef":"ob-1"}
 - extract page: {"kind":"extract","field":"page-title"}; fields: page-title, page-text, url
 - extract element: {"kind":"extract","field":"text","elementRef":"ob-1"}; fields: text, value, href, attribute. Attribute extraction also requires attributeName.
-Every extract step MUST include saveAs. Other steps must not include saveAs. Use only elementRef values present in the active page context.
+Every step MUST have this structure: {"id":"unique-step-id","action":{...}}. Every extract step MUST also include a valid saveAs variable name, for example "saveAs":"pageText". Other steps must not include saveAs. Use only elementRef values present in the active page context.
 
 Browser-level operations go in browserActions:
 - {"kind":"list-tabs"}
@@ -198,7 +201,21 @@ export async function draftWorkflow(
     steps: record.steps.map((step, index) => {
       if (!step || typeof step !== "object" || Array.isArray(step)) return step;
       const item = step as Record<string, unknown>;
-      return { ...item, id: typeof item.id === "string" && item.id.trim() ? item.id : `ai-step-${index + 1}` };
+      const id = typeof item.id === "string" && item.id.trim() ? item.id : `ai-step-${index + 1}`;
+      // Some models follow the action examples but omit the required step.action wrapper.
+      // Accept both shapes and normalize to the canonical workflow schema.
+      const action = item.action && typeof item.action === "object" && !Array.isArray(item.action)
+        ? item.action
+        : typeof item.kind === "string"
+          ? Object.fromEntries(Object.entries(item).filter(([key]) => !["id", "label", "saveAs", "continueOnError"].includes(key)))
+          : item.action;
+      const isExtract = Boolean(action && typeof action === "object" && !Array.isArray(action) && (action as Record<string, unknown>).kind === "extract");
+      return {
+        ...item,
+        id,
+        ...(action === undefined ? {} : { action }),
+        ...(isExtract && (typeof item.saveAs !== "string" || !item.saveAs.trim()) ? { saveAs: `extracted${index + 1}` } : {})
+      };
     })
   };
   const [validated] = parseWorkflowExport({
