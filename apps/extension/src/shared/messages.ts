@@ -98,6 +98,13 @@ export type BrowserAgentAction =
   | { kind: "capture-screenshot" }
   | { kind: "inspect-network"; durationMs?: number };
 
+export type NativeBridgeStatus = {
+  connected: boolean;
+  endpoint?: string;
+  token?: string;
+  version?: string;
+};
+
 export type AgentTaskSummary = {
   id: string;
   task: string;
@@ -138,7 +145,10 @@ export type BrowserRequest =
   | { type: "AI_CANCEL_AGENT"; runId: string }
   | { type: "AI_APPROVAL_DECISION"; approvalId: string; approved: boolean }
   | { type: "AI_GET_TASKS" }
-  | { type: "AI_RESUME_AGENT"; taskId: string; newRunId: string; endpoint: string; model: string; apiKey: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
+  | { type: "AI_RESUME_AGENT"; taskId: string; newRunId: string; endpoint: string; model: string; apiKey: string; history?: Array<{ role: "user" | "assistant"; content: string }> }
+  | { type: "BRIDGE_CONNECT" }
+  | { type: "BRIDGE_GET_STATUS" }
+  | { type: "BRIDGE_DISCONNECT" };
 
 export type AgentApprovalRequest = {
   type: "AGENT_APPROVAL_REQUIRED";
@@ -155,7 +165,7 @@ export type ContentRequest =
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult | { tasks: AgentTaskSummary[] } }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult | { tasks: AgentTaskSummary[] } | NativeBridgeStatus }
   | { ok: false; error: string };
 
 export type ContentResponse =
