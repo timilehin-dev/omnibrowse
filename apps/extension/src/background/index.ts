@@ -360,6 +360,7 @@ async function runConversationalAgent(
       await recordAgentEvent(request.runId, { phase: "browser-operation", status: "running", label: "Executing browser operation: " + action.kind, operation: action.kind, tabId: "tabId" in action ? action.tabId : currentTabId });
       const outcome = await executeAgentBrowserAction(action, currentTabId);
       currentTabId = outcome.currentTabId;
+      await updateAgentTask(request.runId, "running", "Completed browser operation " + action.kind, { currentTabId, checkpoint: round + 1 });
       await recordAgentEvent(request.runId, { phase: "browser-operation", status: "succeeded", label: "Completed browser operation: " + action.kind, operation: action.kind, tabId: currentTabId });
       contextChanged = contextChanged || outcome.contextChanged;
       operationResults.push(outcome.summary);
