@@ -255,8 +255,8 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
     // Page-level extraction does not require an element reference.
     if (action.field === "text" || action.field === "value" || action.field === "href" || action.field === "attribute") {
       target = getTarget({
-        elementRef: "elementRef" in action ? action.elementRef : undefined,
-        elementIndex: "elementIndex" in action ? action.elementIndex : undefined
+        ...("elementRef" in action && action.elementRef !== undefined ? { elementRef: action.elementRef } : {}),
+        ...("elementIndex" in action && action.elementIndex !== undefined ? { elementIndex: action.elementIndex } : {})
       });
     }
   } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
