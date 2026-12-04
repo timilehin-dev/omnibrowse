@@ -1,16 +1,22 @@
 # OmniBrowse agent capability registry
 
-The planner is given a capability catalogue generated from the same source file that documents the implemented runtime tools: `apps/extension/src/ai/capabilities.ts`.
+The planner receives a capability catalogue generated from `apps/extension/src/ai/capabilities.ts` on every planning request. It includes the purpose, input shape, effects and constraints of each implemented browser and page tool.
 
-This is intentional: tool awareness must not be a separately maintained prompt that silently diverges from the executor. Each capability describes its ID, group, purpose, input shape, side-effect class and constraints.
+Runtime-managed capabilities are also described: durable checkpoints, approval gates, cancellation and recovery. These are enforced by the extension and must never be emitted as model-authored browser actions.
 
-The planner can compose browser-level operations with page-level workflow steps. Browser operations are executed by the background service worker. Page steps are validated against the typed workflow schema and current snapshot refs, then run sequentially by the workflow engine.
+Current planner-callable capabilities include:
+- Browser tabs and navigation.
+- Semantic page snapshots and DOM interactions.
+- Extraction and bounded workflow execution.
+- Visible screenshot capture for vision-capable models.
+- Recent Chrome download inspection and user-requested downloads.
+- Bounded network request metadata inspection.
 
-Adding a capability requires:
-1. Define or extend its typed request/action shape.
+A capability is registered only after an executor and validation path exist. Adding one requires:
+1. Define its typed request/action shape.
 2. Implement and validate its background/content execution path.
 3. Register its purpose, input schema, side effects and safety constraints.
-4. Add tests for validation and runtime behavior.
-5. Update this documentation and the relevant user-facing safety explanation.
+4. Add tests for validation and risk classification.
+5. Update the user-facing permission and safety explanation.
 
-Do not register a capability that has no working executor. Do not rely on model instructions as the only security control.
+The registry is guidance for planning, not the security boundary. Runtime validators and permission checks remain authoritative.
