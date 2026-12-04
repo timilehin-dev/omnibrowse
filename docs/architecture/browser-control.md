@@ -44,10 +44,11 @@ Before acting, the content script re-resolves the reference and checks that the 
 - Select: selects an option by value or label, dispatches input/change events and verifies the selected value.
 - Scroll: issues a bounded scroll to the page or referenced element.
 - Keyboard press: dispatches synthetic `keydown` and `keyup` events to the referenced element or current focus target. Modifier keys are supported. This is not equivalent to trusted physical input; browser-reserved shortcuts and user-gesture-gated APIs may ignore it.
+- Wait: waits for a known element to become visible or hidden, text to appear, or the URL to contain a value. The timeout is bounded to 100–10,000 ms (3 seconds by default). DOM mutations are observed and URL conditions are polled to cover common single-page-app history updates. A wait timeout returns an error; it never silently reports success.
 
 Every successful action returns a structured result with action kind, target ref, dispatch status, verification status, a plain-language verification note and the resulting page URL. Verification is deliberately scoped: a click event is not proof that a purchase, submission, or other remote business operation succeeded.
 
-Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. Keyboard events are synthetic and do not carry trusted user activation. The caller should take a new snapshot and verify visible page state after consequential actions.
+Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. Keyboard events are synthetic and do not carry trusted user activation. Element waits require a reference previously observed in a snapshot; references remain document-scoped. A removed element satisfies an element-hidden wait, while an unknown reference is rejected. The caller should take a new snapshot and verify visible page state after consequential actions.
 
 ## Message flow
 
@@ -82,6 +83,7 @@ The `tabs` permission exposes sensitive tab metadata to the extension. It does n
 - Stable refs are document-lifetime node identities, not durable selectors across reloads or framework node replacement.
 - Light DOM only: shadow DOM and iframe traversal are not yet implemented.
 - Click verification confirms event dispatch only; site-level outcomes need a fresh observation and task-specific postcondition.
+- Waits provide bounded observation primitives, not proof of a full business workflow or remote server-side persistence.
 - Framework-controlled form fields need broader compatibility testing.
 - Keyboard actions dispatch synthetic DOM events; they cannot reproduce all trusted physical keyboard input or browser-reserved shortcuts.
 - There is no autonomous planner, AI provider router, native companion or MCP server in this milestone.
