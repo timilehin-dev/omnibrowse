@@ -59,7 +59,9 @@
 - Store provider endpoint/model locally and API key in session storage.
 - Added a bounded multi-round agent loop: fresh page snapshot, typed plan, sequential execution, structured result feedback, and another reasoning round.
 - The loop stops on a no-action answer, failed workflow, or four-round ceiling.
-- Current limitation: model-generated actions are still limited to page-action workflows. Tab-management tool calling, user-facing cancellation, per-action approval checkpoints, robust service-worker recovery and broader verification are next.
+- Added AI-accessible tab operations: list, create, navigate, activate, reload, back and forward. Tab IDs are validated against the live inventory; close-tab is deliberately excluded.
+- Browser tab context sent to the model redacts URL query strings and fragments.
+- Current limitation: user-facing cancellation, per-action approval checkpoints, robust service-worker recovery, navigation-race retries and broader verification are next.
 
 ## Milestone 6 — Conversational agent runtime
 - Provider-independent multi-round tool-calling loop.
