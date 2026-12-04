@@ -172,6 +172,9 @@ describe("natural-language workflow planner", () => {
     expect(result.browserActions).toEqual([{ kind: "close-tab", tabId: 41 }]);
   });
   it("validates browser download capabilities and safe filenames", async () => {
+    const network = clientReturning(JSON.stringify({ name: "Inspect requests", steps: [], browserActions: [{ kind: "inspect-network", durationMs: 4000 }] }));
+    const networkResult = await draftWorkflow("Inspect network requests", snapshot, network, undefined, [], true, []);
+    expect(networkResult.browserActions).toEqual([{ kind: "inspect-network", durationMs: 4000 }]);
     const screenshot = clientReturning(JSON.stringify({ name: "Inspect visual layout", steps: [], browserActions: [{ kind: "capture-screenshot" }] }));
     const visual = await draftWorkflow("Inspect the visual layout", snapshot, screenshot, undefined, [], true, []);
     expect(visual.browserActions).toEqual([{ kind: "capture-screenshot" }]);
