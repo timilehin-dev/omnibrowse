@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentApprovalRequest, AgentRunResult, AgentTaskSummary, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
+import type { AgentApprovalRequest, AgentRunResult, AgentTaskSummary, BrowserRequest, BrowserResponse, NativeBridgeStatus, TabSummary, WorkflowRunResult } from "../shared/messages";
 import type { AgentJournalRecord } from "../shared/agent-journal";
 import { AGENT_JOURNAL_KEY } from "../shared/agent-journal";
 import "./style.css";
@@ -43,6 +43,7 @@ function SidePanel() {
   const [settingsSaved, setSettingsSaved] = React.useState(false);
   const [downloadsEnabled, setDownloadsEnabled] = React.useState(false);
   const [networkEnabled, setNetworkEnabled] = React.useState(false);
+  const [bridgeStatus, setBridgeStatus] = React.useState<NativeBridgeStatus>({ connected: false });
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
   const [recoverableTasks, setRecoverableTasks] = React.useState<AgentTaskSummary[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
@@ -83,6 +84,7 @@ function SidePanel() {
     void refreshAgentTasks();
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     void chrome.permissions.contains({ permissions: ["debugger"] }).then(setNetworkEnabled);
+    void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
     const onApproval = (message: AgentApprovalRequest) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
     };
@@ -112,6 +114,26 @@ function SidePanel() {
     const granted = await chrome.permissions.request({ permissions: ["debugger"] });
     setNetworkEnabled(granted);
     setStatus(granted ? "Network inspection capability enabled." : "Network inspection permission was not granted.");
+  }
+
+  async function connectExternalBridge() {
+    const granted = await chrome.permissions.request({ permissions: ["nativeMessaging"] });
+    if (!granted) { setStatus("Native Messaging permission was not granted."); return; }
+    setStatus("Connecting to the OmniBrowse native host…");
+    const result = await request({ type: "BRIDGE_CONNECT" });
+    if (!result.ok) { setStatus(result.error); return; }
+    if (!Array.isArray(result.data) && "connected" in result.data) { setBridgeStatus(result.data as NativeBridgeStatus); setStatus("External agent bridge connected."); }
+  }
+
+  async function disconnectExternalBridge() {
+    const result = await request({ type: "BRIDGE_DISCONNECT" });
+    if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus);
+  }
+
+  async function copyBridgeDetails() {
+    if (!bridgeStatus.endpoint || !bridgeStatus.token) return;
+    await navigator.clipboard.writeText(JSON.stringify({ endpoint: bridgeStatus.endpoint, token: bridgeStatus.token }));
+    setStatus("Bridge connection details copied.");
   }
 
   async function saveSettings() {
@@ -271,6 +293,12 @@ function SidePanel() {
         <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Provider API key" autoComplete="new-password" /></label>
         <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
         <div className="permission-row"><span>Network inspection (Chrome debugger)</span><button type="button" onClick={() => void enableNetworkInspection()}>{networkEnabled ? "Enabled" : "Enable network tools"}</button></div>
+        <div className="bridge-panel">
+          <div className="permission-row"><span>External agent bridge (local REST)</span><span>{bridgeStatus.connected ? "Connected" : "Disconnected"}</span></div>
+          {bridgeStatus.connected && <><input readOnly value={bridgeStatus.endpoint || ""} aria-label="Bridge endpoint" /><input readOnly type="password" value={bridgeStatus.token || ""} aria-label="Bridge token" /><div className="bridge-actions"><button type="button" onClick={() => void copyBridgeDetails()}>Copy connection details</button><button type="button" onClick={() => void disconnectExternalBridge()}>Disconnect</button></div></>}
+          {!bridgeStatus.connected && <button type="button" className="bridge-connect" onClick={() => void connectExternalBridge()}>Connect external agent bridge</button>}
+          <small>Install apps/native-host first. This exposes a token-protected loopback REST API, not an MCP endpoint.</small>
+        </div>
         <button className="save-settings" onClick={() => void saveSettings()}>{settingsSaved ? "Saved" : "Save provider settings"}</button>
       </section>}
 
