@@ -43,8 +43,12 @@
 - JSON import/export automated tests pass. Chrome import/export validation remains to be completed.
 - Added a generic OpenAI-compatible Chat Completions client with endpoint validation, HTTPS/local HTTP restrictions, timeout, cancellation and normalized errors.
 - Added a natural-language planner that minimizes page context, validates generated workflows and rejects element references not present in the active snapshot.
-- Provider and planner have independent unit tests. They are not yet connected to popup settings or the workflow builder.
-- Next: integrate temporary API-key configuration and a draft/review interface. Validate click, typing, selection and scrolling through reviewed AI-generated workflows.
+- Popup integration added endpoint, model, temporary API-key and natural-language task configuration.
+- Endpoint/model preferences persist locally; API keys are not written to Chrome storage.
+- Provider requests run through the extension service worker after requesting optional host permission for the configured origin.
+- AI-generated workflows load into the existing builder as drafts. They are never executed automatically; explicit user review and Run approval are required.
+- Provider/planner unit tests pass (10 tests); end-to-end popup/provider integration still requires local validation.
+- Next: validate the popup AI flow with a real provider, then exercise click, typing, selection and scrolling through reviewed AI-generated workflows.
 
 ## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
