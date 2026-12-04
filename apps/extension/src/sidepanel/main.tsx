@@ -158,7 +158,7 @@ function SidePanel() {
         type: "BROWSER_RUN_WORKFLOW",
         tabId: activeTab.id,
         runId: `chat-${crypto.randomUUID()}`,
-        steps: planned.data.steps
+        steps: plannedDraft.steps
       });
       if (!executed.ok) throw new Error(executed.error);
       if (Array.isArray(executed.data) || !("runId" in executed.data)) throw new Error("Chrome returned an invalid execution result.");
