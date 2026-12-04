@@ -1,5 +1,11 @@
 import { normalizeWorkspacePath } from "./workspace-path";
 
+export type WorkspaceDirectoryHandle = FileSystemDirectoryHandle & {
+  queryPermission(options: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+  requestPermission(options: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+  values(): AsyncIterableIterator<FileSystemHandle>;
+};
+
 const DB_NAME = "omnibrowse-workspace";
 const STORE_NAME = "handles";
 const ROOT_KEY = "selected-root";
@@ -16,7 +22,7 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveWorkspaceRoot(handle: FileSystemDirectoryHandle): Promise<void> {
+export async function saveWorkspaceRoot(handle: WorkspaceDirectoryHandle): Promise<void> {
   const db = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -28,12 +34,12 @@ export async function saveWorkspaceRoot(handle: FileSystemDirectoryHandle): Prom
   } finally { db.close(); }
 }
 
-export async function getWorkspaceRoot(): Promise<FileSystemDirectoryHandle> {
+export async function getWorkspaceRoot(): Promise<WorkspaceDirectoryHandle> {
   const db = await openDatabase();
   try {
     return await new Promise<FileSystemDirectoryHandle>((resolve, reject) => {
       const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(ROOT_KEY);
-      request.onsuccess = () => request.result ? resolve(request.result as FileSystemDirectoryHandle) : reject(new Error("Choose a workspace folder in OmniBrowse settings first."));
+      request.onsuccess = () => request.result ? resolve(request.result as WorkspaceDirectoryHandle) : reject(new Error("Choose a workspace folder in OmniBrowse settings first."));
       request.onerror = () => reject(request.error ?? new Error("Could not read the selected workspace folder."));
     });
   } finally { db.close(); }
@@ -60,7 +66,7 @@ async function requirePermission(mode: "read" | "readwrite"): Promise<FileSystem
 }
 
 async function resolveDirectory(root: FileSystemDirectoryHandle, path: string, create = false): Promise<FileSystemDirectoryHandle> {
-  let current = root;
+  let current: WorkspaceDirectoryHandle = root;
   if (!path) return current;
   for (const segment of path.split("/")) current = await current.getDirectoryHandle(segment, { create });
   return current;
