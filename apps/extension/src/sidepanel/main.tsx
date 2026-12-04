@@ -86,8 +86,9 @@ function SidePanel() {
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
     void getWorkspaceStatus().then(setWorkspaceStatus);
-    const onApproval = (message: AgentApprovalRequest) => {
+    const onApproval = (message: AgentApprovalRequest | { type: "BRIDGE_STATUS_CHANGED"; status: NativeBridgeStatus }) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
+      else if (message?.type === "BRIDGE_STATUS_CHANGED") setBridgeStatus(message.status);
     };
     chrome.runtime.onMessage.addListener(onApproval);
     const onActivated = () => void refreshActiveTab();
