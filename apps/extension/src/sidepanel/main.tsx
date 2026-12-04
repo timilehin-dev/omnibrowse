@@ -294,10 +294,10 @@ function SidePanel() {
         <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
         <div className="permission-row"><span>Network inspection (Chrome debugger)</span><button type="button" onClick={() => void enableNetworkInspection()}>{networkEnabled ? "Enabled" : "Enable network tools"}</button></div>
         <div className="bridge-panel">
-          <div className="permission-row"><span>External agent bridge (local REST)</span><span>{bridgeStatus.connected ? "Connected" : "Disconnected"}</span></div>
+          <div className="permission-row"><span>External agent bridge (REST + MCP)</span><span>{bridgeStatus.connected ? "Connected" : "Disconnected"}</span></div>
           {bridgeStatus.connected && <><input readOnly value={bridgeStatus.endpoint || ""} aria-label="Bridge endpoint" /><input readOnly type="password" value={bridgeStatus.token || ""} aria-label="Bridge token" /><div className="bridge-actions"><button type="button" onClick={() => void copyBridgeDetails()}>Copy connection details</button><button type="button" onClick={() => void disconnectExternalBridge()}>Disconnect</button></div></>}
           {!bridgeStatus.connected && <button type="button" className="bridge-connect" onClick={() => void connectExternalBridge()}>Connect external agent bridge</button>}
-          <small>Install apps/native-host first. This exposes a token-protected loopback REST API, not an MCP endpoint.</small>
+          <small>Install apps/native-host first. This exposes a token-protected loopback REST API and MCP Streamable HTTP endpoint at /mcp.</small>
         </div>
         <button className="save-settings" onClick={() => void saveSettings()}>{settingsSaved ? "Saved" : "Save provider settings"}</button>
       </section>}
