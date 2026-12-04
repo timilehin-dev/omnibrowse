@@ -12,7 +12,7 @@ type ChatMessage = {
   tabUrl?: string;
   run?: WorkflowRunResult;
 };
-type Draft = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };\ntype AgentRun = { response: string; rounds: number; runs: WorkflowRunResult[]; status: "completed" | "partial" };
+type AgentRun = AgentRunResult;
 const CHAT_KEY = "omnibrowse.chat.default";
 const ENDPOINT_KEY = "omnibrowse.aiEndpoint";
 const MODEL_KEY = "omnibrowse.aiModel";
