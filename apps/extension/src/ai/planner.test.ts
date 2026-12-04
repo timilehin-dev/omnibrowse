@@ -44,6 +44,20 @@ describe("natural-language workflow planner", () => {
     expect(sent).toContain("ob-1");
   });
 
+  it("normalizes direct action-shaped steps and supplies an extraction variable", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Read page information",
+      steps: [
+        { id: "read-title", kind: "extract", field: "page-title" },
+        { id: "open-link", kind: "click", elementRef: "ob-1" }
+      ]
+    }));
+    const draft = await draftWorkflow("Read the page title and open the jobs link", snapshot, client);
+    expect(draft.steps[0]?.action).toEqual({ kind: "extract", field: "page-title" });
+    expect(draft.steps[0]?.saveAs).toBe("extracted1");
+    expect(draft.steps[1]?.action).toEqual({ kind: "click", elementRef: "ob-1" });
+  });
+
   it("rejects invented element references", async () => {
     const client = clientReturning(JSON.stringify({
       name: "Unsafe draft",
