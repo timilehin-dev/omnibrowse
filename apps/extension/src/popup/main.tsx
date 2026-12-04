@@ -127,7 +127,7 @@ function Popup() {
             <p className="status">{snapshot.interactiveElements.length} interactive elements</p>
             <ul className="element-list">
               {snapshot.interactiveElements.slice(0, 8).map((element) => (
-                <li key={element.index}>
+                <li key={element.ref}>
                   <span>{element.tag}{element.role ? ` · ${element.role}` : ""}</span>
                   <span>{element.label || "Unlabelled element"}</span>
                 </li>
