@@ -243,7 +243,6 @@ function SidePanel() {
     } finally {
       setBusy(false);
       setActiveRunId(null);
-      setPendingApprovals([]);
       void refreshActiveTab();
       void refreshAgentTasks();
     }
