@@ -71,13 +71,26 @@ function safeTabForModel(tab: TabSummary | null): Record<string, unknown> | null
   return { id: tab.id, title: tab.title.slice(0, 200), url, active: tab.active, windowId: tab.windowId };
 }
 
+async function getSnapshotAfterNavigation(tabId: number): Promise<PageSnapshot> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      return await getSnapshot(tabId);
+    } catch (error) {
+      lastError = error;
+      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("The active page did not become available after navigation.");
+}
+
 async function executeAgentBrowserAction(
   action: BrowserAgentAction,
   currentTabId: number
 ): Promise<{ summary: string; currentTabId: number; contextChanged: boolean }> {
   switch (action.kind) {
     case "list-tabs": {
-      const tabs = (await chrome.tabs.query({})).map(toTabSummary).map(safeTabForModel).filter((tab) => tab !== null);
+      const tabs = (await chrome.tabs.query({})).slice(0, 50).map(toTabSummary).map(safeTabForModel).filter((tab) => tab !== null);
       return { summary: JSON.stringify({ operation: action.kind, tabs }), currentTabId, contextChanged: false };
     }
     case "create-tab": {
@@ -119,7 +132,7 @@ async function runConversationalAgent(
   const maxRounds = 4;
 
   for (let round = 0; round < maxRounds; round += 1) {
-    const [snapshot, rawTabs] = await Promise.all([getSnapshot(currentTabId), chrome.tabs.query({})]);
+    const [snapshot, rawTabs] = await Promise.all([getSnapshotAfterNavigation(currentTabId), chrome.tabs.query({})]);
     const tabs = rawTabs.map(toTabSummary).filter((tab): tab is TabSummary => tab !== null);
     const plan = await draftWorkflow(request.instruction, snapshot, client, undefined, history, true, tabs);
     responseText = plan.response ?? "";
