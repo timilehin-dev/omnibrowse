@@ -294,7 +294,7 @@ function SidePanel() {
       const detail = error instanceof Error ? error.message : "The task could not be resumed.";
       await persistMessages([...nextMessages, { id: crypto.randomUUID(), role: "assistant", content: "Unable to resume that task. " + detail, createdAt: new Date().toISOString() }]);
       setStatus("Task recovery failed");
-    } finally { setBusy(false); setActiveRunId(null); setPendingApproval(null); void refreshActiveTab(); void refreshAgentTasks(); }
+    } finally { setBusy(false); setActiveRunId(null);  void refreshActiveTab(); void refreshAgentTasks(); }
   }
   async function newChat() {
     await persistMessages([]);
