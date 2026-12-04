@@ -31,7 +31,11 @@ export type PageAction =
 export type BrowserRequest =
   | { type: "BROWSER_GET_TABS" }
   | { type: "BROWSER_GET_ACTIVE_TAB" }
+  | { type: "BROWSER_CREATE_TAB"; url?: string; active?: boolean }
   | { type: "BROWSER_NAVIGATE"; tabId?: number; url: string }
+  | { type: "BROWSER_RELOAD_TAB"; tabId: number }
+  | { type: "BROWSER_GO_BACK"; tabId: number }
+  | { type: "BROWSER_GO_FORWARD"; tabId: number }
   | { type: "BROWSER_ACTIVATE_TAB"; tabId: number }
   | { type: "BROWSER_CLOSE_TAB"; tabId: number }
   | { type: "BROWSER_GET_SNAPSHOT"; tabId: number }
