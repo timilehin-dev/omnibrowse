@@ -512,6 +512,51 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
       await chrome.windows.update(activated.windowId, { focused: true });
       return safeTabForModel(toTabSummary(activated));
     }
+    case "browser.reload_tab": {
+      const tab = await tabById(args.tabId);
+      return await withExternalTask(requestId, "External agent requested a tab reload", tab.id!, async (signal) => {
+        const risk = assessBrowserOperationRisk("reload-tab");
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "reload-tab", signal);
+        if (!approved) throw new Error("The user declined or did not approve the reload.");
+        return JSON.parse((await executeAgentBrowserAction({ kind: "reload-tab", tabId: tab.id! }, activeTabId)).summary);
+      });
+    }
+    case "browser.go_back":
+    case "browser.go_forward": {
+      const tab = await tabById(args.tabId);
+      const action = name === "browser.go_back" ? { kind: "go-back", tabId: tab.id! } as const : { kind: "go-forward", tabId: tab.id! } as const;
+      return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
+    }
+    case "browser.close_tab": {
+      const tab = await tabById(args.tabId);
+      return await withExternalTask(requestId, "External agent requested a tab close", tab.id!, async (signal) => {
+        const risk = assessBrowserOperationRisk("close-tab");
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "close-tab", signal);
+        if (!approved) throw new Error("The user declined or did not approve closing the tab.");
+        return JSON.parse((await executeAgentBrowserAction({ kind: "close-tab", tabId: tab.id! }, activeTabId)).summary);
+      });
+    }
+    case "browser.run_workflow": {
+      const tab = await tabById(args.tabId);
+      if (!Array.isArray(args.steps) || args.steps.length < 1 || args.steps.length > 15) throw new Error("A workflow must contain between 1 and 15 steps.");
+      const candidate = { id: "external-workflow", name: "External agent workflow", updatedAt: new Date().toISOString(), steps: args.steps };
+      const [workflow] = parseWorkflowExport({ format: "omnibrowse-workflows", version: 1, exportedAt: new Date().toISOString(), workflows: [candidate] });
+      if (!workflow) throw new Error("The external workflow failed validation.");
+      return await withExternalTask(requestId, "External agent workflow", tab.id!, async (signal) => {
+        let checkpoint = 0;
+        return executeWorkflow(workflow.steps, async (action) => {
+          const snapshot = await getSnapshotAfterNavigation(tab.id!);
+          const risk = assessPageActionRisk(action, snapshot);
+          if (risk.requiresApproval) {
+            const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, signal);
+            if (!approved) throw new Error("The user declined or did not approve workflow step " + (checkpoint + 1) + ".");
+          }
+          checkpoint += 1;
+          await updateAgentTask("external-" + requestId.slice(0, 100), "running", "Executing external workflow step " + checkpoint, { checkpoint, currentTabId: tab.id! });
+          return executePageAction(tab.id!, action);
+        }, signal);
+      });
+    }
     case "browser.get_snapshot": {
       const tab = await tabById(args.tabId);
       return await getSnapshotAfterNavigation(tab.id!);
