@@ -36,4 +36,4 @@ The MCP endpoint implements \`server/discover\`, \`tools/list\` and \`tools/call
 
 ## Security
 
-The token is random per host process. Keep it private. The workspace tools are limited to the directory selected by the user in the OmniBrowse side panel; they cannot read arbitrary paths. Text files are limited to 1 MB. Writes and deletions require user approval. The server binds only to `127.0.0.1`, limits request bodies to 64 KB, allows only registered tool names, and forwards typed calls to the extension. Destructive and sensitive operations still pass through OmniBrowse's approval policy.
+The token is random per host process. Keep it private. The workspace tools are limited to the directory selected by the user in the OmniBrowse side panel; they cannot read arbitrary paths. The side-panel workspace supports text files up to 1 MB; the external bridge limits individual payloads to 500 KB. Writes and deletions require user approval. The server binds only to `127.0.0.1`, limits request bodies to 512 KB, allows only registered tool names, and forwards typed calls to the extension. Destructive and sensitive operations still pass through OmniBrowse's approval policy.
