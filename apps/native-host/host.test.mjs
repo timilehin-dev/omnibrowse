@@ -50,6 +50,30 @@ after(() => {
   child?.kill();
 });
 
+
+async function mcpRequest(method, params = {}, extraHeaders = {}) {
+  const id = randomBytes(4).readUInt32LE(0);
+  const meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": { name: "OmniBrowseTest", version: "1.0.0" },
+    "io.modelcontextprotocol/clientCapabilities": {}
+  };
+  const headers = {
+    authorization: "Bearer " + token,
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    "mcp-protocol-version": "2026-07-28",
+    "mcp-method": method,
+    ...extraHeaders
+  };
+  if (method === "tools/call" && typeof params.name === "string") headers["mcp-name"] = params.name;
+  return fetch(endpoint + "/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: { ...params, _meta: meta } })
+  });
+}
+
 test("rejects unauthenticated loopback requests", async () => {
   const response = await fetch(endpoint + "/v1/health");
   assert.equal(response.status, 401);
@@ -91,4 +115,51 @@ test("rejects unknown tool names", async () => {
     body: JSON.stringify({ name: "system.exec", arguments: { command: "whoami" } })
   });
   assert.equal(response.status, 400);
+});
+
+
+test("supports stateless MCP discovery for the 2026-07-28 protocol", async () => {
+  const response = await mcpRequest("server/discover");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.result.resultType, "complete");
+  assert.deepEqual(body.result.supportedVersions, ["2026-07-28"]);
+  assert.equal(body.result._meta["io.modelcontextprotocol/serverInfo"].name, "OmniBrowse");
+});
+
+test("lists registered browser tools over MCP", async () => {
+  const response = await mcpRequest("tools/list");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.result.tools.some((tool) => tool.name === "browser.page_action"));
+  assert.ok(body.result.tools.some((tool) => tool.name === "browser.run_workflow"));
+});
+
+test("forwards MCP tool calls to the extension", async () => {
+  const call = mcpRequest("tools/call", { name: "browser.list_tabs", arguments: {} });
+  const forwarded = await nextMessage();
+  assert.equal(forwarded.type, "TOOL_CALL");
+  assert.equal(forwarded.name, "browser.list_tabs");
+  child.stdin.write(frame({ type: "TOOL_RESULT", requestId: forwarded.requestId, result: { tabs: [{ id: 7 }] } }));
+  const response = await call;
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.result.isError, false);
+  assert.deepEqual(body.result.structuredContent, { tabs: [{ id: 7 }] });
+});
+
+test("rejects unsupported MCP protocol versions with the specified error code", async () => {
+  const id = 99;
+  const body = { jsonrpc: "2.0", id, method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "1900-01-01", "io.modelcontextprotocol/clientCapabilities": {} } } };
+  const response = await fetch(endpoint + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "1900-01-01", "mcp-method": "server/discover" }, body: JSON.stringify(body) });
+  assert.equal(response.status, 400);
+  const result = await response.json();
+  assert.equal(result.error.code, -32022);
+});
+
+test("rejects MCP metadata header mismatches", async () => {
+  const response = await mcpRequest("tools/call", { name: "browser.list_tabs", arguments: {} }, { "mcp-name": "browser.close_tab" });
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error.code, -32020);
 });
