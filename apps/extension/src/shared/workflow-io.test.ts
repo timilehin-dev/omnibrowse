@@ -32,6 +32,11 @@ describe("workflow import/export", () => {
     expect(() => parseWorkflowExport(createWorkflowExport([malformed as unknown as PortableWorkflow]))).toThrow("elementRef");
   });
 
+  it("accepts valid indexed element targets", () => {
+    const indexed = { ...workflow, steps: [{ id: "click-index", action: { kind: "click", elementIndex: 2 } }] };
+    expect(parseWorkflowExport(createWorkflowExport([indexed as unknown as PortableWorkflow]))[0]?.steps[0]?.action).toEqual({ kind: "click", elementIndex: 2 });
+  });
+
   it("rejects unsupported attribute extraction names", () => {
     const malformed = { ...workflow, steps: [{ id: "bad", action: { kind: "extract", field: "attribute", elementRef: "ob-1", attributeName: "onclick" }, saveAs: "value" }] };
     expect(() => parseWorkflowExport(createWorkflowExport([malformed as unknown as PortableWorkflow]))).toThrow("unsupported attribute name");
