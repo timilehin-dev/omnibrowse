@@ -47,31 +47,35 @@ function Popup() {
 
   React.useEffect(() => { void refresh(); }, [refresh]);
 
+  async function runTabCommand(message: BrowserRequest, successMessage: string) {
+    setBusy(true);
+    const result = await request(message);
+    if (!result.ok) setStatus(result.error);
+    else setStatus(successMessage);
+    await refresh();
+  }
+
   async function navigate(event: React.FormEvent) {
     event.preventDefault();
     if (!url.trim()) return;
-    setBusy(true);
-    const target = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-    const result = await request({
+    const target = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+    await runTabCommand({
       type: "BROWSER_NAVIGATE",
       ...(activeTab ? { tabId: activeTab.id } : {}),
       url: target
-    });
-    if (!result.ok) setStatus(result.error);
-    else setStatus("Navigation requested. Refresh page details after it loads.");
-    setBusy(false);
+    }, "Navigation requested. Refresh page details after it loads.");
+  }
+
+  async function createTab() {
+    await runTabCommand({ type: "BROWSER_CREATE_TAB" }, "New tab created.");
   }
 
   async function selectTab(tabId: number) {
-    const result = await request({ type: "BROWSER_ACTIVATE_TAB", tabId });
-    if (!result.ok) setStatus(result.error);
-    await refresh();
+    await runTabCommand({ type: "BROWSER_ACTIVATE_TAB", tabId }, "Tab activated.");
   }
 
   async function closeTab(tabId: number) {
-    const result = await request({ type: "BROWSER_CLOSE_TAB", tabId });
-    if (!result.ok) setStatus(result.error);
-    await refresh();
+    await runTabCommand({ type: "BROWSER_CLOSE_TAB", tabId }, "Tab closed.");
   }
 
   return (
@@ -86,6 +90,11 @@ function Popup() {
         <div className="section-heading"><span className="eyebrow">ACTIVE PAGE</span><button onClick={() => void refresh()} disabled={busy}>Refresh</button></div>
         <p className="status">{status}</p>
         {activeTab && <p className="page-title">{activeTab.title}</p>}
+        <div className="navigation-controls">
+          <button aria-label="Go back" title="Go back" disabled={busy || !activeTab} onClick={() => activeTab && void runTabCommand({ type: "BROWSER_GO_BACK", tabId: activeTab.id }, "Moved back one page.")}>←</button>
+          <button aria-label="Go forward" title="Go forward" disabled={busy || !activeTab} onClick={() => activeTab && void runTabCommand({ type: "BROWSER_GO_FORWARD", tabId: activeTab.id }, "Moved forward one page.")}>→</button>
+          <button aria-label="Reload tab" title="Reload tab" disabled={busy || !activeTab} onClick={() => activeTab && void runTabCommand({ type: "BROWSER_RELOAD_TAB", tabId: activeTab.id }, "Page reload requested.")}>↻</button>
+        </div>
         <form onSubmit={navigate} className="navigate-form">
           <input aria-label="Navigate to URL" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="Enter a website address" />
           <button type="submit" disabled={busy}>Go</button>
@@ -94,7 +103,10 @@ function Popup() {
       </section>
 
       <section className="card">
-        <div className="section-heading"><span className="eyebrow">OPEN TABS ({tabs.length})</span></div>
+        <div className="section-heading">
+          <span className="eyebrow">OPEN TABS ({tabs.length})</span>
+          <button onClick={() => void createTab()} disabled={busy}>+ New tab</button>
+        </div>
         <div className="tab-list">
           {tabs.map((tab) => (
             <div className={`tab-row ${tab.active ? "selected" : ""}`} key={tab.id}>
