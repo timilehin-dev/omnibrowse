@@ -99,7 +99,7 @@ export type AgentRunResult = {
   rounds: number;
   runs: WorkflowRunResult[];
   browserOperations: string[];
-  status: "completed" | "partial";
+  status: "completed" | "partial" | "cancelled";
   journalId: string;
 };
 
@@ -118,7 +118,19 @@ export type BrowserRequest =
   | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
   | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string }
   | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean }
-  | { type: "AI_RUN_AGENT"; runId: string; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
+  | { type: "AI_RUN_AGENT"; runId: string; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> }
+  | { type: "AI_CANCEL_AGENT"; runId: string }
+  | { type: "AI_APPROVAL_DECISION"; approvalId: string; approved: boolean };
+
+export type AgentApprovalRequest = {
+  type: "AGENT_APPROVAL_REQUIRED";
+  approvalId: string;
+  runId: string;
+  action: string;
+  risk: "sensitive" | "destructive";
+  reason: string;
+  targetLabel?: string;
+};
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
