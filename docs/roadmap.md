@@ -127,8 +127,11 @@
 - Added a recoverable-task list in the side panel.
 - Added semantic risk assessment for destructive controls, credential fields and possible form submissions.
 - Added a multimodal screenshot capability for the active tab. Screenshots are sent to the configured provider as image input and are not persisted in the task journal.
-- Added Chrome Downloads API tools for recent download metadata and user-requested downloads. Downloads permission is optional and user-enabled; file writes require approval.
-- Added bounded Chrome DevTools Protocol network inspection. Debugger permission is optional and user-enabled. Captured metadata excludes query strings, request/response bodies and headers; sharing the metadata requires approval.
-- Expanded the live capability registry to include browser, page and runtime-managed capabilities, including constraints and permission requirements.
-- Added planner and risk-policy tests. Latest successful CI at this milestone: 60 tests passed, typecheck passed, production build passed, zero dependency vulnerabilities. Later changes still require a fresh CI run.
-- Remaining harness milestones: broader file-format handling and scoped workspace operations, authenticated native REST/MCP bridge for external agents, provider/model routing and key rotation, richer task memory, stronger semantic approval classification, and integration tests for real Chrome permissions and browser operations.
+- Added Chrome Downloads API tools for recent download metadata and user-requested downloads. Downloads permission is optional and user-enabled; downloads require approval.
+- Added bounded network resource inspection through the page Performance Resource Timing API. No debugger permission is required. Captured metadata excludes query strings, request/response bodies and headers; sharing the metadata requires approval.
+- Expanded the live capability registry to include browser, page and runtime-managed capabilities, including constraints, current workspace availability and optional permission state. External agents can query the same registry through browser.get_capabilities.
+- Added planner, risk-policy, workspace-path and native bridge integration tests. Latest successful CI: 63 extension tests plus 10 native-host integration tests, typecheck passed, production build passed, zero dependency vulnerabilities.
+- Remaining harness milestones: broader file-format handling, provider/model routing and key rotation, richer task memory, stronger semantic approval classification, and end-to-end integration tests for real Chrome permissions and browser operations.
+
+- Added a Windows Native Messaging companion with a loopback-only bearer-token REST API and stateless MCP Streamable HTTP endpoint (2026-07-28). External agents receive the same browser, page, workflow, screenshot, download, network and workspace tools, with the same approval gate.
+- Added a user-selected File System Access workspace with relative-path enforcement, IndexedDB handle persistence, 1 MB text file limits and approval for writes/deletions.
