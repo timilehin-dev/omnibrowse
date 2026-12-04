@@ -589,6 +589,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
     }
     case "browser.capture_screenshot": {
       const outcome = await executeAgentBrowserAction({ kind: "capture-screenshot" }, activeTabId);
+      if (!outcome.screenshotDataUrl || outcome.screenshotDataUrl.length > 750_000) throw new Error("This screenshot is too large for the Native Messaging transport. Use the OmniBrowse side panel vision tool instead.");
       return { captured: true, imageDataUrl: outcome.screenshotDataUrl };
     }
     case "browser.list_downloads": {
