@@ -71,5 +71,5 @@ export function recoverInterruptedAgentRuns(records: AgentJournalRecord[], now =
 
 
 export function appendAgentPlan(record: AgentJournalRecord, plan: AgentPlanRecord, now = new Date().toISOString()): AgentJournalRecord {
-  return { ...record, updatedAt: now, plans: [...record.plans, plan].slice(-12) };
+  return { ...record, updatedAt: now, plans: [...(record.plans ?? []), plan].slice(-12) };
 }
