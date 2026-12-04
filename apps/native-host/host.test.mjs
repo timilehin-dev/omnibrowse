@@ -85,6 +85,8 @@ test("lists only registered tools to authenticated local clients", async () => {
   const body = await response.json();
   assert.ok(body.tools.some((tool) => tool.name === "browser.page_action"));
   assert.ok(body.tools.some((tool) => tool.name === "browser.run_workflow"));
+  assert.ok(body.tools.some((tool) => tool.name === "workspace.read_file"));
+  assert.ok(body.tools.some((tool) => tool.name === "workspace.write_file"));
 });
 
 test("rejects browser-origin requests even with a token", async () => {
