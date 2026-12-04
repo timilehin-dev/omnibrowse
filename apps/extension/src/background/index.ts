@@ -313,7 +313,9 @@ async function runConversationalAgent(
     await recordAgentEvent(request.runId, { phase: "planning", status: "running", label: "Inspecting page and planning round " + (round + 1), tabId: currentTabId });
     const [snapshot, rawTabs, focusedWindow] = await Promise.all([getSnapshotAfterNavigation(currentTabId), chrome.tabs.query({}), chrome.windows.getLastFocused()]);
     const tabs = rawTabs.map((tab) => toTabSummary(tab, focusedWindow.id)).filter((tab): tab is TabSummary => tab !== null);
-    const plan = await draftWorkflow(request.instruction, snapshot, client, controller.signal, history, true, tabs);
+    const [workspaceAvailability, downloadsEnabled] = await Promise.all([getWorkspaceStatus(), chrome.permissions.contains({ permissions: ["downloads"] })]);
+    const capabilityEnvironment = { workspace: workspaceAvailability, downloadsEnabled };
+    const plan = await draftWorkflow(request.instruction, snapshot, client, controller.signal, history, true, tabs, capabilityEnvironment);
     const currentJournal = activeAgentJournals.get(request.runId);
     if (currentJournal) {
       const planned = appendAgentPlan(currentJournal, {
