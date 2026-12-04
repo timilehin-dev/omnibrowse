@@ -55,6 +55,7 @@ export type PageAction =
   | { kind: "press"; key: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; elementRef?: string; elementIndex?: number }
   | { kind: "wait"; condition: "element-visible" | "element-hidden" | "text-present" | "url-contains"; elementRef?: string; value?: string; timeoutMs?: number }
   | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number }
+  | { kind: "extract"; field: "page-text" | "page-title" | "url" }
   | ({ kind: "extract"; field: "text" | "value" | "href" | "attribute"; attributeName?: string } & ElementTarget);
 
 export type WorkflowStep = {
