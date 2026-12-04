@@ -150,6 +150,22 @@ test("forwards MCP tool calls to the extension", async () => {
   assert.deepEqual(body.result.structuredContent, { tabs: [{ id: 7 }] });
 });
 
+test("returns screenshot results as MCP image content", async () => {
+  const call = mcpRequest("tools/call", { name: "browser.capture_screenshot", arguments: {} });
+  const forwarded = await nextMessage();
+  child.stdin.write(frame({ type: "TOOL_RESULT", requestId: forwarded.requestId, result: { captured: true, imageDataUrl: "data:image/png;base64,aGVsbG8=" } }));
+  const response = await call;
+  const body = await response.json();
+  assert.deepEqual(body.result.content[0], { type: "image", data: "aGVsbG8=", mimeType: "image/png" });
+});
+
+test("rejects MCP requests missing required per-request metadata", async () => {
+  const response = await fetch(endpoint + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/list" }, body: JSON.stringify({ jsonrpc: "2.0", id: 88, method: "tools/list", params: {} }) });
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error.code, -32602);
+});
+
 test("rejects unsupported MCP protocol versions with the specified error code", async () => {
   const id = 99;
   const body = { jsonrpc: "2.0", id, method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "1900-01-01", "io.modelcontextprotocol/clientCapabilities": {} } } };
