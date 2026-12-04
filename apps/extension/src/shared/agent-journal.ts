@@ -8,6 +8,11 @@ export type AgentJournalEvent = {
   stepId?: string;
   operation?: string;
 };
+export type AgentPlanRecord = {
+  round: number;
+  steps: Array<{ id: string; kind: string; targetRef?: string; field?: string; saveAs?: string }>;
+  browserOperations: Array<{ kind: string; tabId?: number }>;
+};
 export type AgentJournalRecord = {
   id: string;
   task: string;
@@ -17,6 +22,7 @@ export type AgentJournalRecord = {
   targetTabId: number;
   currentTabId: number;
   events: AgentJournalEvent[];
+  plans: AgentPlanRecord[];
   warning?: string;
 };
 export const AGENT_JOURNAL_KEY = "omnibrowse.agentJournal.v1";
@@ -25,7 +31,7 @@ export const AGENT_JOURNAL_LIMIT = 30;
 export function createAgentJournal(id: string, task: string, tabId: number, now = new Date().toISOString()): AgentJournalRecord {
   return {
     id, task: task.slice(0, 1000), startedAt: now, updatedAt: now, status: "running",
-    targetTabId: tabId, currentTabId: tabId,
+    targetTabId: tabId, currentTabId: tabId, plans: [],
     events: [{ at: now, phase: "started", status: "started", label: "Agent run started", tabId }]
   };
 }
@@ -61,4 +67,9 @@ export function recoverInterruptedAgentRuns(records: AgentJournalRecord[], now =
     status: "uncertain",
     label: "Run interrupted; in-flight action outcome is unknown"
   }, now));
+}
+
+
+export function appendAgentPlan(record: AgentJournalRecord, plan: AgentPlanRecord, now = new Date().toISOString()): AgentJournalRecord {
+  return { ...record, updatedAt: now, plans: [...record.plans, plan].slice(-12) };
 }
