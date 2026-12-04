@@ -2,7 +2,7 @@ import type { BrowserRequest, BrowserResponse, ContentRequest, ContentResponse, 
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
 import { parseWorkflowExport } from "../shared/workflow-io";
-import { listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile, createWorkspaceDirectory, deleteWorkspaceFile } from "../shared/workspace";
+import { getWorkspaceStatus, listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile, createWorkspaceDirectory, deleteWorkspaceFile } from "../shared/workspace";
 import { createOpenAICompatibleClient, type ChatMessage } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
 import { AGENT_CAPABILITIES } from "../ai/capabilities";
