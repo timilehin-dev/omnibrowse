@@ -99,6 +99,44 @@ describe("executeWorkflow", () => {
     expect(summary.status).toBe("completed");
   });
 
+  it("runs a complete page extraction and variable reuse sequence", async () => {
+    const seenActions: PageAction[] = [];
+    const execute = vi.fn(async (action: PageAction): Promise<PageActionResult> => {
+      seenActions.push(action);
+      if (action.kind === "extract") {
+        const extractedValue = action.field === "page-title"
+          ? "Example Domain"
+          : action.field === "url"
+            ? "https://example.com/"
+            : action.field === "page-text"
+              ? "Example Domain. This domain is for use in illustrative examples."
+              : "";
+        return { ...result, kind: "extract", extractedValue };
+      }
+      return { ...result, kind: action.kind };
+    });
+
+    const summary = await executeWorkflow([
+      { id: "read-title", action: { kind: "extract", field: "page-title" }, saveAs: "pageTitle" },
+      { id: "read-url", action: { kind: "extract", field: "url" }, saveAs: "pageUrl" },
+      { id: "reuse-url", action: { kind: "wait", condition: "url-contains", value: "{{variables.pageUrl}}" } },
+      { id: "read-page", action: { kind: "extract", field: "page-text" }, saveAs: "pageText" }
+    ], execute);
+
+    expect(summary.status).toBe("completed");
+    expect(summary.steps.map((step) => step.status)).toEqual(["succeeded", "succeeded", "succeeded", "succeeded"]);
+    expect(seenActions[2]).toMatchObject({
+      kind: "wait",
+      condition: "url-contains",
+      value: "https://example.com/"
+    });
+    expect(summary.variables).toEqual({
+      pageTitle: "Example Domain",
+      pageUrl: "https://example.com/",
+      pageText: "Example Domain. This domain is for use in illustrative examples."
+    });
+  });
+
   it("fails safely when a workflow references an undefined variable", async () => {
     const execute = vi.fn(async () => result);
     const summary = await executeWorkflow([
