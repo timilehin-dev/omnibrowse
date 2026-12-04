@@ -38,7 +38,9 @@
 - Added step editing for supported action types, workflow duplication and a local execution history showing the latest 20 runs.
 - Chrome validation completed: step editing and workflow duplication work. Basic extraction workflows are also validated.
 - Manual testing of click, typing, selection, scrolling and other interaction actions is deferred until AI workflow generation is available, so these can be tested through AI-generated tasks.
-- Next: add robust workflow import/export, then natural-language workflow drafting. Validate remaining interaction actions during AI integration.
+- Added versioned JSON workflow export for selected workflows or all saved workflows.
+- Added JSON import with format, workflow, step and action validation; a 1 MB file limit; collision-safe IDs and names; and no automatic execution on import.
+- Next: validate JSON import/export in Chrome, then add natural-language workflow drafting. Validate remaining interaction actions during AI integration.
 
 ## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
