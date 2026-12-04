@@ -30,5 +30,7 @@ describe("agent action safety policy", () => {
     expect(assessBrowserOperationRisk("navigate-tab").requiresApproval).toBe(false);
     expect(assessBrowserOperationRisk("inspect-network").requiresApproval).toBe(true);
     expect(assessBrowserOperationRisk("download-file").requiresApproval).toBe(true);
+    expect(assessBrowserOperationRisk("workspace-write").risk).toBe("destructive");
+    expect(assessBrowserOperationRisk("workspace-delete").requiresApproval).toBe(true);
   });
 });
