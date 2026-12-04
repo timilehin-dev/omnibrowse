@@ -165,6 +165,12 @@ describe("natural-language workflow planner", () => {
     expect(JSON.stringify(client.complete.mock.calls[0])).toContain("browserTabs");
   });
 
+  it("allows explicit close-tab actions only for known tabs", async () => {
+    const tabs = [{ id: 41, title: "Research", url: "https://example.com", active: true, windowId: 1 }];
+    const client = clientReturning(JSON.stringify({ name: "Close research tab", steps: [], browserActions: [{ kind: "close-tab", tabId: 41 }] }));
+    const result = await draftWorkflow("Close the research tab", snapshot, client, undefined, [], true, tabs);
+    expect(result.browserActions).toEqual([{ kind: "close-tab", tabId: 41 }]);
+  });
   it("rejects browser operations targeting unknown tabs and unsafe URLs", async () => {
     const unknownTab = clientReturning(JSON.stringify({
       name: "Switch tabs",
