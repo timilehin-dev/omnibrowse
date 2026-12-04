@@ -57,3 +57,25 @@ The user can set request limits, daily budgets, allowed providers, allowed model
 ## Initial providers
 
 Implement a generic OpenAI-compatible adapter first, then provider-specific support for OpenRouter, NVIDIA NIM and Agnes AI. Add Ollama as a local inference option. Verify endpoint details, model catalogues and tool-calling compatibility against current provider documentation during implementation; do not hardcode assumptions from marketing pages.
+
+## First implementation: generic chat-completions client
+
+The initial adapter lives in `apps/extension/src/ai/openai-compatible.ts`. It accepts a configured endpoint, API key and model ID, normalizes a base URL to a Chat Completions endpoint, sends a non-streaming request and returns the assistant message content.
+
+Security and compatibility boundaries:
+- HTTPS is required for remote endpoints. Plain HTTP is allowed only for localhost addresses for local inference.
+- Credentials, query parameters and fragments are rejected in endpoint URLs. API keys are sent only in the Authorization header.
+- The client does not log keys, retry requests or assume provider-specific structured-output features.
+- The first implementation uses a plain JSON-only planner prompt rather than forcing `response_format`, because OpenAI-compatible services vary in their support for constrained output.
+- Requests time out after 60 seconds and support caller cancellation.
+- Provider errors are normalized to a bounded message. No automatic paid fallback or model rotation is implemented yet.
+
+This is an adapter foundation, not a claim that every provider or model is compatible. Users must verify the exact endpoint and model ID supplied by their provider.
+
+## Workflow planner boundary
+
+The first planner in `apps/extension/src/ai/planner.ts` sends the user instruction plus a minimized active-page context. It does not send the full page body or query-string values. The model returns JSON describing a linear workflow. OmniBrowse validates the workflow with the same import/export validator and checks every element reference against the current page snapshot.
+
+The planner never executes a workflow. A generated workflow remains a draft until the user reviews and explicitly runs it. Page metadata is untrusted input and is explicitly separated from the user instruction in the planner prompt. This reduces, but does not eliminate, prompt-injection risk. Sensitive page content should not be sent to a third-party model without the user's informed choice.
+
+The provider client and planner are currently independently testable modules. Popup configuration, secure ephemeral key handling and the end-to-end draft/review UI are the next integration step.
