@@ -11,7 +11,8 @@
     "dev:extension": "npm run dev --workspace @omnibrowse/extension",
     "build": "npm run build --workspace @omnibrowse/extension",
     "typecheck": "npm run typecheck --workspace @omnibrowse/extension",
-    "test": "npm run test --workspace @omnibrowse/extension"
+    "test": "npm run test --workspace @omnibrowse/extension",
+    "test:native": "node --test apps/native-host/host.test.mjs"
   },
   "engines": {
     "node": ">=20.11.0",
