@@ -201,7 +201,10 @@ function SidePanel() {
       {interruptedRuns.length > 0 && <section className="recovery-notice" role="status">
         <strong>{interruptedRuns.length} interrupted agent run(s) detected</strong>
         <span>An earlier run stopped unexpectedly. Its last in-flight action may have completed. OmniBrowse will not replay uncertain actions automatically.</span>
-        {interruptedRuns.slice(0, 3).map((run) => <small key={run.id}>{run.task} · {new Date(run.updatedAt).toLocaleString()}</small>)}
+        {interruptedRuns.slice(0, 3).map((run) => <div className="recovery-run" key={run.id}>
+          <small>{run.task} · {new Date(run.updatedAt).toLocaleString()}</small>
+          {run.plans?.map((plan) => <small key={plan.round}>Round {plan.round}: {plan.steps.map((step) => step.kind).join(" → ") || "no page steps"}{plan.browserOperations.length ? " · " + plan.browserOperations.map((item) => item.kind).join(", ") : ""}</small>)}
+        </div>)}
       </section>}
 
       <section className="conversation" aria-live="polite">
