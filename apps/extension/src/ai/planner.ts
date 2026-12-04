@@ -2,7 +2,7 @@ import type { BrowserAgentAction, PageSnapshot, TabSummary, WorkflowStep } from 
 import { parseWorkflowExport, type PortableWorkflow } from "../shared/workflow-io";
 import type { ChatCompletionClient, ChatMessage } from "./openai-compatible";
 import { normalizeWorkspacePath } from "../shared/workspace-path";
-import { buildAgentCapabilityPrompt } from "./capabilities";
+import { buildAgentCapabilityPrompt, type AgentCapabilityEnvironment } from "./capabilities";
 
 const MAX_INSTRUCTION_LENGTH = 4000;
 const MAX_CONTEXT_ELEMENTS = 60;
@@ -61,7 +61,7 @@ function safeTabUrl(value: string): string {
   }
 }
 
-function safePageContext(snapshot: PageSnapshot, tabs: TabSummary[]): Record<string, unknown> {
+function safePageContext(snapshot: PageSnapshot, tabs: TabSummary[], environment?: AgentCapabilityEnvironment): Record<string, unknown> {
   let safeUrl = "Unavailable";
   try {
     const parsed = new URL(snapshot.url);
@@ -70,6 +70,7 @@ function safePageContext(snapshot: PageSnapshot, tabs: TabSummary[]): Record<str
     // Keep the URL unavailable if the page reports an invalid URL.
   }
   return {
+    ...(environment ? { capabilityAvailability: { downloadsEnabled: environment.downloadsEnabled, workspaceSelected: environment.workspace.selected, workspaceName: environment.workspace.name, workspacePermission: environment.workspace.permission } } : {}),
     title: snapshot.title.slice(0, 300),
     url: safeUrl,
     browserTabs: tabs.slice(0, 50).map((tab) => ({
@@ -182,18 +183,19 @@ async function draftWorkflowOnce(
   signal?: AbortSignal,
   history: ChatMessage[] = [],
   allowNoActions = false,
-  tabs: TabSummary[] = []
+  tabs: TabSummary[] = [],
+  environment?: AgentCapabilityEnvironment
 ): Promise<WorkflowDraft> {
   const task = instruction.trim();
   if (!task) throw new Error("Describe the browser task first.");
   if (task.length > MAX_INSTRUCTION_LENGTH) throw new Error(`Keep the instruction under ${MAX_INSTRUCTION_LENGTH} characters.`);
 
-  const pageContext = safePageContext(snapshot, tabs);
+  const pageContext = safePageContext(snapshot, tabs, environment);
   const recentHistory = history.slice(-12)
     .filter((item) => (item.role === "user" || item.role === "assistant") && (typeof item.content === "string" || Array.isArray(item.content)))
     .map((item) => ({ role: item.role, content: typeof item.content === "string" ? item.content.slice(0, 3000) : item.content.slice(0, 4) }));
   const content = await client.complete([
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: SYSTEM_PROMPT.replace("${buildAgentCapabilityPrompt()}", buildAgentCapabilityPrompt(environment)) },
     ...recentHistory,
     {
       role: "user",
@@ -292,7 +294,7 @@ export async function draftWorkflow(
   let invalidOutput = "";
   const captureClient: ChatCompletionClient = { complete: async (messages, requestSignal) => { invalidOutput = await client.complete(messages, requestSignal); return invalidOutput; } };
   try {
-    return await draftWorkflowOnce(instruction, snapshot, captureClient, signal, history, allowNoActions, tabs);
+    return await draftWorkflowOnce(instruction, snapshot, captureClient, signal, history, allowNoActions, tabs, environment);
   } catch (firstError) {
     if (signal?.aborted) throw firstError;
     const message = firstError instanceof Error ? firstError.message : "The generated plan was invalid.";
