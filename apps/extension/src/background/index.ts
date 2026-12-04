@@ -442,6 +442,27 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       case "AI_RUN_AGENT": {
         return { ok: true, data: await runConversationalAgent(request) };
       }
+      case "AI_GET_TASKS": {
+        await taskRecovery;
+        const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
+        const tasks = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
+        return { ok: true, data: tasks.slice(-20).reverse() };
+      }
+      case "AI_RESUME_AGENT": {
+        await taskRecovery;
+        const stored = await chrome.storage.local.get([AGENT_TASKS_KEY, AGENT_JOURNAL_KEY]);
+        const tasks = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
+        const previous = tasks.find((item) => item.id === request.taskId);
+        if (!previous) throw new Error("The saved agent task could not be found.");
+        if (!["interrupted", "partial", "failed", "cancelled"].includes(previous.status)) throw new Error("Only interrupted or finished partial tasks can be resumed.");
+        const journals = Array.isArray(stored[AGENT_JOURNAL_KEY]) ? stored[AGENT_JOURNAL_KEY] as AgentJournalRecord[] : [];
+        const previousJournal = journals.find((item) => item.id === request.taskId);
+        const recoveryContext = previousJournal ? { lastCheckpoint: previous.checkpoint, lastEvent: previous.lastEvent, completedOrObservedEvents: previousJournal.events.slice(-25).map((event) => ({ phase: event.phase, status: event.status, label: event.label, stepId: event.stepId, operation: event.operation })), priorPlanOutline: previousJournal.plans.slice(-4) } : { lastCheckpoint: previous.checkpoint, lastEvent: previous.lastEvent };
+        const tab = await chrome.tabs.get(previous.currentTabId).catch(() => null);
+        if (!tab || tab.id === undefined) throw new Error("The previous browser tab is no longer available. Open the relevant page and start a new task.");
+        const continuation = "Continue the interrupted task from the current browser state. Original task: " + previous.task + "\nPrior checkpoint: " + JSON.stringify(recoveryContext) + "\nThis is a fresh continuation, not a replay. Inspect the current browser state first. Do not repeat actions whose outcomes are uncertain. Verify completed work and continue only with remaining work. If the task may already be complete, report that rather than repeating consequential actions.";
+        return { ok: true, data: await runConversationalAgent({ type: "AI_RUN_AGENT", runId: request.newRunId, tabId: tab.id, endpoint: request.endpoint, model: request.model, apiKey: request.apiKey, instruction: continuation, history: request.history }) };
+      }
       case "AI_CANCEL_AGENT": {
         const controller = activeAgentControllers.get(request.runId);
         if (!controller) throw new Error("No active agent task was found.");
@@ -530,7 +551,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
 
 chrome.runtime.onMessage.addListener(
   (message: BrowserRequest, _sender, sendResponse: (response: BrowserResponse) => void) => {
-    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT" && message.type !== "AI_CANCEL_AGENT" && message.type !== "AI_APPROVAL_DECISION")) return false;
+    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT" && message.type !== "AI_CANCEL_AGENT" && message.type !== "AI_APPROVAL_DECISION" && message.type !== "AI_GET_TASKS" && message.type !== "AI_RESUME_AGENT")) return false;
     void handleRequest(message).then(sendResponse);
     return true;
   }
