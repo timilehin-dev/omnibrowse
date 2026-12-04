@@ -5,6 +5,8 @@ import "./style.css";
 
 type SavedWorkflow = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };
 const WORKFLOW_STORAGE_KEY = "omnibrowse.savedWorkflows";
+const WORKFLOW_HISTORY_KEY = "omnibrowse.workflowHistory";
+type WorkflowHistoryItem = { id: string; workflowName: string; pageTitle: string; status: WorkflowRunResult["status"]; finishedAt: string; result: WorkflowRunResult };
 
 async function request(message: BrowserRequest): Promise<BrowserResponse> {
   return chrome.runtime.sendMessage(message) as Promise<BrowserResponse>;
@@ -28,6 +30,8 @@ function Popup() {
   const [saveAs, setSaveAs] = React.useState("result");
   const [waitCondition, setWaitCondition] = React.useState<"text-present" | "url-contains" | "element-visible" | "element-hidden">("text-present");
   const [selectedWorkflowId, setSelectedWorkflowId] = React.useState("");
+  const [editingStepId, setEditingStepId] = React.useState("");
+  const [workflowHistory, setWorkflowHistory] = React.useState<WorkflowHistoryItem[]>([]);
 
   const refresh = React.useCallback(async () => {
     setBusy(true);
@@ -64,6 +68,10 @@ function Popup() {
     void chrome.storage.local.get(WORKFLOW_STORAGE_KEY).then((stored) => {
       const items = stored[WORKFLOW_STORAGE_KEY];
       if (Array.isArray(items)) setSavedWorkflows(items as SavedWorkflow[]);
+      return chrome.storage.local.get(WORKFLOW_HISTORY_KEY);
+    }).then((stored) => {
+      const items = stored[WORKFLOW_HISTORY_KEY];
+      if (Array.isArray(items)) setWorkflowHistory(items as WorkflowHistoryItem[]);
     });
   }, [refresh]);
 
@@ -154,14 +162,68 @@ function Popup() {
         action = { kind: "select", elementRef: targetRef.trim(), value: actionValue };
       } else action = { kind: "scroll", direction: actionValue === "up" ? "up" : "down", amount: 500, elementRef: targetRef.trim() };
     }
-    setDraftSteps((items) => [...items, {
-      id,
+    const nextStep: WorkflowStep = {
+      id: editingStepId || id,
       label: actionKind === "extract" ? `Extract ${extractField}` : actionKind === "wait" ? `Wait: ${waitCondition}` : `${actionKind} action`,
       action,
       ...(actionKind === "extract" ? { saveAs: saveAs.trim() || "result" } : {})
-    }]);
-    setStatus("Step added to the workflow.");
+    };
+    setDraftSteps((items) => editingStepId
+      ? items.map((item) => item.id === editingStepId ? nextStep : item)
+      : [...items, nextStep]);
+    setEditingStepId("");
+    setStatus(editingStepId ? "Workflow step updated." : "Step added to the workflow.");
     setActionValue("");
+  }
+
+  function editWorkflowStep(step: WorkflowStep) {
+    setEditingStepId(step.id);
+    const action = step.action;
+    setTargetRef("elementRef" in action ? action.elementRef || "" : "");
+    if (action.kind === "extract") {
+      setActionKind("extract");
+      setExtractField(action.field);
+      setSaveAs(step.saveAs || "result");
+      setActionValue("");
+    } else if (action.kind === "wait") {
+      setActionKind("wait");
+      setWaitCondition(action.condition);
+      setActionValue(action.value || "");
+    } else if (action.kind === "click") {
+      setActionKind("click");
+      setActionValue("");
+    } else if (action.kind === "type" || action.kind === "select") {
+      setActionKind(action.kind);
+      setActionValue(action.value);
+    } else if (action.kind === "scroll") {
+      setActionKind("scroll");
+      setActionValue(action.direction);
+    } else {
+      setStatus("This action type cannot yet be edited in the popup.");
+      setEditingStepId("");
+      return;
+    }
+    setStatus(`Editing step: ${step.label || step.id}`);
+  }
+
+  function duplicateWorkflow() {
+    if (!selectedWorkflowId) return;
+    const source = savedWorkflows.find((item) => item.id === selectedWorkflowId);
+    if (!source) return;
+    const duplicate: SavedWorkflow = {
+      ...source,
+      id: `workflow-${Date.now()}`,
+      name: `${source.name} (copy)`,
+      steps: source.steps.map((step, index) => ({ ...step, id: `step-${Date.now()}-${index}`, action: { ...step.action } as PageAction })),
+      updatedAt: new Date().toISOString()
+    };
+    const next = [...savedWorkflows, duplicate];
+    void chrome.storage.local.set({ [WORKFLOW_STORAGE_KEY]: next });
+    setSavedWorkflows(next);
+    setSelectedWorkflowId(duplicate.id);
+    setWorkflowName(duplicate.name);
+    setDraftSteps(duplicate.steps);
+    setStatus("Workflow duplicated.");
   }
 
   async function saveWorkflow() {
@@ -204,8 +266,20 @@ function Popup() {
       const response = await request({ type: "BROWSER_RUN_WORKFLOW", tabId: activeTab.id, runId, steps: draftSteps });
       if (!response.ok) throw new Error(response.error);
       if (Array.isArray(response.data) || !("runId" in response.data)) throw new Error("Unexpected workflow response.");
-      setWorkflowResult(response.data as WorkflowRunResult);
-      setStatus(`Workflow ${response.data.status}.`);
+      const completed = response.data as WorkflowRunResult;
+      setWorkflowResult(completed);
+      const historyItem: WorkflowHistoryItem = {
+        id: completed.runId,
+        workflowName: workflowName.trim() || "Untitled workflow",
+        pageTitle: activeTab.title,
+        status: completed.status,
+        finishedAt: completed.finishedAt,
+        result: completed
+      };
+      const nextHistory = [historyItem, ...workflowHistory].slice(0, 20);
+      await chrome.storage.local.set({ [WORKFLOW_HISTORY_KEY]: nextHistory });
+      setWorkflowHistory(nextHistory);
+      setStatus(`Workflow ${completed.status}.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Workflow execution failed.");
     } finally { setBusy(false); }
@@ -241,7 +315,7 @@ function Popup() {
         <label className="field-label">Workflow name</label>
         <input className="builder-input" value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} placeholder="Name this workflow" />
         <label className="field-label">Saved workflows</label>
-        <div className="saved-row"><select value={selectedWorkflowId} onChange={(event) => loadWorkflow(event.target.value)}><option value="">Choose a saved workflow…</option>{savedWorkflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select><button className="secondary-button" onClick={() => { setSelectedWorkflowId(""); setWorkflowName("My workflow"); setDraftSteps([]); }}>New</button></div>
+        <div className="saved-row"><select value={selectedWorkflowId} onChange={(event) => loadWorkflow(event.target.value)}><option value="">Choose a saved workflow…</option>{savedWorkflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select><button className="secondary-button" onClick={() => { setSelectedWorkflowId(""); setEditingStepId(""); setWorkflowName("My workflow"); setDraftSteps([]); }}>New</button><button className="secondary-button" onClick={duplicateWorkflow} disabled={!selectedWorkflowId}>Copy</button></div>
         <div className="builder-divider" />
         <div className="section-heading"><span className="eyebrow">ADD A STEP</span></div>
         <label className="field-label">Action</label>
@@ -262,15 +336,19 @@ function Popup() {
           {actionKind === "select" && <><label className="field-label">Option value</label><input className="builder-input" value={actionValue} onChange={(event) => setActionValue(event.target.value)} /></>}
           {actionKind === "scroll" && <><label className="field-label">Direction</label><select className="builder-input" value={actionValue || "down"} onChange={(event) => setActionValue(event.target.value)}><option value="down">Down</option><option value="up">Up</option></select></>}
         </>}
-        <button className="add-step-button" onClick={addWorkflowStep} disabled={draftSteps.length >= 25}>+ Add step</button>
+        <button className="add-step-button" onClick={addWorkflowStep} disabled={!editingStepId && draftSteps.length >= 25}>{editingStepId ? "Update step" : "+ Add step"}</button>{editingStepId && <button className="secondary-button" onClick={() => { setEditingStepId(""); setStatus("Step editing cancelled."); }}>Cancel editing</button>}
         <div className="builder-divider" />
         <div className="section-heading"><span className="eyebrow">WORKFLOW STEPS</span><span className="step-count">{draftSteps.length} configured</span></div>
         {draftSteps.length === 0 ? <p className="empty-workflow">No steps yet. Configure an action above and add it to this workflow.</p> : <ol className="builder-steps">{draftSteps.map((step, index) => <li key={step.id}>
           <div className="builder-step-main"><span className="step-number">{index + 1}</span><div><strong>{step.label || step.action.kind}</strong><small>{step.action.kind === "extract" ? `Save as: ${step.saveAs}` : "action"}{"elementRef" in step.action && step.action.elementRef ? ` · ${step.action.elementRef}` : ""}</small></div></div>
-          <div className="step-controls"><button className="secondary-button" title="Move up" disabled={index === 0} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><button className="secondary-button" title="Move down" disabled={index === draftSteps.length - 1} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button className="remove-step" title="Remove step" onClick={() => setDraftSteps((items) => items.filter((item) => item.id !== step.id))}>×</button></div>
+          <div className="step-controls"><button className="secondary-button" title="Edit step" onClick={() => editWorkflowStep(step)}>Edit</button><button className="secondary-button" title="Move up" disabled={index === 0} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><button className="secondary-button" title="Move down" disabled={index === draftSteps.length - 1} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button className="remove-step" title="Remove step" onClick={() => { setDraftSteps((items) => items.filter((item) => item.id !== step.id)); if (editingStepId === step.id) setEditingStepId(""); }}>×</button></div>
         </li>)}</ol>}
         <div className="builder-actions"><button onClick={() => void saveWorkflow()} disabled={!draftSteps.length}>Save locally</button><button onClick={() => void runSavedWorkflow()} disabled={busy || !activeTab || !draftSteps.length}>Run workflow</button><button className="secondary-button" onClick={() => void deleteWorkflow()} disabled={!selectedWorkflowId}>Delete</button></div>
         <p className="meta">Workflows are stored in Chrome local storage. Use <code>{"{{variables.name}}"}</code> in supported action values to reuse extracted data. Review steps before running.</p>
+
+        <div className="builder-divider" />
+        <div className="section-heading"><span className="eyebrow">EXECUTION HISTORY</span><span className="step-count">{workflowHistory.length}/20</span></div>
+        {workflowHistory.length === 0 ? <p className="empty-workflow">Workflow runs will appear here.</p> : <ol className="history-list">{workflowHistory.map((item) => <li key={item.id}><div><strong>{item.workflowName}</strong><small>{item.pageTitle} · {new Date(item.finishedAt).toLocaleString()}</small></div><span className={item.status}>{item.status}</span><button className="secondary-button" onClick={() => setWorkflowResult(item.result)}>View</button></li>)}</ol>}
         {workflowResult && <div className="workflow-output builder-result"><p className="status">Latest run: {workflowResult.status}</p><ol>{workflowResult.steps.map((step) => <li key={step.stepId}><span>{step.stepId}</span><strong className={step.status}>{step.status}</strong>{step.error && <small>{step.error}</small>}</li>)}</ol><p><strong>Variables captured:</strong> {Object.keys(workflowResult.variables).length ? Object.entries(workflowResult.variables).map(([key, value]) => `${key}: ${String(value).slice(0, 100)}`).join(" · ") : "None"}</p></div>}
       </section>
 
