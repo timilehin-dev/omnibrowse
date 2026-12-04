@@ -49,6 +49,7 @@ async function saveAgentTask(task: AgentTaskRecord): Promise<void> {
     const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
     const records = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
     await chrome.storage.local.set({ [AGENT_TASKS_KEY]: upsertAgentTask(records, task).slice(-AGENT_TASK_LIMIT) });
+    void chrome.runtime.sendMessage({ type: "AGENT_TASK_STATUS_CHANGED" }).catch(() => undefined);
   });
   await taskWriteQueue;
 }
