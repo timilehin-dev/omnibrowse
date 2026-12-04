@@ -58,6 +58,34 @@ describe("natural-language workflow planner", () => {
     expect(draft.steps[1]?.action).toEqual({ kind: "click", elementRef: "ob-1" });
   });
 
+  it("repairs one malformed planner response and validates the corrected plan", async () => {
+    const corrected = JSON.stringify({
+      name: "Read title",
+      steps: [{ id: "read-title", action: { kind: "extract", field: "page-title" }, saveAs: "title" }],
+      browserActions: []
+    });
+    const client = {
+      complete: vi.fn()
+        .mockResolvedValueOnce(JSON.stringify({ name: "Broken", steps: [{ id: "ai-step-1" }] }))
+        .mockResolvedValueOnce(corrected)
+    } as unknown as ChatCompletionClient & { complete: ReturnType<typeof vi.fn> };
+    const draft = await draftWorkflow("Read the page title", snapshot, client);
+    expect(draft.steps).toHaveLength(1);
+    expect(draft.steps[0]?.action).toEqual({ kind: "extract", field: "page-title" });
+    expect(client.complete).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(client.complete.mock.calls[1])).toContain("Previous invalid response");
+  });
+
+  it("does not make repeated repair attempts when the repaired plan is still invalid", async () => {
+    const client = {
+      complete: vi.fn()
+        .mockResolvedValueOnce(JSON.stringify({ name: "Broken", steps: [{ id: "bad" }] }))
+        .mockResolvedValueOnce(JSON.stringify({ name: "Still broken", steps: [{ id: "bad" }] }))
+    } as unknown as ChatCompletionClient & { complete: ReturnType<typeof vi.fn> };
+    await expect(draftWorkflow("Do something", snapshot, client)).rejects.toThrow("after one repair attempt");
+    expect(client.complete).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects invented element references", async () => {
     const client = clientReturning(JSON.stringify({
       name: "Unsafe draft",
