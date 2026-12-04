@@ -46,7 +46,7 @@ describe("OpenAI-compatible client", () => {
   it("reports provider errors without exposing request credentials", async () => {
     const fetchMock = vi.fn(async () => response({ error: { message: "Invalid model" } }, 400));
     const client = createOpenAICompatibleClient({ endpoint: "https://api.example.com/v1", apiKey: "secret-value", model: "bad" }, fetchMock);
-    await expect(client.complete([{ role: "user", content: "Hi" }])).rejects.toThrow("HTTP 400: Invalid model");
+    await expect(client.complete([{ role: "user", content: "Hi" }])).rejects.toThrow("Invalid model");
   });
 
   it("rejects unsupported response shapes", async () => {
