@@ -112,18 +112,19 @@ async function handleMcpRequest(req, res, token, port) {
   if (!authorized(req, token, port)) return json(res, 401, { error: "Unauthorized local bridge request." });
   const accept = req.headers.accept || "";
   if (!accept.includes("application/json") || !accept.includes("text/event-stream")) return json(res, 406, { error: "MCP clients must accept application/json and text/event-stream." });
+  if (!(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) return json(res, 415, { error: "MCP requests must use application/json." });
 
   let body;
   try { body = await readJson(req); } catch (error) { return json(res, 400, { error: error instanceof Error ? error.message : "Invalid JSON request." }); }
   const id = body?.id;
   const rpcError = (status, code, message, data) => json(res, status, { jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data === undefined ? {} : { data }) } });
-  if (body?.jsonrpc !== "2.0" || typeof body.method !== "string" || id === undefined) return rpcError(400, -32600, "Invalid JSON-RPC request.");
+  if (body?.jsonrpc !== "2.0" || typeof body.method !== "string" || id === undefined || id === null || !(typeof id === "string" || Number.isInteger(id))) return rpcError(400, -32600, "Invalid JSON-RPC request.");
 
   const params = body.params && typeof body.params === "object" ? body.params : {};
   const meta = params._meta && typeof params._meta === "object" ? params._meta : {};
   const requestedVersion = meta["io.modelcontextprotocol/protocolVersion"];
   const capabilities = meta["io.modelcontextprotocol/clientCapabilities"];
-  if (typeof requestedVersion !== "string" || !capabilities || typeof capabilities !== "object") return rpcError(400, -32600, "Every MCP request must declare protocolVersion and clientCapabilities in params._meta.");
+  if (typeof requestedVersion !== "string" || !capabilities || typeof capabilities !== "object") return rpcError(400, -32602, "Every MCP request must declare protocolVersion and clientCapabilities in params._meta.");
   if (requestedVersion !== "2026-07-28") return rpcError(400, -32022, "Unsupported protocol version", { supported: ["2026-07-28"], requested: requestedVersion });
 
   const methodHeader = req.headers["mcp-method"];
@@ -149,6 +150,10 @@ async function handleMcpRequest(req, res, token, port) {
     }
     try {
       const result = await callExtension(params.name, params.arguments && typeof params.arguments === "object" ? params.arguments : {});
+      if (params.name === "browser.capture_screenshot" && result && typeof result === "object" && typeof result.imageDataUrl === "string") {
+        const imageMatch = /^data:image\/(png|jpeg);base64,(.+)$/s.exec(result.imageDataUrl);
+        if (imageMatch) return complete({ content: [{ type: "image", data: imageMatch[2], mimeType: "image/" + imageMatch[1] }], structuredContent: { captured: true }, isError: false });
+      }
       return complete({
         content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }],
         ...(result && typeof result === "object" && !Array.isArray(result) ? { structuredContent: result } : {}),
