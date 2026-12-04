@@ -101,7 +101,9 @@ export async function readWorkspaceFile(path: string): Promise<{ path: string; c
   const { parent, name } = await resolveParent(root, normalized);
   const file = await (await parent.getFileHandle(name)).getFile();
   if (file.size > MAX_WORKSPACE_FILE_BYTES) throw new Error("This file exceeds the 1 MB text-read limit.");
-  return { path: normalized, content: await file.text(), size: file.size, lastModified: file.lastModified };
+  const content = await file.text();
+  if (content.includes("\0")) throw new Error("This appears to be a binary file. Only UTF-8 text files can be read by the workspace tool.");
+  return { path: normalized, content, size: file.size, lastModified: file.lastModified };
 }
 
 export async function writeWorkspaceFile(path: string, content: string): Promise<{ path: string; size: number; lastModified: number }> {
