@@ -175,6 +175,46 @@ async function getSnapshotAfterNavigation(tabId: number): Promise<PageSnapshot> 
   throw new Error("The page loaded, but OmniBrowse content script did not respond. Refresh the webpage once and try again. Details: " + (lastError instanceof Error ? lastError.message : "No receiver."));
 }
 
+async function inspectTabNetwork(tabId: number, durationMs = 4000): Promise<Record<string, unknown>[]> {
+  const allowed = await chrome.permissions.contains({ permissions: ["debugger"] });
+  if (!allowed) throw new Error("Network inspection permission is not enabled. Open OmniBrowse settings and enable Network inspection first.");
+  const debuggee: chrome.debugger.Debuggee = { tabId };
+  const requests = new Map<string, Record<string, unknown>>();
+  const onEvent = (source: chrome.debugger.Debuggee, method: string, params: object) => {
+    if (source.tabId !== tabId) return;
+    const data = params as Record<string, unknown>;
+    if (method === "Network.requestWillBeSent") {
+      const request = data.request as Record<string, unknown> | undefined;
+      const id = typeof data.requestId === "string" ? data.requestId : crypto.randomUUID();
+      const rawUrl = typeof request?.url === "string" ? request.url : "";
+      let url = "Unavailable";
+      try { const parsed = new URL(rawUrl); url = parsed.origin + parsed.pathname; } catch { /* Exclude invalid URLs. */ }
+      requests.set(id, { url, method: request?.method ?? "UNKNOWN", resourceType: data.type ?? "Other" });
+    } else if (method === "Network.responseReceived") {
+      const response = data.response as Record<string, unknown> | undefined;
+      const id = typeof data.requestId === "string" ? data.requestId : "";
+      const existing = requests.get(id);
+      if (existing) requests.set(id, { ...existing, status: response?.status ?? null, mimeType: response?.mimeType ?? null });
+    } else if (method === "Network.loadingFailed") {
+      const id = typeof data.requestId === "string" ? data.requestId : "";
+      const existing = requests.get(id);
+      if (existing) requests.set(id, { ...existing, failed: true, failureReason: typeof data.errorText === "string" ? data.errorText.slice(0, 100) : "Network loading failed" });
+    }
+  };
+  let attached = false;
+  chrome.debugger.onEvent.addListener(onEvent);
+  try {
+    await chrome.debugger.attach(debuggee, "1.3");
+    attached = true;
+    await chrome.debugger.sendCommand(debuggee, "Network.enable");
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1000, Math.min(10_000, durationMs))));
+    return Array.from(requests.values()).slice(0, 100);
+  } finally {
+    chrome.debugger.onEvent.removeListener(onEvent);
+    if (attached) await chrome.debugger.detach(debuggee).catch(() => undefined);
+  }
+}
+
 async function executeAgentBrowserAction(
   action: BrowserAgentAction,
   currentTabId: number
@@ -222,6 +262,13 @@ async function executeAgentBrowserAction(
         return { id: item.id, filename: (item.filename || "").split(/[\\/]/).pop()?.slice(-120) || "Unknown file", url, state: item.state, bytesReceived: item.bytesReceived, totalBytes: item.totalBytes, startTime: item.startTime };
       });
       return { summary: JSON.stringify({ operation: action.kind, downloads }), currentTabId, contextChanged: false };
+    }
+    case "inspect-network": {
+      const tab = await chrome.tabs.get(currentTabId);
+      const focusedWindow = await chrome.windows.getLastFocused();
+      if (!tab.active || tab.windowId !== focusedWindow.id) throw new Error("To inspect network activity, first activate the target tab in the focused Chrome window.");
+      const requests = await inspectTabNetwork(currentTabId, action.durationMs);
+      return { summary: JSON.stringify({ operation: action.kind, tabId: currentTabId, capturedRequests: requests.length, requests }), currentTabId, contextChanged: false };
     }
     case "capture-screenshot": {
       const tab = await chrome.tabs.get(currentTabId);
