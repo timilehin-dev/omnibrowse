@@ -3,9 +3,9 @@ import type { PageAction, PageSnapshot } from "../shared/messages";
 export type AgentRisk = "routine" | "sensitive" | "destructive";
 export type ApprovalDecision = "approved" | "rejected";
 
-const DESTRUCTIVE_LANGUAGE = /\b(delete|remove|erase|destroy|discard|unsubscribe|cancel subscription|terminate account|close account|submit order|place order|purchase|buy now|pay now|transfer|send payment|publish|post publicly|send message|send email|invite|grant access|revoke access|change password|reset password)\b/i;
+const DESTRUCTIVE_LANGUAGE = /\b(delete|remove|erase|destroy|discard|unsubscribe|cancel subscription|terminate account|close account|submit order|place order|purchase|buy now|pay now|transfer|send payment|publish|post publicly|send message|send email|invite|grant access|revoke access|change password|reset password|archive|block user|disable account|update billing|download file|export data)\b/i;
 const SENSITIVE_FIELD = /\b(password|passcode|one.time.code|verification code|credit card|card number|cvv|cvc|bank account|routing number|security answer|recovery phrase|private key|api key|secret)\b/i;
-const COMMIT_ACTION = /\b(submit|confirm|send|publish|post|pay|purchase|buy|transfer|delete|remove|cancel|unsubscribe|invite|grant|revoke|save changes)\b/i;
+const COMMIT_ACTION = /\b(submit|confirm|send|publish|post|pay|purchase|buy|transfer|delete|remove|cancel|unsubscribe|invite|grant|revoke|save changes|download|archive|block|disable)\b/i;
 
 export type ActionRiskAssessment = {
   risk: AgentRisk;
