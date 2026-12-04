@@ -44,6 +44,7 @@ function SidePanel() {
   const [downloadsEnabled, setDownloadsEnabled] = React.useState(false);
   const [networkEnabled, setNetworkEnabled] = React.useState(false);
   const [bridgeStatus, setBridgeStatus] = React.useState<NativeBridgeStatus>({ connected: false });
+  const [workspaceStatus, setWorkspaceStatus] = React.useState<{ selected: boolean; name?: string; permission?: PermissionState }>({ selected: false });
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
   const [recoverableTasks, setRecoverableTasks] = React.useState<AgentTaskSummary[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
@@ -85,6 +86,7 @@ function SidePanel() {
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     void chrome.permissions.contains({ permissions: ["debugger"] }).then(setNetworkEnabled);
     void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
+    void getWorkspaceStatus().then(setWorkspaceStatus);
     const onApproval = (message: AgentApprovalRequest) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
     };
@@ -103,6 +105,28 @@ function SidePanel() {
   }, [refreshActiveTab]);
 
   React.useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
+
+  async function chooseWorkspaceFolder() {
+    const picker = (window as Window & { showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    if (!picker) { setStatus("This Chrome version does not support the File System Access API."); return; }
+    try {
+      const handle = await picker({ mode: "readwrite" });
+      const permission = await handle.requestPermission({ mode: "readwrite" });
+      if (permission !== "granted") { setStatus("Workspace access was not granted."); return; }
+      await saveWorkspaceRoot(handle);
+      setWorkspaceStatus({ selected: true, name: handle.name, permission });
+      setStatus("Workspace folder connected. File operations are restricted to this folder.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Could not select the workspace folder."); }
+  }
+
+  async function authorizeWorkspace() {
+    try {
+      const permission = await requestWorkspacePermission();
+      const status = await getWorkspaceStatus();
+      setWorkspaceStatus({ ...status, permission });
+      setStatus(permission === "granted" ? "Workspace access granted." : "Workspace access was not granted.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Could not authorize the workspace."); }
+  }
 
   async function enableDownloads() {
     const granted = await chrome.permissions.request({ permissions: ["downloads"] });
@@ -293,6 +317,12 @@ function SidePanel() {
         <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Provider API key" autoComplete="new-password" /></label>
         <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
         <div className="permission-row"><span>Network inspection (Chrome debugger)</span><button type="button" onClick={() => void enableNetworkInspection()}>{networkEnabled ? "Enabled" : "Enable network tools"}</button></div>
+        <div className="bridge-panel">
+          <div className="permission-row"><span>Local workspace</span><span>{workspaceStatus.selected ? workspaceStatus.permission || "permission needed" : "Not selected"}</span></div>
+          {workspaceStatus.selected && <small>Folder: {workspaceStatus.name}</small>}
+          <div className="bridge-actions"><button type="button" onClick={() => void chooseWorkspaceFolder()}>{workspaceStatus.selected ? "Change folder" : "Choose folder"}</button>{workspaceStatus.selected && workspaceStatus.permission !== "granted" && <button type="button" onClick={() => void authorizeWorkspace()}>Grant access</button>}</div>
+          <small>Agent file tools are confined to this folder. Text reads and writes are limited to 1 MB. File writes and deletions require approval.</small>
+        </div>
         <div className="bridge-panel">
           <div className="permission-row"><span>External agent bridge (REST + MCP)</span><span>{bridgeStatus.connected ? "Connected" : "Disconnected"}</span></div>
           {bridgeStatus.connected && <><input readOnly value={bridgeStatus.endpoint || ""} aria-label="Bridge endpoint" /><input readOnly type="password" value={bridgeStatus.token || ""} aria-label="Bridge token" /><div className="bridge-actions"><button type="button" onClick={() => void copyBridgeDetails()}>Copy connection details</button><button type="button" onClick={() => void disconnectExternalBridge()}>Disconnect</button></div></>}
