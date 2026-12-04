@@ -33,6 +33,12 @@ function Popup() {
   const [selectedWorkflowId, setSelectedWorkflowId] = React.useState("");
   const [editingStepId, setEditingStepId] = React.useState("");
   const [workflowHistory, setWorkflowHistory] = React.useState<WorkflowHistoryItem[]>([]);
+  const [aiEndpoint, setAiEndpoint] = React.useState("");
+  const [aiModel, setAiModel] = React.useState("");
+  const [aiApiKey, setAiApiKey] = React.useState("");
+  const [aiInstruction, setAiInstruction] = React.useState("");
+  const [aiGenerating, setAiGenerating] = React.useState(false);
+  const [aiDraftReady, setAiDraftReady] = React.useState(false);
   const importFileRef = React.useRef<HTMLInputElement>(null);
 
   const refresh = React.useCallback(async () => {
@@ -66,6 +72,10 @@ function Popup() {
   }, []);
 
   React.useEffect(() => {
+    void chrome.storage.local.get(["omnibrowse.aiEndpoint", "omnibrowse.aiModel"]).then((stored) => {
+      if (typeof stored["omnibrowse.aiEndpoint"] === "string") setAiEndpoint(stored["omnibrowse.aiEndpoint"] as string);
+      if (typeof stored["omnibrowse.aiModel"] === "string") setAiModel(stored["omnibrowse.aiModel"] as string);
+    });
     void refresh();
     void chrome.storage.local.get(WORKFLOW_STORAGE_KEY).then((stored) => {
       const items = stored[WORKFLOW_STORAGE_KEY];
@@ -139,6 +149,57 @@ function Popup() {
     }
   }
 
+
+  async function generateAiWorkflow() {
+    if (!activeTab || !snapshot) { setStatus("Open a regular website and refresh page intelligence first."); return; }
+    if (!aiEndpoint.trim() || !aiModel.trim() || !aiApiKey.trim() || !aiInstruction.trim()) {
+      setStatus("Enter the endpoint, model, API key and browser task.");
+      return;
+    }
+    let origin: string;
+    try {
+      const parsed = new URL(aiEndpoint.trim());
+      origin = parsed.origin;
+      if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname))) {
+        throw new Error("Use HTTPS for remote providers or HTTP for a local model.");
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Enter a valid provider endpoint.");
+      return;
+    }
+    setAiGenerating(true);
+    setStatus("Requesting permission to contact the AI provider…");
+    try {
+      const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+      if (!granted) throw new Error("Provider access was not granted. No request was sent.");
+      await chrome.storage.local.set({ "omnibrowse.aiEndpoint": aiEndpoint.trim(), "omnibrowse.aiModel": aiModel.trim() });
+      setStatus("Generating a workflow draft…");
+      const response = await request({
+        type: "AI_DRAFT_WORKFLOW",
+        tabId: activeTab.id,
+        endpoint: aiEndpoint.trim(),
+        model: aiModel.trim(),
+        apiKey: aiApiKey,
+        instruction: aiInstruction.trim()
+      });
+      if (!response.ok) throw new Error(response.error);
+      if (Array.isArray(response.data) || !("steps" in response.data) || !("name" in response.data)) {
+        throw new Error("The AI provider returned an unexpected workflow draft.");
+      }
+      const generated = response.data as { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };
+      setWorkflowName(generated.name);
+      setDraftSteps(generated.steps);
+      setSelectedWorkflowId("");
+      setEditingStepId("");
+      setWorkflowResult(null);
+      setAiDraftReady(true);
+      setStatus(`Draft generated with ${generated.steps.length} steps. Review each step before saving or running.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to generate the workflow.");
+    } finally {
+      setAiGenerating(false);
+    }
+  }
 
   function addWorkflowStep() {
     const id = `step-${Date.now()}-${draftSteps.length}`;
@@ -376,6 +437,22 @@ function Popup() {
         {snapshot && <p className="meta">{snapshot.interactiveElements.length} interactive elements detected</p>}
       </section>
 
+
+      <section className="card ai-card">
+        <div className="section-heading"><span className="eyebrow">AI WORKFLOW GENERATOR</span><span className="step-count">Draft only</span></div>
+        <p className="meta">Connect an OpenAI-compatible provider. The API key is kept in this popup's memory and is not saved to Chrome storage.</p>
+        <label className="field-label">API endpoint</label>
+        <input className="builder-input" value={aiEndpoint} onChange={(event) => setAiEndpoint(event.target.value)} placeholder="https://openrouter.ai/api/v1" autoComplete="off" />
+        <label className="field-label">Model ID</label>
+        <input className="builder-input" value={aiModel} onChange={(event) => setAiModel(event.target.value)} placeholder="provider/model-name" autoComplete="off" />
+        <label className="field-label">API key (temporary)</label>
+        <input className="builder-input" type="password" value={aiApiKey} onChange={(event) => setAiApiKey(event.target.value)} placeholder="Paste provider API key" autoComplete="new-password" />
+        <label className="field-label">What should OmniBrowse do?</label>
+        <textarea className="builder-input builder-textarea ai-instruction" value={aiInstruction} onChange={(event) => setAiInstruction(event.target.value)} placeholder="Example: Find the latest quarterly revenue on this page and extract the figure and reporting period." />
+        <button className="add-step-button" onClick={() => void generateAiWorkflow()} disabled={busy || aiGenerating || !activeTab || !snapshot}>{aiGenerating ? "Generating…" : "Generate workflow draft"}</button>
+        {aiDraftReady && <p className="meta">AI draft loaded into the Workflow Builder below. Review and edit the steps. It will not run unless you explicitly select Run workflow.</p>}
+        <p className="meta">OmniBrowse sends your task and a limited snapshot of page title, URL path and interactive element labels to the provider. Page data may be untrusted. Provider usage and billing are controlled by your provider.</p>
+      </section>
 
       <section className="card builder-card">
         <div className="section-heading"><span className="eyebrow">WORKFLOW BUILDER</span><span className="step-count">{draftSteps.length}/25 steps</span></div>
