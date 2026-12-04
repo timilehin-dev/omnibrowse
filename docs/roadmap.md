@@ -57,7 +57,9 @@
 - Persisted conversation messages in Chrome local storage and include recent user/assistant turns in subsequent AI planning requests.
 - Refresh the active-tab context on tab activation/navigation and pair each new task with the current page snapshot.
 - Store provider endpoint/model locally and API key in session storage.
-- Current limitation: the chat executor wraps the existing single-pass workflow planner and sequential executor. It does not yet perform multi-round model/tool reasoning, and AI-generated actions are limited to the existing page-action schema. Full tab-management tool calling, post-action reflection, approvals for consequential actions and recovery are next.
+- Added a bounded multi-round agent loop: fresh page snapshot, typed plan, sequential execution, structured result feedback, and another reasoning round.
+- The loop stops on a no-action answer, failed workflow, or four-round ceiling.
+- Current limitation: model-generated actions are still limited to page-action workflows. Tab-management tool calling, user-facing cancellation, per-action approval checkpoints, robust service-worker recovery and broader verification are next.
 
 ## Milestone 6 — Conversational agent runtime
 - Provider-independent multi-round tool-calling loop.
