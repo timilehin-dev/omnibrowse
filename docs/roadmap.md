@@ -59,7 +59,7 @@
 - Store provider endpoint/model locally and API key in session storage.
 - Added a bounded multi-round agent loop: fresh page snapshot, typed plan, sequential execution, structured result feedback, and another reasoning round.
 - The loop stops on a no-action answer, failed workflow, or four-round ceiling.
-- Added AI-accessible tab operations: list, create, navigate, activate, reload, back and forward. Tab IDs are validated against the live inventory; close-tab is deliberately excluded.
+- Added AI-accessible tab operations: list, create, navigate, activate, reload, back, forward and close. Tab IDs are validated against the live inventory; closing requires explicit user intent and a runtime approval.
 - Browser tab context sent to the model redacts URL query strings and fragments.
 - Current limitation: user-facing cancellation, per-action approval checkpoints, robust service-worker recovery, navigation-race retries and broader verification are next.
 
@@ -117,3 +117,18 @@
 - API keys, typed values, navigation URLs and page contents are excluded from the redacted plan outline.
 - Added automated CI for typecheck, unit tests and production build.
 - Next validation: run typecheck, tests and build locally; then repeat the BCG extraction and cross-window tab/new-tab inspection tasks in Chrome.
+
+## Agent-native harness expansion — implemented, awaiting local Chrome validation
+- Added a durable task state machine with queued, running, awaiting-approval, completed, partial, failed, cancelled and interrupted states.
+- Persisted task records and checkpoints in Chrome local storage, alongside the existing bounded execution journal.
+- Added user-facing cancellation. Provider reasoning is aborted and future actions are stopped; an already-dispatched browser action may finish.
+- Added runtime approval prompts for destructive and sensitive actions. The model cannot approve its own actions.
+- Added safe continuation for interrupted/partial tasks. Continuation reads the prior journal, inspects the current browser state and creates a new plan; it never blindly replays uncertain actions.
+- Added a recoverable-task list in the side panel.
+- Added semantic risk assessment for destructive controls, credential fields and possible form submissions.
+- Added a multimodal screenshot capability for the active tab. Screenshots are sent to the configured provider as image input and are not persisted in the task journal.
+- Added Chrome Downloads API tools for recent download metadata and user-requested downloads. Downloads permission is optional and user-enabled; file writes require approval.
+- Added bounded Chrome DevTools Protocol network inspection. Debugger permission is optional and user-enabled. Captured metadata excludes query strings, request/response bodies and headers; sharing the metadata requires approval.
+- Expanded the live capability registry to include browser, page and runtime-managed capabilities, including constraints and permission requirements.
+- Added planner and risk-policy tests. Latest successful CI at this milestone: 60 tests passed, typecheck passed, production build passed, zero dependency vulnerabilities. Later changes still require a fresh CI run.
+- Remaining harness milestones: scoped native companion for filesystem access, authenticated REST/MCP bridge for external agents, provider/model routing and key rotation, richer task memory, stronger semantic approval classification, and integration tests for real Chrome permissions and browser operations.
