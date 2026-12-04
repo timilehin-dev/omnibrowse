@@ -76,3 +76,14 @@ footer { color: #8993a3; text-align: center; font-size: 10px; padding: 2px; }
 .builder-actions button { flex: 1; min-width: 75px; }
 .builder-result { margin-top: 8px; }
 .builder-card code { background: #f0f3f8; padding: 1px 3px; border-radius: 3px; }
+
+.history-list { display: grid; gap: 6px; list-style: none; padding: 0; margin: 5px 0; }
+.history-list li { display: flex; align-items: center; gap: 6px; border: 1px solid #e8edf3; border-radius: 7px; padding: 7px; }
+.history-list li div { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.history-list li strong { color: #344258; font-size: 10px; overflow-wrap: anywhere; }
+.history-list li small { color: #8993a3; font-size: 8px; overflow-wrap: anywhere; }
+.history-list li span { font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.history-list .completed { color: #168354; }
+.history-list .failed { color: #c23c3c; }
+.history-list .cancelled { color: #8b6b20; }
+.history-list button { padding: 5px 7px; font-size: 9px; }
