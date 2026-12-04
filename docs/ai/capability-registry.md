@@ -1,6 +1,6 @@
 # OmniBrowse agent capability registry
 
-The planner receives a capability catalogue generated from `apps/extension/src/ai/capabilities.ts` on every planning request. It includes the purpose, input shape, effects and constraints of each implemented browser and page tool.
+The planner receives a capability catalogue generated from `apps/extension/src/ai/capabilities.ts` on every planning request. It includes the purpose, input shape, effects, constraints and live availability of optional downloads and the user-selected workspace.
 
 Runtime-managed capabilities are also described: durable checkpoints, approval gates, cancellation and recovery. These are enforced by the extension and must never be emitted as model-authored browser actions.
 
@@ -10,7 +10,9 @@ Current planner-callable capabilities include:
 - Extraction and bounded workflow execution.
 - Visible screenshot capture for vision-capable models.
 - Recent Chrome download inspection and user-requested downloads.
-- Bounded network request metadata inspection.
+- Bounded network resource timing inspection.
+- User-selected local workspace file listing, reading, writing, directory creation and deletion.
+- Dynamic capability discovery for external agents through the native REST/MCP bridge.
 
 A capability is registered only after an executor and validation path exist. Adding one requires:
 1. Define its typed request/action shape.
