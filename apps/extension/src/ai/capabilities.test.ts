@@ -19,6 +19,17 @@ describe("agent capability registry", () => {
     expect(prompt).toContain("HTTP or HTTPS");
   });
 
+  it("documents runtime-managed guarantees and current optional permissions", () => {
+    const runtime = AGENT_CAPABILITIES.find((item) => item.id === "runtime.approval-gate");
+    expect(runtime?.invocation).toBe("runtime-managed");
+    expect(buildAgentCapabilityPrompt()).toContain("runtime-managed; do not emit as a plan action");
+    const unavailable = buildAgentCapabilityPrompt({ downloadsEnabled: false, workspace: { selected: false } });
+    expect(unavailable).toContain("unavailable until the user selects a workspace folder");
+    expect(unavailable).toContain("unavailable until the user enables Downloads permission");
+    const available = buildAgentCapabilityPrompt({ downloadsEnabled: true, workspace: { selected: true, name: "Research", permission: "granted" } });
+    expect(available).toContain("Availability: available");
+  });
+
   it("supports capability lookup", () => {
     expect(isKnownCapabilityId("page.extract")).toBe(true);
     expect(isKnownCapabilityId("page.run-javascript")).toBe(false);
