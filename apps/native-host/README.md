@@ -28,7 +28,11 @@ The bridge reports a loopback endpoint and random bearer token to the extension.
 
 Send `Authorization: Bearer <token>`. Requests without the token, requests with an Origin header, non-loopback Host headers and oversized bodies are rejected.
 
-The API is a local REST tool bridge in this milestone. A standards-compliant MCP transport adapter is a separate follow-up; do not configure an MCP client to treat this REST endpoint as an MCP server.
+The host exposes both REST and a stateless MCP Streamable HTTP endpoint:
+- REST: \`/v1/health\`, \`/v1/tools\`, \`/v1/tools/call\`
+- MCP: \`/mcp\` using protocol version \`2026-07-28\`
+
+The MCP endpoint implements \`server/discover\`, \`tools/list\` and \`tools/call\`. Each request carries the protocol version and client capabilities in \`params._meta\`; HTTP clients must also send \`MCP-Protocol-Version\` and \`Mcp-Method\`, plus \`Mcp-Name\` for \`tools/call\`. It is stateless and does not use the legacy initialize/session handshake. Older 2025-era clients are not supported by this first bridge version.
 
 ## Security
 
