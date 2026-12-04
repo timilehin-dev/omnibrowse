@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentRunResult, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
+import type { AgentApprovalRequest, AgentRunResult, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
 import type { AgentJournalRecord } from "../shared/agent-journal";
 import { AGENT_JOURNAL_KEY } from "../shared/agent-journal";
 import "./style.css";
@@ -33,6 +33,8 @@ function SidePanel() {
   const [input, setInput] = React.useState("");
   const [activeTab, setActiveTab] = React.useState<TabSummary | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [activeRunId, setActiveRunId] = React.useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = React.useState<AgentApprovalRequest | null>(null);
   const [status, setStatus] = React.useState("Ready");
   const [showSettings, setShowSettings] = React.useState(false);
   const [endpoint, setEndpoint] = React.useState("");
@@ -70,6 +72,10 @@ function SidePanel() {
       if (typeof stored[KEY_SESSION_KEY] === "string") setApiKey(stored[KEY_SESSION_KEY] as string);
     });
     void refreshActiveTab();
+    const onApproval = (message: AgentApprovalRequest) => {
+      if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
+    };
+    chrome.runtime.onMessage.addListener(onApproval);
     const onActivated = () => void refreshActiveTab();
     const onUpdated = (tabId: number, change: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
       if (tab.active && (change.url || change.title || change.status === "complete")) void refreshActiveTab();
@@ -79,6 +85,7 @@ function SidePanel() {
     return () => {
       chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.runtime.onMessage.removeListener(onApproval);
     };
   }, [refreshActiveTab]);
 
@@ -113,6 +120,8 @@ function SidePanel() {
     if (!granted) { setStatus("Provider permission was not granted. No request was sent."); return; }
 
     const nextMessages = [...messages, userMessage];
+    const runId = crypto.randomUUID();
+    setActiveRunId(runId);
     await persistMessages(nextMessages);
     setInput("");
     setBusy(true);
@@ -125,7 +134,7 @@ function SidePanel() {
       setStatus("Reasoning about the task and inspecting the active page…");
       const agentResult = await request({
         type: "AI_RUN_AGENT",
-        runId: crypto.randomUUID(),
+        runId,
         tabId: activeTab.id,
         endpoint: endpoint.trim(),
         model: model.trim(),
@@ -167,10 +176,26 @@ function SidePanel() {
       setStatus("Task failed");
     } finally {
       setBusy(false);
+      setActiveRunId(null);
+      setPendingApproval(null);
       void refreshActiveTab();
     }
   }
 
+  async function decideApproval(approved: boolean) {
+    if (!pendingApproval) return;
+    const approvalId = pendingApproval.approvalId;
+    setPendingApproval(null);
+    const response = await request({ type: "AI_APPROVAL_DECISION", approvalId, approved });
+    if (!response.ok) setStatus(response.error);
+  }
+
+  async function cancelAgent() {
+    if (!activeRunId) return;
+    const response = await request({ type: "AI_CANCEL_AGENT", runId: activeRunId });
+    if (!response.ok) setStatus(response.error);
+    else setStatus("Cancellation requested…");
+  }
   async function newChat() {
     await persistMessages([]);
     setStatus("New conversation");
@@ -207,6 +232,13 @@ function SidePanel() {
         </div>)}
       </section>}
 
+      {pendingApproval && <section className="approval-panel" role="alertdialog" aria-live="assertive">
+        <div className="approval-heading"><strong>Approval required</strong><span className={pendingApproval.risk}>{pendingApproval.risk}</span></div>
+        <p>{pendingApproval.reason}</p>
+        <small>Action: {pendingApproval.action}{pendingApproval.targetLabel ? " · " + pendingApproval.targetLabel : ""}</small>
+        <div className="approval-actions"><button onClick={() => void decideApproval(false)}>Reject</button><button onClick={() => void decideApproval(true)}>Approve once</button></div>
+      </section>}
+
       <section className="conversation" aria-live="polite">
         {messages.length === 0 ? <div className="welcome">
           <div className="welcome-mark">O</div>
@@ -236,6 +268,7 @@ function SidePanel() {
           <textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(event as unknown as React.FormEvent); }
           }} placeholder="Message OmniBrowse…" rows={2} disabled={busy} />
+          {busy && <button type="button" className="cancel-run" onClick={() => void cancelAgent()} aria-label="Stop agent">■</button>}
           <button type="submit" disabled={busy || !input.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button>
         </form>
         <div className="composer-meta"><span>{status}</span><span>OmniBrowse can make mistakes. Review important actions.</span></div>
