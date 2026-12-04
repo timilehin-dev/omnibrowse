@@ -101,6 +101,60 @@ function callExtension(name, args) {
   });
 }
 
+async function handleMcpRequest(req, res, token, port) {
+  if (req.method !== "POST") return json(res, 405, { error: "MCP endpoint accepts POST requests only." });
+  if (!authorized(req, token, port)) return json(res, 401, { error: "Unauthorized local bridge request." });
+  const accept = req.headers.accept || "";
+  if (!accept.includes("application/json") || !accept.includes("text/event-stream")) return json(res, 406, { error: "MCP clients must accept application/json and text/event-stream." });
+
+  let body;
+  try { body = await readJson(req); } catch (error) { return json(res, 400, { error: error instanceof Error ? error.message : "Invalid JSON request." }); }
+  const id = body?.id;
+  const rpcError = (status, code, message, data) => json(res, status, { jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data === undefined ? {} : { data }) } });
+  if (body?.jsonrpc !== "2.0" || typeof body.method !== "string" || id === undefined) return rpcError(400, -32600, "Invalid JSON-RPC request.");
+
+  const params = body.params && typeof body.params === "object" ? body.params : {};
+  const meta = params._meta && typeof params._meta === "object" ? params._meta : {};
+  const requestedVersion = meta["io.modelcontextprotocol/protocolVersion"];
+  const capabilities = meta["io.modelcontextprotocol/clientCapabilities"];
+  if (typeof requestedVersion !== "string" || !capabilities || typeof capabilities !== "object") return rpcError(400, -32600, "Every MCP request must declare protocolVersion and clientCapabilities in params._meta.");
+  if (requestedVersion !== "2026-07-28") return rpcError(400, -32022, "Unsupported protocol version", { supported: ["2026-07-28"], requested: requestedVersion });
+
+  const methodHeader = req.headers["mcp-method"];
+  if (methodHeader !== body.method || req.headers["mcp-protocol-version"] !== requestedVersion) return rpcError(400, -32020, "MCP request metadata headers do not match the JSON-RPC body.");
+  if (body.method === "tools/call" && req.headers["mcp-name"] !== params.name) return rpcError(400, -32020, "Mcp-Name header does not match params.name.");
+
+  const serverMeta = { "io.modelcontextprotocol/serverInfo": { name: "OmniBrowse", version: HOST_VERSION } };
+  const complete = (result) => json(res, 200, { jsonrpc: "2.0", id, result: { resultType: "complete", ...result, _meta: serverMeta } });
+
+  if (body.method === "server/discover") {
+    return complete({
+      supportedVersions: ["2026-07-28"],
+      capabilities: { tools: {} },
+      instructions: "OmniBrowse provides browser automation tools. Destructive and sensitive operations pause for user approval. Never assume approval or replay uncertain actions.",
+      ttlMs: 60_000,
+      cacheScope: "private"
+    });
+  }
+  if (body.method === "tools/list") return complete({ tools, ttlMs: 30_000, cacheScope: "private" });
+  if (body.method === "tools/call") {
+    if (typeof params.name !== "string" || !tools.some((tool) => tool.name === params.name)) {
+      return complete({ content: [{ type: "text", text: "Unknown tool name." }], isError: true });
+    }
+    try {
+      const result = await callExtension(params.name, params.arguments && typeof params.arguments === "object" ? params.arguments : {});
+      return complete({
+        content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }],
+        ...(result && typeof result === "object" && !Array.isArray(result) ? { structuredContent: result } : {}),
+        isError: false
+      });
+    } catch (error) {
+      return complete({ content: [{ type: "text", text: error instanceof Error ? error.message : "Tool call failed." }], isError: true });
+    }
+  }
+  return rpcError(404, -32601, "Method not found: " + body.method);
+}
+
 function startServer() {
   const token = randomBytes(32).toString("base64url");
   server = createServer(async (req, res) => {
@@ -110,6 +164,7 @@ function startServer() {
     requestTimes.push(now);
     const port = server.address().port;
     if (!authorized(req, token, port)) return json(res, 401, { error: "Unauthorized local bridge request." });
+    if (req.url === "/mcp") return handleMcpRequest(req, res, token, port);
     if (req.method === "GET" && req.url === "/v1/health") return json(res, 200, { ok: true, version: HOST_VERSION });
     if (req.method === "GET" && req.url === "/v1/tools") return json(res, 200, { tools });
     if (req.method === "POST" && req.url === "/v1/tools/call") {
