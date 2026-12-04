@@ -25,6 +25,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function validateAction(step: WorkflowStep): void {
   const action = step.action as unknown as Record<string, unknown>;
+  const validateTarget = (required: boolean) => {
+    const hasRef = action.elementRef !== undefined;
+    const hasIndex = action.elementIndex !== undefined;
+    if (hasRef && (typeof action.elementRef !== "string" || !action.elementRef.trim())) throw new Error(`Step ${step.id}: elementRef must be a non-empty string.`);
+    if (hasIndex && (typeof action.elementIndex !== "number" || !Number.isInteger(action.elementIndex) || action.elementIndex < 0)) throw new Error(`Step ${step.id}: elementIndex must be a non-negative integer.`);
+    if ((hasRef && hasIndex) || (required && !hasRef && !hasIndex)) throw new Error(`Step ${step.id}: provide exactly one valid element target.`);
+  };
+  validateTarget(false);
   const stringField = (key: string, required = false) => {
     const value = action[key];
     if (required && (typeof value !== "string" || !value.trim())) throw new Error(`Step ${step.id}: ${key} must be a non-empty string.`);
@@ -34,7 +42,7 @@ function validateAction(step: WorkflowStep): void {
   if ("value" in action) stringField("value", action.kind === "type" || action.kind === "select");
   if (action.kind === "extract") {
     if (!["page-text", "page-title", "url", "text", "value", "href", "attribute"].includes(String(action.field))) throw new Error(`Step ${step.id}: unsupported extraction field.`);
-    if (["text", "value", "href", "attribute"].includes(String(action.field))) stringField("elementRef", true);
+    if (["text", "value", "href", "attribute"].includes(String(action.field))) validateTarget(true);
     if (action.field === "attribute") {
       stringField("attributeName", true);
       if (!/^(aria-[a-z-]+|data-[a-z0-9-]+|title|alt|name|placeholder|role|value)$/.test(String(action.attributeName))) throw new Error(`Step ${step.id}: unsupported attribute name.`);
