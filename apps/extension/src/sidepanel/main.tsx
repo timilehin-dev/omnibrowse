@@ -118,18 +118,18 @@ function SidePanel() {
       id: crypto.randomUUID(), role: "user", content: instruction, createdAt: new Date().toISOString(),
       tabTitle: activeTab.title, tabUrl: activeTab.url
     };
+    const parsed = new URL(endpoint.trim());
+    const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !local) { setStatus("Use HTTPS for remote providers or HTTP for a local model."); return; }
+    const granted = await chrome.permissions.request({ origins: [`${parsed.origin}/*`] });
+    if (!granted) { setStatus("Provider permission was not granted. No request was sent."); return; }
+
     const nextMessages = [...messages, userMessage];
     await persistMessages(nextMessages);
     setInput("");
     setBusy(true);
     setStatus("Understanding the task and inspecting the active page…");
     try {
-      const parsed = new URL(endpoint.trim());
-      const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-      if (parsed.protocol !== "https:" && !local) throw new Error("Use HTTPS for remote providers or HTTP for a local model.");
-      const granted = await chrome.permissions.request({ origins: [`${parsed.origin}/*`] });
-      if (!granted) throw new Error("Provider permission was not granted. No request was sent.");
-
       const history = nextMessages.slice(-12).map((item) => ({
         role: item.role,
         content: item.role === "user" ? `[Browser tab: ${item.tabTitle || "unknown"} | ${item.tabUrl || "unknown"}]\n${item.content}` : item.content
