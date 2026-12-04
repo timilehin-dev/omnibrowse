@@ -412,6 +412,7 @@ async function runConversationalAgent(
         const refreshed = await getSnapshotAfterNavigation(currentTabId);
         if ("elementRef" in action && action.elementRef && !refreshed.interactiveElements.some((item) => item.ref === action.elementRef)) throw new Error("The target changed while approval was pending. Inspect the page again before continuing.");
       }
+      if (controller.signal.aborted) throw new Error("Agent task cancelled before the page action was dispatched.");
       await updateAgentTask(request.runId, "running", "Executing page step " + stepId, { checkpoint: stepIndex, currentTabId });
       await recordAgentEvent(request.runId, { phase: "page-step", status: "running", label: "Executing page action: " + action.kind, stepId, tabId: currentTabId });
       try {
