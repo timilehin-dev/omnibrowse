@@ -38,7 +38,6 @@ function validateAction(step: WorkflowStep): void {
     if (required && (typeof value !== "string" || !value.trim())) throw new Error(`Step ${step.id}: ${key} must be a non-empty string.`);
     if (value !== undefined && typeof value !== "string") throw new Error(`Step ${step.id}: ${key} must be a string.`);
   };
-  if ("elementRef" in action) stringField("elementRef", true);
   if ("value" in action) stringField("value", action.kind === "type" || action.kind === "select");
   if (action.kind === "extract") {
     if (!["page-text", "page-title", "url", "text", "value", "href", "attribute"].includes(String(action.field))) throw new Error(`Step ${step.id}: unsupported extraction field.`);
@@ -59,9 +58,9 @@ function validateAction(step: WorkflowStep): void {
     stringField("key", true);
     for (const key of ["ctrlKey", "altKey", "shiftKey", "metaKey"]) if (action[key] !== undefined && typeof action[key] !== "boolean") throw new Error(`Step ${step.id}: invalid ${key} modifier.`);
   } else if (action.kind === "click") {
-    stringField("elementRef", true);
+    validateTarget(true);
   } else if (action.kind === "type" || action.kind === "select") {
-    stringField("elementRef", true);
+    validateTarget(true);
     stringField("value", true);
     if (action.kind === "type" && action.clearFirst !== undefined && typeof action.clearFirst !== "boolean") throw new Error(`Step ${step.id}: invalid clearFirst setting.`);
   }
