@@ -73,6 +73,7 @@ async function awaitAgentApproval(runId: string, assessment: { risk: "sensitive"
       clearTimeout(timeout);
       signal.removeEventListener("abort", onAbort);
       pendingAgentApprovals.delete(approvalId);
+      void chrome.runtime.sendMessage({ type: "AGENT_APPROVAL_CLOSED", approvalId }).catch(() => undefined);
       resolve(value);
     };
     const onAbort = () => finish(false);
