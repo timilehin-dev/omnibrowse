@@ -37,7 +37,7 @@ export async function saveWorkspaceRoot(handle: WorkspaceDirectoryHandle): Promi
 export async function getWorkspaceRoot(): Promise<WorkspaceDirectoryHandle> {
   const db = await openDatabase();
   try {
-    return await new Promise<FileSystemDirectoryHandle>((resolve, reject) => {
+    return await new Promise<WorkspaceDirectoryHandle>((resolve, reject) => {
       const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(ROOT_KEY);
       request.onsuccess = () => request.result ? resolve(request.result as WorkspaceDirectoryHandle) : reject(new Error("Choose a workspace folder in OmniBrowse settings first."));
       request.onerror = () => reject(request.error ?? new Error("Could not read the selected workspace folder."));
@@ -58,21 +58,21 @@ export async function requestWorkspacePermission(): Promise<PermissionState> {
   return root.requestPermission({ mode: "readwrite" });
 }
 
-async function requirePermission(mode: "read" | "readwrite"): Promise<FileSystemDirectoryHandle> {
+async function requirePermission(mode: "read" | "readwrite"): Promise<WorkspaceDirectoryHandle> {
   const root = await getWorkspaceRoot();
   const permission = await root.queryPermission({ mode });
   if (permission !== "granted") throw new Error("Workspace access is not currently granted. Re-authorize the selected folder in OmniBrowse settings.");
   return root;
 }
 
-async function resolveDirectory(root: FileSystemDirectoryHandle, path: string, create = false): Promise<FileSystemDirectoryHandle> {
+async function resolveDirectory(root: WorkspaceDirectoryHandle, path: string, create = false): Promise<FileSystemDirectoryHandle> {
   let current: WorkspaceDirectoryHandle = root;
   if (!path) return current;
-  for (const segment of path.split("/")) current = await current.getDirectoryHandle(segment, { create });
+  for (const segment of path.split("/")) current = await current.getDirectoryHandle(segment, { create }) as WorkspaceDirectoryHandle;
   return current;
 }
 
-async function resolveParent(root: FileSystemDirectoryHandle, path: string, createParents = false): Promise<{ parent: FileSystemDirectoryHandle; name: string }> {
+async function resolveParent(root: FileSystemDirectoryHandle, path: string, createParents = false): Promise<{ parent: WorkspaceDirectoryHandle; name: string }> {
   const normalized = normalizeWorkspacePath(path);
   const segments = normalized.split("/");
   const name = segments.pop()!;
