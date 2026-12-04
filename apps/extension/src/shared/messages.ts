@@ -96,7 +96,12 @@ export type BrowserAgentAction =
   | { kind: "list-downloads" }
   | { kind: "download-file"; url: string; filename?: string }
   | { kind: "capture-screenshot" }
-  | { kind: "inspect-network"; durationMs?: number };
+  | { kind: "inspect-network"; durationMs?: number }
+  | { kind: "workspace-list"; path?: string }
+  | { kind: "workspace-read"; path: string }
+  | { kind: "workspace-write"; path: string; content: string }
+  | { kind: "workspace-mkdir"; path: string }
+  | { kind: "workspace-delete"; path: string };
 
 export type NativeBridgeStatus = {
   connected: boolean;
