@@ -335,6 +335,45 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
         urlAfter: location.href
       };
     }
+    case "extract": {
+      if (!target) throw new Error("An element target is required for extraction.");
+      let extractedValue: string | null;
+      switch (action.field) {
+        case "text":
+          extractedValue = (target instanceof HTMLElement ? target.innerText : target.textContent ?? "").trim();
+          break;
+        case "value":
+          if (target instanceof HTMLInputElement) {
+            if (["password", "file", "hidden"].includes(target.type)) throw new Error("Sensitive or non-readable input values cannot be extracted.");
+            extractedValue = target.value;
+          } else if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+            extractedValue = target.value;
+          } else if (target instanceof HTMLElement && target.isContentEditable) {
+            extractedValue = target.innerText;
+          } else {
+            throw new Error("The referenced element does not expose a readable form value.");
+          }
+          break;
+        case "href":
+          if (!(target instanceof HTMLAnchorElement) && !(target instanceof HTMLAreaElement)) throw new Error("The referenced element is not a link.");
+          extractedValue = target.href;
+          break;
+        case "attribute":
+          if (!action.attributeName || !/^(?:aria-[a-z0-9-]+|data-[a-z0-9-]+|title|alt|name|placeholder|role|value)$/.test(action.attributeName)) {
+            throw new Error("Provide an allowed attribute name (aria-*, data-*, title, alt, name, placeholder, role or value).");
+          }
+          if (action.attributeName === "value" && target instanceof HTMLInputElement && ["password", "file", "hidden"].includes(target.type)) {
+            throw new Error("Sensitive or non-readable input values cannot be extracted.");
+          }
+          extractedValue = target.getAttribute(action.attributeName);
+          break;
+      }
+      return {
+        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified: true,
+        verification: `The requested ${action.field} value was extracted from the referenced element.`,
+        extractedValue, urlAfter: location.href
+      };
+    }
     case "scroll": {
       const amount = Math.max(100, Math.min(action.amount ?? 600, 2000));
       if (target) {
