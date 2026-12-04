@@ -19,12 +19,15 @@
 - Click, type, select, scroll and keyboard actions.
 - Action verification and timeouts.
 
-## Workflow execution foundation — in progress
+## Workflow execution foundation — implemented; Chrome validation pending
 - Sequential execution of typed page-action steps.
 - Per-step results and bounded workflow size.
 - Fail-fast behavior, optional continue-on-error and cancellation between steps.
-- Automated tests for validation, execution order, failure handling and cancellation.
-- Next: durable workflow history, checkpoints, retry policies, variables and conditional branches.
+- Page-level and element-level data extraction.
+- Per-run workflow variables and safe interpolation into later action fields.
+- Automated tests for validation, execution order, extraction, variable reuse, failure handling and cancellation.
+- Popup smoke test for the real popup-to-background-to-content-script workflow path.
+- Next: validate the smoke test against live Chrome pages, then consider durable workflow history, checkpoints, retry policies and conditional branches.
 
 ## Milestone 4 — Natural-language command centre
 - Local companion and authenticated loopback API.
