@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentApprovalRequest, AgentRunResult, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
+import type { AgentApprovalRequest, AgentRunResult, AgentTaskSummary, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
 import type { AgentJournalRecord } from "../shared/agent-journal";
 import { AGENT_JOURNAL_KEY } from "../shared/agent-journal";
 import "./style.css";
@@ -42,7 +42,13 @@ function SidePanel() {
   const [apiKey, setApiKey] = React.useState("");
   const [settingsSaved, setSettingsSaved] = React.useState(false);
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
+  const [recoverableTasks, setRecoverableTasks] = React.useState<AgentTaskSummary[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
+
+  async function refreshAgentTasks() {
+    const result = await request({ type: "AI_GET_TASKS" });
+    if (result.ok && Array.isArray(result.data)) setRecoverableTasks(result.data as AgentTaskSummary[]);
+  }
 
   const persistMessages = React.useCallback(async (next: ChatMessage[]) => {
     setMessages(next);
@@ -72,6 +78,7 @@ function SidePanel() {
       if (typeof stored[KEY_SESSION_KEY] === "string") setApiKey(stored[KEY_SESSION_KEY] as string);
     });
     void refreshActiveTab();
+    void refreshAgentTasks();
     const onApproval = (message: AgentApprovalRequest) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
     };
@@ -196,6 +203,35 @@ function SidePanel() {
     if (!response.ok) setStatus(response.error);
     else setStatus("Cancellation requested…");
   }
+  async function resumeTask(task: AgentTaskSummary) {
+    if (busy) return;
+    if (!endpoint.trim() || !model.trim() || !apiKey.trim()) { setShowSettings(true); setStatus("Configure your AI provider before resuming a task."); return; }
+    const parsed = new URL(endpoint.trim());
+    const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !local) { setStatus("Use HTTPS for remote providers or HTTP for a local model."); return; }
+    const granted = await chrome.permissions.request({ origins: [`${parsed.origin}/*`] });
+    if (!granted) { setStatus("Provider permission was not granted. No resume request was sent."); return; }
+    const newRunId = crypto.randomUUID();
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: "Continue task: " + task.task, createdAt: new Date().toISOString() };
+    const nextMessages = [...messages, userMessage];
+    await persistMessages(nextMessages);
+    setBusy(true); setActiveRunId(newRunId); setStatus("Inspecting current browser state and recovering the task…");
+    try {
+      const result = await request({ type: "AI_RESUME_AGENT", taskId: task.id, newRunId, endpoint: endpoint.trim(), model: model.trim(), apiKey, history: nextMessages.slice(-12).map((item) => ({ role: item.role, content: item.content })) });
+      if (!result.ok) throw new Error(result.error);
+      if (Array.isArray(result.data) || !("rounds" in result.data) || !("runs" in result.data)) throw new Error("The resumed agent returned an invalid result.");
+      const agent = result.data as AgentRun;
+      const lastRun = agent.runs[agent.runs.length - 1];
+      const summary = [...agent.runs.map((item, index) => "Round " + (index + 1) + ": " + item.status + " · " + item.steps.length + " page actions"), ...agent.browserOperations.map((item) => "Browser operation: " + item)].join("\n");
+      await persistMessages([...nextMessages, { id: crypto.randomUUID(), role: "assistant", content: [agent.response, summary ? "Execution summary\n" + summary : ""].filter(Boolean).join("\n\n"), createdAt: new Date().toISOString(), ...(lastRun ? { run: lastRun } : {}) }]);
+      await refreshAgentTasks();
+      setStatus(agent.status === "completed" ? "Recovered task completed." : "Recovered task partially completed.");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "The task could not be resumed.";
+      await persistMessages([...nextMessages, { id: crypto.randomUUID(), role: "assistant", content: "Unable to resume that task. " + detail, createdAt: new Date().toISOString() }]);
+      setStatus("Task recovery failed");
+    } finally { setBusy(false); setActiveRunId(null); setPendingApproval(null); void refreshActiveTab(); void refreshAgentTasks(); }
+  }
   async function newChat() {
     await persistMessages([]);
     setStatus("New conversation");
@@ -222,6 +258,16 @@ function SidePanel() {
         <span className="context-dot" />
         <div><strong>{activeTab?.title || "No active page"}</strong><span>{activeTab?.url || "Open a website to get started"}</span></div>
       </div>
+
+      {recoverableTasks.some((task) => ["interrupted", "partial", "failed", "cancelled"].includes(task.status)) && <section className="recovery-notice" role="status">
+        <strong>Recoverable agent tasks</strong>
+        <span>Continue from the saved checkpoint. OmniBrowse will inspect the current page and re-plan; it will not replay uncertain actions.</span>
+        {recoverableTasks.filter((task) => ["interrupted", "partial", "failed", "cancelled"].includes(task.status)).slice(0, 5).map((task) => <div className="recovery-run" key={task.id}>
+          <small>{task.task}</small>
+          <small>{task.status} · checkpoint {task.checkpoint} · {task.lastEvent}</small>
+          <button className="resume-task" disabled={busy} onClick={() => void resumeTask(task)}>Continue from current browser state</button>
+        </div>)}
+      </section>}
 
       {interruptedRuns.length > 0 && <section className="recovery-notice" role="status">
         <strong>{interruptedRuns.length} interrupted agent run(s) detected</strong>
