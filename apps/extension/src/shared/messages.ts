@@ -96,7 +96,7 @@ export type BrowserRequest =
   | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction }
   | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
   | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string }
-  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string };
+  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
