@@ -19,7 +19,7 @@
 - Click, type, select, scroll and keyboard actions.
 - Action verification and timeouts.
 
-## Workflow execution foundation — implemented; Chrome validation pending
+## Workflow execution foundation — implemented and Chrome-validated
 - Sequential execution of typed page-action steps.
 - Per-step results and bounded workflow size.
 - Fail-fast behavior, optional continue-on-error and cancellation between steps.
@@ -27,37 +27,37 @@
 - Per-run workflow variables and safe interpolation into later action fields.
 - Automated tests for validation, execution order, extraction, variable reuse, failure handling and cancellation.
 - Popup smoke test for the real popup-to-background-to-content-script workflow path.
-- Next: validate the smoke test against live Chrome pages, then consider durable workflow history, checkpoints, retry policies and conditional branches.
+- Live Chrome validation confirmed title, URL and page-text extraction plus variable reuse in a four-step workflow.\n\n## Milestone 4 — Visual workflow builder (in progress)\n- Add, remove and reorder typed workflow steps in the extension popup.\n- Configure click, type, select, scroll, wait and extraction actions.\n- Save, load and delete workflows using Chrome local storage.\n- Run the current workflow against the active tab and inspect step-level results and extracted variables.\n- Next: validate the builder in Chrome, then add editing of existing step settings, workflow duplication and execution history.
 
-## Milestone 4 — Natural-language command centre
+## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
 - Command interface and task state machine.
 - Provider-independent planning interface.
 - Human approval and execution history.
 
-## Milestone 5 — AI provider router
+## Milestone 6 — AI provider router
 - OpenAI-compatible adapter.
 - OpenRouter, NVIDIA and user-configured endpoints.
 - Multiple keys/models, free-only mode and rotation.
 - Capability registry, quota/health tracking and safe failover.
 
-## Milestone 6 — Visual and network intelligence
+## Milestone 7 — Visual and network intelligence
 - Screenshot capture and vision tasks.
 - CDP network events and response metadata.
 - Redaction and sensitive-data controls.
 
-## Milestone 7 — Native companion capabilities
+## Milestone 8 — Native companion capabilities
 - Native Messaging registration.
 - Credential vault integration.
 - Scoped filesystem operations.
 - Windows desktop automation behind explicit permissions.
 
-## Milestone 8 — Workflows and integrations
+## Milestone 9 — Agent API and integrations
 - Workflow authoring, persistence and replay.
 - REST API and WebSocket events.
 - Optional MCP server and agent documentation.
 
-## Milestone 9 — Hardening
+## Milestone 10 — Hardening
 - Integration and security tests.
 - Recovery, crash handling and audit logs.
 - Windows installer/uninstaller and complete user documentation.
