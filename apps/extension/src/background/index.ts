@@ -673,6 +673,10 @@ async function connectNativeBridge(): Promise<NativeBridgeStatus> {
         if (!settled) { settled = true; clearTimeout(timeout); resolve(nativeBridgeStatus); }
         return;
       }
+      if (message.type === "TOOL_CANCEL" && typeof message.requestId === "string") {
+        activeAgentControllers.get("external-" + message.requestId.slice(0, 100))?.abort();
+        return;
+      }
       if (message.type === "TOOL_CALL" && typeof message.requestId === "string" && typeof message.name === "string") {
         void executeExternalBridgeTool(message.name, message.args, message.requestId).then(
           (result) => {
