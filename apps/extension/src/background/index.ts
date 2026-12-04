@@ -529,6 +529,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk("reload-tab");
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "reload-tab", signal);
         if (!approved) throw new Error("The user declined or did not approve the reload.");
+        if (signal.aborted) throw new Error("The reload was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction({ kind: "reload-tab", tabId: tab.id! }, activeTabId)).summary);
       });
     }
@@ -544,6 +545,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk("close-tab");
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "close-tab", signal);
         if (!approved) throw new Error("The user declined or did not approve closing the tab.");
+        if (signal.aborted) throw new Error("Closing the tab was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction({ kind: "close-tab", tabId: tab.id! }, activeTabId)).summary);
       });
     }
@@ -562,6 +564,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
             const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, signal);
             if (!approved) throw new Error("The user declined or did not approve workflow step " + (checkpoint + 1) + ".");
           }
+          if (signal.aborted) throw new Error("The external workflow was cancelled before the next step.");
           checkpoint += 1;
           await updateAgentTask("external-" + requestId.slice(0, 100), "running", "Executing external workflow step " + checkpoint, { checkpoint, currentTabId: tab.id! });
           return executePageAction(tab.id!, action);
@@ -593,6 +596,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
             const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), assessment as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, pageAction.kind, signal);
             if (!approved) throw new Error("The user declined or did not approve this action.");
           }
+          if (signal.aborted) throw new Error("The external tool call was cancelled before the page action was dispatched.");
           return executePageAction(tab.id!, pageAction);
         }, signal);
         return result;
@@ -613,6 +617,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk(action.kind);
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, signal);
         if (!approved) throw new Error("The user declined or did not approve the download.");
+        if (signal.aborted) throw new Error("The download was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
       });
     }
@@ -622,6 +627,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk("inspect-network");
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "inspect-network", signal);
         if (!approved) throw new Error("The user declined or did not approve network inspection.");
+        if (signal.aborted) throw new Error("Network inspection was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction({ kind: "inspect-network", durationMs }, activeTabId)).summary);
       });
     }
@@ -638,6 +644,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk("workspace-write");
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-write " + args.path, signal);
         if (!approved) throw new Error("The user declined or did not approve the workspace write.");
+        if (signal.aborted) throw new Error("The workspace write was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-write", path: args.path as string, content: args.content as string }, activeTabId)).summary);
       });
     }
@@ -647,6 +654,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
         const risk = assessBrowserOperationRisk("workspace-delete");
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-delete " + args.path, signal);
         if (!approved) throw new Error("The user declined or did not approve the workspace deletion.");
+        if (signal.aborted) throw new Error("The workspace deletion was cancelled before it started.");
         return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-delete", path: args.path as string }, activeTabId)).summary);
       });
     }
