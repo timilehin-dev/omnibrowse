@@ -87,10 +87,11 @@ function SidePanel() {
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
     void getWorkspaceStatus().then(setWorkspaceStatus);
-    const onApproval = (message: AgentApprovalRequest | { type: "AGENT_APPROVAL_CLOSED"; approvalId: string } | { type: "BRIDGE_STATUS_CHANGED"; status: NativeBridgeStatus }) => {
+    const onApproval = (message: AgentApprovalRequest | { type: "AGENT_APPROVAL_CLOSED"; approvalId: string } | { type: "BRIDGE_STATUS_CHANGED"; status: NativeBridgeStatus } | { type: "AGENT_TASK_STATUS_CHANGED" }) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApprovals((current) => [...current.filter((item) => item.approvalId !== message.approvalId), message]);
       else if (message?.type === "AGENT_APPROVAL_CLOSED") setPendingApprovals((current) => current.filter((item) => item.approvalId !== message.approvalId));
       else if (message?.type === "BRIDGE_STATUS_CHANGED") setBridgeStatus(message.status);
+      else if (message?.type === "AGENT_TASK_STATUS_CHANGED") void refreshAgentTasks();
     };
     chrome.runtime.onMessage.addListener(onApproval);
     const onActivated = () => void refreshActiveTab();
@@ -256,11 +257,15 @@ function SidePanel() {
     if (!response.ok) setStatus(response.error);
   }
 
-  async function cancelAgent() {
-    if (!activeRunId) return;
-    const response = await request({ type: "AI_CANCEL_AGENT", runId: activeRunId });
+  async function cancelTask(runId: string) {
+    const response = await request({ type: "AI_CANCEL_AGENT", runId });
     if (!response.ok) setStatus(response.error);
     else setStatus("Cancellation requested…");
+  }
+
+  async function cancelAgent() {
+    if (!activeRunId) return;
+    await cancelTask(activeRunId);
   }
   async function resumeTask(task: AgentTaskSummary) {
     if (busy) return;
@@ -330,6 +335,15 @@ function SidePanel() {
         <span className="context-dot" />
         <div><strong>{activeTab?.title || "No active page"}</strong><span>{activeTab?.url || "Open a website to get started"}</span></div>
       </div>
+
+      {recoverableTasks.some((task) => ["running", "awaiting-approval"].includes(task.status)) && <section className="recovery-notice" role="status">
+        <strong>Active agent tasks</strong>
+        {recoverableTasks.filter((task) => ["running", "awaiting-approval"].includes(task.status)).slice(0, 5).map((task) => <div className="recovery-run" key={task.id}>
+          <small>{task.task}</small>
+          <small>{task.status} · {task.lastEvent}</small>
+          <button className="resume-task" onClick={() => void cancelTask(task.id)}>Stop task</button>
+        </div>)}
+      </section>}
 
       {recoverableTasks.some((task) => ["interrupted", "partial", "failed", "cancelled"].includes(task.status)) && <section className="recovery-notice" role="status">
         <strong>Recoverable agent tasks</strong>
