@@ -7,6 +7,9 @@ import type {
   TabSummary
 } from "../shared/messages";
 import { normalizeWebUrl } from "../shared/url";
+import { executeWorkflow } from "../shared/workflow";
+
+const activeWorkflows = new Map<string, AbortController>();
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.set({
@@ -34,6 +37,18 @@ async function getSnapshot(tabId: number): Promise<PageSnapshot> {
     throw new Error(response && "error" in response ? response.error : "The page did not return a snapshot.");
   }
   return response.snapshot;
+}
+
+
+async function executePageAction(tabId: number, action: import("../shared/messages").PageAction) {
+  const response = await chrome.tabs.sendMessage(tabId, {
+    type: "CONTENT_EXECUTE_ACTION",
+    action
+  } satisfies ContentRequest) as ContentResponse;
+  if (!response?.ok || !("result" in response)) {
+    throw new Error(response && "error" in response ? response.error : "The page action failed.");
+  }
+  return response.result;
 }
 
 async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> {
@@ -97,14 +112,45 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       case "BROWSER_GET_SNAPSHOT":
         return { ok: true, data: await getSnapshot(request.tabId) };
       case "BROWSER_EXECUTE_PAGE_ACTION": {
-        const response = await chrome.tabs.sendMessage(request.tabId, {
-          type: "CONTENT_EXECUTE_ACTION",
-          action: request.action
-        } satisfies ContentRequest) as ContentResponse;
-        if (!response?.ok || !("result" in response)) {
-          throw new Error(response && "error" in response ? response.error : "The page action failed.");
+        return { ok: true, data: await executePageAction(request.tabId, request.action) };
+      }
+      case "BROWSER_RUN_WORKFLOW": {
+        if (typeof request.runId !== "string" || !request.runId.trim() || request.runId.length > 128) {
+          throw new Error("Provide a valid workflow runId (1–128 characters).");
         }
-        return { ok: true, data: response.result };
+        if (activeWorkflows.has(request.runId)) {
+          throw new Error("A workflow with this runId is already running.");
+        }
+
+        const controller = new AbortController();
+        activeWorkflows.set(request.runId, controller);
+        const startedAt = new Date().toISOString();
+        try {
+          const summary = await executeWorkflow(
+            request.steps,
+            (action) => executePageAction(request.tabId, action),
+            controller.signal
+          );
+          return {
+            ok: true,
+            data: {
+              runId: request.runId,
+              ...summary,
+              startedAt,
+              finishedAt: new Date().toISOString()
+            }
+          };
+        } finally {
+          if (activeWorkflows.get(request.runId) === controller) {
+            activeWorkflows.delete(request.runId);
+          }
+        }
+      }
+      case "BROWSER_CANCEL_WORKFLOW": {
+        const controller = activeWorkflows.get(request.runId);
+        if (!controller) throw new Error("No active workflow was found for that runId.");
+        controller.abort();
+        return { ok: true, data: { executed: true } };
       }
     }
   } catch (error) {
