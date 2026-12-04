@@ -43,7 +43,6 @@ function SidePanel() {
   const [apiKey, setApiKey] = React.useState("");
   const [settingsSaved, setSettingsSaved] = React.useState(false);
   const [downloadsEnabled, setDownloadsEnabled] = React.useState(false);
-  const [networkEnabled, setNetworkEnabled] = React.useState(false);
   const [bridgeStatus, setBridgeStatus] = React.useState<NativeBridgeStatus>({ connected: false });
   const [workspaceStatus, setWorkspaceStatus] = React.useState<{ selected: boolean; name?: string; permission?: PermissionState }>({ selected: false });
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
@@ -85,7 +84,6 @@ function SidePanel() {
     void refreshActiveTab();
     void refreshAgentTasks();
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
-    void chrome.permissions.contains({ permissions: ["debugger"] }).then(setNetworkEnabled);
     void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
     void getWorkspaceStatus().then(setWorkspaceStatus);
     const onApproval = (message: AgentApprovalRequest) => {
@@ -133,12 +131,6 @@ function SidePanel() {
     const granted = await chrome.permissions.request({ permissions: ["downloads"] });
     setDownloadsEnabled(granted);
     setStatus(granted ? "Downloads capability enabled." : "Downloads permission was not granted.");
-  }
-
-  async function enableNetworkInspection() {
-    const granted = await chrome.permissions.request({ permissions: ["debugger"] });
-    setNetworkEnabled(granted);
-    setStatus(granted ? "Network inspection capability enabled." : "Network inspection permission was not granted.");
   }
 
   async function connectExternalBridge() {
@@ -317,7 +309,6 @@ function SidePanel() {
         <label>Model ID<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provider/model-name" /></label>
         <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Provider API key" autoComplete="new-password" /></label>
         <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
-        <div className="permission-row"><span>Network inspection (Chrome debugger)</span><button type="button" onClick={() => void enableNetworkInspection()}>{networkEnabled ? "Enabled" : "Enable network tools"}</button></div>
         <div className="bridge-panel">
           <div className="permission-row"><span>Local workspace</span><span>{workspaceStatus.selected ? workspaceStatus.permission || "permission needed" : "Not selected"}</span></div>
           {workspaceStatus.selected && <small>Folder: {workspaceStatus.name}</small>}
