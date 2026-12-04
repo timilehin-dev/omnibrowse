@@ -54,7 +54,7 @@ Downloads and debugger permissions are optional and are requested by the user in
 - Screenshot input depends on model/provider vision support.
 - Network inspection is a bounded observation window, not a full HAR recorder or historical network archive.
 - Downloads are initiated through Chrome and are not scanned or opened by OmniBrowse.
-- File-system access outside Chrome's Downloads API requires a future scoped native companion.
-- External REST/MCP agent connectivity requires the future authenticated native bridge.
+- Arbitrary file-system access outside the user-selected workspace is not available. The native host does not grant unrestricted disk access.
+- External REST and MCP connectivity is provided by the authenticated native bridge. It currently implements the stateless MCP Streamable HTTP 2026-07-28 protocol and a local REST adapter.
 - No unattended execution of destructive actions. There is no mechanism for the model to bypass user approval.
 - Recovery re-plans from current state; it does not restore the exact hidden reasoning state of a provider session.
