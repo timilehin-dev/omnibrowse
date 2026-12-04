@@ -14,10 +14,11 @@ describe("durable agent journal", () => {
     const run = createAgentJournal("run-2", "Search a page", 15);
     const planned = appendAgentPlan(run, {
       round: 1,
-      steps: [{ id: "search", kind: "type", targetRef: "ob-2" }, { id: "read", kind: "extract", field: "page-title", saveAs: "title" }],
+      steps: [{ id: "search", kind: "type", targetRef: "ob-2" }, { id: "read", kind: "extract", field: "page-title", saveAs: "title" }, { id: "wait", kind: "wait", details: { condition: "text-present", timeoutMs: 5000 } }],
       browserOperations: [{ kind: "navigate-tab", tabId: 15 }]
     });
     expect(planned.plans[0]?.steps[0]).toEqual({ id: "search", kind: "type", targetRef: "ob-2" });
+    expect(planned.plans[0]?.steps[2]?.details).toEqual({ condition: "text-present", timeoutMs: 5000 });
     expect(JSON.stringify(planned)).not.toContain("typed secret value");
   });
   it("marks unfinished runs interrupted and never suggests replay", () => {
