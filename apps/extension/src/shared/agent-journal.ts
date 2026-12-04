@@ -10,7 +10,7 @@ export type AgentJournalEvent = {
 };
 export type AgentPlanRecord = {
   round: number;
-  steps: Array<{ id: string; kind: string; targetRef?: string; field?: string; saveAs?: string }>;
+  steps: Array<{ id: string; kind: string; targetRef?: string; field?: string; saveAs?: string; details?: Record<string, string | number | boolean> }>;
   browserOperations: Array<{ kind: string; tabId?: number }>;
 };
 export type AgentJournalRecord = {
