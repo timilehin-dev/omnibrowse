@@ -59,20 +59,32 @@ async function executePageAction(tabId: number, action: import("../shared/messag
   return response.result;
 }
 
+function safeTabForModel(tab: TabSummary | null): Record<string, unknown> | null {
+  if (!tab) return null;
+  let url = "Unavailable";
+  try {
+    const parsed = new URL(tab.url);
+    url = parsed.origin + parsed.pathname;
+  } catch {
+    // Do not forward an invalid or restricted URL to the model.
+  }
+  return { id: tab.id, title: tab.title.slice(0, 200), url, active: tab.active, windowId: tab.windowId };
+}
+
 async function executeAgentBrowserAction(
   action: BrowserAgentAction,
   currentTabId: number
 ): Promise<{ summary: string; currentTabId: number; contextChanged: boolean }> {
   switch (action.kind) {
     case "list-tabs": {
-      const tabs = (await chrome.tabs.query({})).map(toTabSummary).filter((tab): tab is TabSummary => tab !== null);
+      const tabs = (await chrome.tabs.query({})).map(toTabSummary).map(safeTabForModel).filter((tab) => tab !== null);
       return { summary: JSON.stringify({ operation: action.kind, tabs }), currentTabId, contextChanged: false };
     }
     case "create-tab": {
       const tab = await chrome.tabs.create({ active: action.active ?? true, ...(action.url ? { url: normalizeWebUrl(action.url) } : {}) });
       if (tab.id === undefined) throw new Error("Chrome did not return the created tab ID.");
       const nextTabId = action.active === false ? currentTabId : tab.id;
-      return { summary: JSON.stringify({ operation: action.kind, tab: toTabSummary(tab) }), currentTabId: nextTabId, contextChanged: nextTabId !== currentTabId };
+      return { summary: JSON.stringify({ operation: action.kind, tab: safeTabForModel(toTabSummary(tab)) }), currentTabId: nextTabId, contextChanged: nextTabId !== currentTabId };
     }
     case "navigate-tab": {
       const tab = await chrome.tabs.update(action.tabId, { url: normalizeWebUrl(action.url) });
