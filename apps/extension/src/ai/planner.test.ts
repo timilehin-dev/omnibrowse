@@ -171,6 +171,13 @@ describe("natural-language workflow planner", () => {
     const result = await draftWorkflow("Close the research tab", snapshot, client, undefined, [], true, tabs);
     expect(result.browserActions).toEqual([{ kind: "close-tab", tabId: 41 }]);
   });
+  it("rejects close-tab plans without explicit non-negated user intent", async () => {
+    const tabs = [{ id: 41, title: "Research", url: "https://example.com", active: true, windowId: 1 }];
+    const implicit = clientReturning(JSON.stringify({ name: "Inspect tabs", steps: [], browserActions: [{ kind: "close-tab", tabId: 41 }] }));
+    await expect(draftWorkflow("List my open tabs", snapshot, implicit, undefined, [], true, tabs)).rejects.toThrow("explicit");
+    const negated = clientReturning(JSON.stringify({ name: "Keep tabs open", steps: [], browserActions: [{ kind: "close-tab", tabId: 41 }] }));
+    await expect(draftWorkflow("Do not close tabs", snapshot, negated, undefined, [], true, tabs)).rejects.toThrow("explicit");
+  });
   it("rejects browser operations targeting unknown tabs and unsafe URLs", async () => {
     const unknownTab = clientReturning(JSON.stringify({
       name: "Switch tabs",
