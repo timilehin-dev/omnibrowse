@@ -1,6 +1,7 @@
 export type AgentCapability = {
   id: string;
-  group: "browser" | "page";
+  group: "browser" | "page" | "runtime";
+  invocation?: "planner" | "runtime-managed";
   purpose: string;
   input: string;
   constraints: string[];
@@ -26,6 +27,10 @@ export const AGENT_CAPABILITIES: AgentCapability[] = [
   { id:"page.extract",group:"page",purpose:"Extract page title, URL, page text or a supported element field.",input:'{"kind":"extract","field":"page-title"}',constraints:["Page fields: page-title, page-text, url. Element fields: text, value, href, attribute.","Element extraction requires a current ref; extract steps require saveAs.","Password, file and hidden input values are not extractable."],effects:"read" },
   { id:"browser.inspect-network",group:"browser",purpose:"Observe a short window of live network request and response metadata for the current tab.",input:'{"kind":"inspect-network","durationMs":4000}',constraints:["Requires the optional debugger permission, enabled by the user in settings.","Captures only requests observed after inspection begins; it does not reload the page.","Returns URL paths without query strings, methods, status codes, resource types and MIME types.","Does not collect request bodies, response bodies, cookies, authorization headers or other headers.","The user must explicitly ask for network inspection; the runtime requests approval before sharing metadata with the model."],effects:"read" },
   { id:"browser.capture-screenshot",group:"browser",purpose:"Capture the visible active tab and provide visual context to a vision-capable model.",input:'{"kind":"capture-screenshot"}',constraints:["Requires the target tab to be active in the focused Chrome window.","The screenshot is sent to the configured AI provider as an image input.","Only use when visual inspection is relevant to the user task.","The screenshot is not persisted in the local task journal."],effects:"read" },
+  { id:"runtime.durable-checkpoints",group:"runtime",invocation:"runtime-managed",purpose:"Persist task state, plans and step outcomes as execution proceeds.",input:"Managed automatically by the runtime.",constraints:["The agent must not invent or call this as a browser action.","Sensitive action payloads and screenshots are excluded from the durable plan outline."],effects:"read" },
+  { id:"runtime.approval-gate",group:"runtime",invocation:"runtime-managed",purpose:"Pause before actions classified as destructive or sensitive and wait for explicit user approval.",input:"Managed automatically by the runtime.",constraints:["The model cannot approve its own actions or bypass this gate.","Approval is per action and expires after two minutes."],effects:"read" },
+  { id:"runtime.cancellation",group:"runtime",invocation:"runtime-managed",purpose:"Stop future actions and cancel provider reasoning when the user presses Stop.",input:"Managed by the side panel and background runtime.",constraints:["An already-dispatched browser action may finish before cancellation takes effect.","Uncertain actions are never replayed automatically."],effects:"read" },
+  { id:"runtime.recovery",group:"runtime",invocation:"runtime-managed",purpose:"Recover interrupted tasks from their durable checkpoint and re-plan against the current browser state.",input:"Managed by the user through Continue from current browser state.",constraints:["Recovery never blindly replays the last in-flight action.","The agent must inspect current state and verify what already happened."],effects:"read" },
   { id:"browser.list-downloads",group:"browser",purpose:"Inspect recent Chrome downloads without exposing full local file paths.",input:'{"kind":"list-downloads"}',constraints:["Requires the optional downloads permission.","Returns a bounded list of recent download metadata.","Does not open or execute downloaded files."],effects:"read" },
   { id:"browser.download-file",group:"browser",purpose:"Download a user-requested HTTP or HTTPS file through Chrome.",input:'{"kind":"download-file","url":"https://example.com/report.pdf","filename":"report.pdf"}',constraints:["Only use when the user explicitly requests a download.","Requires the optional downloads permission.","The runtime asks for approval before starting the download.","Only HTTP and HTTPS URLs are allowed; filenames cannot contain paths."],effects:"state-changing" },
 ];
@@ -33,7 +38,7 @@ export const AGENT_CAPABILITIES: AgentCapability[] = [
 export function buildAgentCapabilityPrompt(): string {
   return AGENT_CAPABILITIES.map((capability) =>
     [
-      capability.id + " [" + capability.group + ", " + capability.effects + "]",
+      capability.id + " [" + capability.group + ", " + capability.effects + (capability.invocation === "runtime-managed" ? ", runtime-managed; do not emit as a plan action" : "") + "]",
       capability.purpose,
       "Input: " + capability.input,
       ...capability.constraints.map((constraint) => "- " + constraint)
