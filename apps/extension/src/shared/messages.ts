@@ -94,7 +94,8 @@ export type BrowserAgentAction =
   | { kind: "go-forward"; tabId: number }
   | { kind: "close-tab"; tabId: number }
   | { kind: "list-downloads" }
-  | { kind: "download-file"; url: string; filename?: string };
+  | { kind: "download-file"; url: string; filename?: string }
+  | { kind: "capture-screenshot" };
 
 export type AgentTaskSummary = {
   id: string;
