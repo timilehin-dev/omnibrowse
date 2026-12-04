@@ -92,7 +92,9 @@ export type BrowserAgentAction =
   | { kind: "reload-tab"; tabId: number }
   | { kind: "go-back"; tabId: number }
   | { kind: "go-forward"; tabId: number }
-  | { kind: "close-tab"; tabId: number };
+  | { kind: "close-tab"; tabId: number }
+  | { kind: "list-downloads" }
+  | { kind: "download-file"; url: string; filename?: string };
 
 export type AgentTaskSummary = {
   id: string;
