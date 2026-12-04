@@ -250,7 +250,10 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       case "BROWSER_EXECUTE_PAGE_ACTION": {
         return { ok: true, data: await executePageAction(request.tabId, request.action) };
       }
-      case "AI_RUN_AGENT": {\n        return { ok: true, data: await runConversationalAgent(request) };\n      }\n      case "AI_DRAFT_WORKFLOW": {
+      case "AI_RUN_AGENT": {
+        return { ok: true, data: await runConversationalAgent(request) };
+      }
+      case "AI_DRAFT_WORKFLOW": {
         const snapshot = await getSnapshot(request.tabId);
         const client = createOpenAICompatibleClient({
           endpoint: request.endpoint,
