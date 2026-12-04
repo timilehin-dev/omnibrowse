@@ -32,7 +32,7 @@ export function createAgentTask(id: string, task: string, tabId: number, now = n
 }
 
 export function transitionAgentTask(record: AgentTaskRecord, status: AgentTaskStatus, event: string, patch: Partial<Pick<AgentTaskRecord, "currentTabId" | "checkpoint" | "warning">> = {}, now = new Date().toISOString()): AgentTaskRecord {
-  if (!TRANSITIONS[record.status].includes(status)) throw new Error(`Invalid agent task transition: ${record.status} -> ${status}`);
+  if (status !== record.status && !TRANSITIONS[record.status].includes(status)) throw new Error(`Invalid agent task transition: ${record.status} -> ${status}`);
   if (!event.trim()) throw new Error("A task transition requires an event description.");
   return { ...record, ...patch, status, lastEvent: event.slice(0, 300), updatedAt: now };
 }
