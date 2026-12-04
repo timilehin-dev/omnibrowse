@@ -31,7 +31,7 @@ export function assessPageActionRisk(action: PageAction, snapshot: PageSnapshot)
     return { risk: "destructive", requiresApproval: true, reason: "This action may delete, publish, send, purchase, transfer, change account state or submit a consequential form.", ...(target?.label ? { targetLabel: target.label } : {}) };
   }
   if (action.kind === "press" && action.key.toLowerCase() === "enter") {
-    return { risk: "sensitive", requiresApproval: true, reason: "Pressing Enter in this field may submit a form or send information.", ...(target.label ? { targetLabel: target.label } : {}) };
+    return { risk: "sensitive", requiresApproval: true, reason: "Pressing Enter in this field may submit a form or send information.", ...(target?.label ? { targetLabel: target.label } : {}) };
   }
   return { risk: "routine", requiresApproval: false, reason: "This is an ordinary browser interaction." };
 }
