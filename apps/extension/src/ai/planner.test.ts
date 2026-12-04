@@ -76,4 +76,30 @@ describe("natural-language workflow planner", () => {
     const draft = await draftWorkflow("Read the title", snapshot, client);
     expect(draft.steps[0]?.action.kind).toBe("extract");
   });
+
+  it("returns a conversational answer without browser actions in chat mode", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Explain a concept",
+      response: "Opportunity cost is the value of the next best alternative forgone.",
+      steps: []
+    }));
+    const result = await draftWorkflow("What is opportunity cost?", snapshot, client, undefined, [], true);
+    expect(result.steps).toHaveLength(0);
+    expect(result.response).toContain("next best alternative");
+  });
+
+  it("includes recent user and assistant turns when planning a chat task", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Read the jobs link",
+      response: "I will open the jobs link.",
+      steps: [{ id: "open", action: { kind: "click", elementRef: "ob-1" } }]
+    }));
+    await draftWorkflow("Now open it", snapshot, client, undefined, [
+      { role: "user", content: "Find the careers page." },
+      { role: "assistant", content: "I found the careers page." }
+    ], true);
+    const sent = JSON.stringify(client.complete.mock.calls[0]);
+    expect(sent).toContain("Find the careers page");
+    expect(sent).toContain("I found the careers page");
+  });
 });
