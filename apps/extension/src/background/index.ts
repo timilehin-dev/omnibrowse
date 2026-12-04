@@ -18,6 +18,7 @@ let journalWriteQueue: Promise<void> = Promise.resolve();
 let taskWriteQueue: Promise<void> = Promise.resolve();
 let nativeBridgePort: chrome.runtime.Port | null = null;
 let nativeBridgeStatus: NativeBridgeStatus = { connected: false };
+function publishNativeBridgeStatus(): void { void chrome.runtime.sendMessage({ type: "BRIDGE_STATUS_CHANGED", status: nativeBridgeStatus }).catch(() => undefined); }
 
 const journalRecovery = (async () => {
   const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
@@ -644,6 +645,7 @@ async function connectNativeBridge(): Promise<NativeBridgeStatus> {
     port.onMessage.addListener((message: Record<string, unknown>) => {
       if (message.type === "READY" && typeof message.endpoint === "string" && typeof message.token === "string") {
         nativeBridgeStatus = { connected: true, endpoint: message.endpoint, token: message.token, ...(typeof message.version === "string" ? { version: message.version } : {}) };
+        publishNativeBridgeStatus();
         if (!settled) { settled = true; clearTimeout(timeout); resolve(nativeBridgeStatus); }
         return;
       }
@@ -662,6 +664,7 @@ async function connectNativeBridge(): Promise<NativeBridgeStatus> {
       clearTimeout(timeout);
       nativeBridgePort = null;
       nativeBridgeStatus = { connected: false };
+      publishNativeBridgeStatus();
       if (!settled) { settled = true; reject(new Error(chrome.runtime.lastError?.message || "Native bridge disconnected before it became ready.")); }
     });
   });
