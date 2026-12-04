@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserRequest, BrowserResponse, PageAction, PageSnapshot, TabSummary, WorkflowRunResult, WorkflowStep } from "../shared/messages";
+import { createWorkflowExport, parseWorkflowExport } from "../shared/workflow-io";
 import "./style.css";
 
 type SavedWorkflow = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };
@@ -32,6 +33,7 @@ function Popup() {
   const [selectedWorkflowId, setSelectedWorkflowId] = React.useState("");
   const [editingStepId, setEditingStepId] = React.useState("");
   const [workflowHistory, setWorkflowHistory] = React.useState<WorkflowHistoryItem[]>([]);
+  const importFileRef = React.useRef<HTMLInputElement>(null);
 
   const refresh = React.useCallback(async () => {
     setBusy(true);
@@ -231,6 +233,66 @@ function Popup() {
     setStatus("Workflow duplicated.");
   }
 
+  function exportWorkflows(scope: "selected" | "all") {
+    const workflows = scope === "selected"
+      ? savedWorkflows.filter((item) => item.id === selectedWorkflowId)
+      : savedWorkflows;
+    if (workflows.length === 0) {
+      setStatus(scope === "selected" ? "Select a saved workflow to export." : "There are no saved workflows to export.");
+      return;
+    }
+    const payload = createWorkflowExport(workflows);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = scope === "selected" ? "omnibrowse-workflow.json" : "omnibrowse-workflows.json";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+    setStatus(`Exported ${workflows.length} workflow${workflows.length === 1 ? "" : "s"} as JSON.`);
+  }
+
+  async function importWorkflows(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 1_000_000) throw new Error("Import file is too large. Maximum size is 1 MB.");
+      const parsed: unknown = JSON.parse(await file.text());
+      const imported = parseWorkflowExport(parsed);
+      const existingIds = new Set(savedWorkflows.map((item) => item.id));
+      const existingNames = new Set(savedWorkflows.map((item) => item.name.toLowerCase()));
+      const prepared = imported.map((workflow) => {
+        const id = existingIds.has(workflow.id) ? `workflow-import-${crypto.randomUUID()}` : workflow.id;
+        existingIds.add(id);
+        let name = workflow.name;
+        let suffix = 1;
+        while (existingNames.has(name.toLowerCase())) {
+          name = `${workflow.name} (imported ${suffix})`;
+          suffix += 1;
+        }
+        existingNames.add(name.toLowerCase());
+        return { ...workflow, id, name, updatedAt: new Date().toISOString() };
+      });
+      const next = [...savedWorkflows, ...prepared];
+      await chrome.storage.local.set({ [WORKFLOW_STORAGE_KEY]: next });
+      setSavedWorkflows(next);
+      const first = prepared[0];
+      if (first) {
+        setSelectedWorkflowId(first.id);
+        setWorkflowName(first.name);
+        setDraftSteps(first.steps);
+        setEditingStepId("");
+      }
+      setStatus(`Imported ${prepared.length} workflow${prepared.length === 1 ? "" : "s"}. Review them before running.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? `Import failed: ${error.message}` : "Import failed: invalid JSON file.");
+    } finally {
+      event.target.value = "";
+    }
+  }
+
   async function saveWorkflow() {
     if (!workflowName.trim() || draftSteps.length === 0) { setStatus("Give the workflow a name and add at least one step."); return; }
     const workflow: SavedWorkflow = { id: selectedWorkflowId || `workflow-${Date.now()}`, name: workflowName.trim(), steps: draftSteps, updatedAt: new Date().toISOString() };
@@ -321,6 +383,13 @@ function Popup() {
         <input className="builder-input" value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} placeholder="Name this workflow" />
         <label className="field-label">Saved workflows</label>
         <div className="saved-row"><select value={selectedWorkflowId} onChange={(event) => loadWorkflow(event.target.value)}><option value="">Choose a saved workflow…</option>{savedWorkflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select><button className="secondary-button" onClick={() => { setSelectedWorkflowId(""); setEditingStepId(""); setWorkflowName("My workflow"); setDraftSteps([]); }}>New</button><button className="secondary-button" onClick={duplicateWorkflow} disabled={!selectedWorkflowId}>Copy</button></div>
+        <div className="workflow-tools">
+          <button className="secondary-button" onClick={() => exportWorkflows("selected")} disabled={!selectedWorkflowId}>Export selected</button>
+          <button className="secondary-button" onClick={() => exportWorkflows("all")} disabled={!savedWorkflows.length}>Export all</button>
+          <button className="secondary-button" onClick={() => importFileRef.current?.click()}>Import JSON</button>
+          <input ref={importFileRef} className="hidden-file-input" type="file" accept="application/json,.json" onChange={(event) => void importWorkflows(event)} />
+        </div>
+        <p className="meta">Import accepts OmniBrowse workflow JSON files only. Imported steps are validated and never run automatically.</p>
         <div className="builder-divider" />
         <div className="section-heading"><span className="eyebrow">ADD A STEP</span></div>
         <label className="field-label">Action</label>
