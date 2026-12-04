@@ -251,6 +251,8 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
   if (action.kind === "press") {
     if (action.elementRef !== undefined || action.elementIndex !== undefined) target = getTarget(action);
     else target = document.activeElement ?? undefined;
+  } else if (action.kind === "extract" && (action.field === "page-text" || action.field === "page-title" || action.field === "url")) {
+    // Page-level extraction does not require an element reference.
   } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
     target = getTarget(action);
   }
@@ -336,9 +338,13 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
       };
     }
     case "extract": {
-      if (!target) throw new Error("An element target is required for extraction.");
       let extractedValue: string | null;
-      switch (action.field) {
+      if (action.field === "page-text") extractedValue = (document.body?.innerText ?? "").slice(0, 10000);
+      else if (action.field === "page-title") extractedValue = document.title;
+      else if (action.field === "url") extractedValue = location.href;
+      else {
+        if (!target) throw new Error("An element target is required for extraction.");
+        switch (action.field) {
         case "text":
           extractedValue = (target instanceof HTMLElement ? target.innerText : target.textContent ?? "").trim();
           break;
@@ -367,9 +373,10 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
           }
           extractedValue = target.getAttribute(action.attributeName);
           break;
+        }
       }
       return {
-        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified: true,
+        kind: action.kind, ...(target ? { targetRef: getElementRef(target) } : {}), dispatched: true, verified: true,
         verification: `The requested ${action.field} value was extracted from the referenced element.`,
         extractedValue, urlAfter: location.href
       };
