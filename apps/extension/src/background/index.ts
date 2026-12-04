@@ -356,7 +356,7 @@ async function runConversationalAgent(
           if (action.kind === "workspace-write") approvalReason += " Preview: " + action.content.replace(/\s+/g, " ").slice(0, 160);
         } else if (action.kind === "download-file") {
           let source = "requested URL";
-          try { const parsed = new URL(downloadUrl); source = parsed.host + parsed.pathname; } catch { /* Keep the generic label. */ }
+          try { const parsed = new URL(action.url); source = parsed.host + parsed.pathname; } catch { /* Keep the generic label. */ }
           approvalLabel += ": " + (action.filename || source);
           approvalReason += " Source: " + source;
         } else if (action.kind === "close-tab" || action.kind === "reload-tab") {
@@ -538,7 +538,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
     case "browser.go_forward": {
       const tab = await tabById(args.tabId);
       const action = name === "browser.go_back" ? { kind: "go-back", tabId: tab.id! } as const : { kind: "go-forward", tabId: tab.id! } as const;
-      return JSON.parse((await executeAgentBrowserAction(downloadAction, activeTabId)).summary);
+      return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
     }
     case "browser.close_tab": {
       const tab = await tabById(args.tabId);
