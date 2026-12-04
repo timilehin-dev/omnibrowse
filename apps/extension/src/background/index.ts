@@ -669,6 +669,18 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       case "BROWSER_EXECUTE_PAGE_ACTION": {
         return { ok: true, data: await executePageAction(request.tabId, request.action) };
       }
+      case "BRIDGE_CONNECT": {
+        return { ok: true, data: await connectNativeBridge() };
+      }
+      case "BRIDGE_GET_STATUS": {
+        return { ok: true, data: nativeBridgeStatus };
+      }
+      case "BRIDGE_DISCONNECT": {
+        nativeBridgePort?.disconnect();
+        nativeBridgePort = null;
+        nativeBridgeStatus = { connected: false };
+        return { ok: true, data: nativeBridgeStatus };
+      }
       case "AI_RUN_AGENT": {
         return { ok: true, data: await runConversationalAgent(request) };
       }
@@ -781,7 +793,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
 
 chrome.runtime.onMessage.addListener(
   (message: BrowserRequest, _sender, sendResponse: (response: BrowserResponse) => void) => {
-    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT" && message.type !== "AI_CANCEL_AGENT" && message.type !== "AI_APPROVAL_DECISION" && message.type !== "AI_GET_TASKS" && message.type !== "AI_RESUME_AGENT")) return false;
+    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT" && message.type !== "AI_CANCEL_AGENT" && message.type !== "AI_APPROVAL_DECISION" && message.type !== "AI_GET_TASKS" && message.type !== "AI_RESUME_AGENT" && !message.type.startsWith("BRIDGE_")) return false;
     void handleRequest(message).then(sendResponse);
     return true;
   }
