@@ -40,5 +40,6 @@ export function assessBrowserOperationRisk(kind: string): ActionRiskAssessment {
   if (kind === "close-tab") return { risk: "destructive", requiresApproval: true, reason: "Closing a tab can discard unsaved work." };
   if (kind === "reload-tab") return { risk: "sensitive", requiresApproval: true, reason: "Reloading can discard unsaved page state." };
   if (kind === "download-file") return { risk: "sensitive", requiresApproval: true, reason: "Downloading a file writes data to your device. Confirm the requested file before downloading." };
+  if (kind === "inspect-network") return { risk: "sensitive", requiresApproval: true, reason: "Network metadata from this tab will be shared with the configured AI provider." };
   return { risk: "routine", requiresApproval: false, reason: "This browser operation is reversible or observational." };
 }
