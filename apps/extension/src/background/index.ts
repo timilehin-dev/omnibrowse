@@ -94,7 +94,7 @@ function safeTabForModel(tab: TabSummary | null): Record<string, unknown> | null
   } catch {
     // Do not forward an invalid or restricted URL to the model.
   }
-  return { id: tab.id, title: tab.title.slice(0, 200), url, active: tab.active, windowId: tab.windowId };
+  return { id: tab.id, title: tab.title.slice(0, 200), url, active: tab.active, windowId: tab.windowId, windowFocused: tab.windowFocused ?? false };
 }
 
 function isRestrictedPageUrl(url: string): boolean {
@@ -134,8 +134,9 @@ async function executeAgentBrowserAction(
 ): Promise<{ summary: string; currentTabId: number; contextChanged: boolean }> {
   switch (action.kind) {
     case "list-tabs": {
-      const tabs = (await chrome.tabs.query({})).slice(0, 50).map(toTabSummary).map(safeTabForModel).filter((tab) => tab !== null);
-      return { summary: JSON.stringify({ operation: action.kind, tabs }), currentTabId, contextChanged: false };
+      const [rawTabs, focusedWindow] = await Promise.all([chrome.tabs.query({}), chrome.windows.getLastFocused()]);
+      const tabs = rawTabs.slice(0, 50).map((tab) => toTabSummary(tab, focusedWindow.id)).map(safeTabForModel).filter((tab) => tab !== null);
+      return { summary: JSON.stringify({ operation: action.kind, focusedWindowId: focusedWindow.id, tabs }), currentTabId, contextChanged: false };
     }
     case "create-tab": {
       const tab = await chrome.tabs.create({ active: action.active ?? true, ...(action.url ? { url: normalizeWebUrl(action.url) } : {}) });
