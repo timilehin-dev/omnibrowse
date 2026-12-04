@@ -17,7 +17,7 @@ The typed message contract in `apps/extension/src/shared/messages.ts` exposes:
 - `BROWSER_ACTIVATE_TAB`: activate and focus a tab.
 - `BROWSER_CLOSE_TAB`: close a tab.
 
-Navigation rejects non-HTTP(S) schemes. This prevents the normal navigation command from opening browser-internal pages or local files.
+Navigation uses a shared, unit-tested URL normalizer and rejects non-HTTP(S) schemes. This prevents the normal navigation command from opening browser-internal pages or local files.
 
 ### Page inspection and interaction
 
