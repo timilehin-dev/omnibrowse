@@ -6,6 +6,7 @@ import type {
   PageSnapshot,
   TabSummary
 } from "../shared/messages";
+import { normalizeWebUrl } from "../shared/url";
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.set({
@@ -23,19 +24,6 @@ function toTabSummary(tab: chrome.tabs.Tab): TabSummary | null {
     windowId: tab.windowId,
     ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {})
   };
-}
-
-function normalizeWebUrl(input: string): string {
-  const value = input.trim();
-  if (!value) throw new Error("Enter a website address.");
-  const candidate = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(value)
-    ? value
-    : `https://${value}`;
-  const url = new URL(candidate);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Only HTTP and HTTPS navigation is supported.");
-  }
-  return url.toString();
 }
 
 async function getSnapshot(tabId: number): Promise<PageSnapshot> {
