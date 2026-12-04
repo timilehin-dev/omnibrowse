@@ -1,6 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentRunResult, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
+import type { AgentJournalRecord } from "../shared/agent-journal";
+import { AGENT_JOURNAL_KEY } from "../shared/agent-journal";
 import "./style.css";
 
 type ChatMessage = {
@@ -37,6 +39,7 @@ function SidePanel() {
   const [model, setModel] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
   const [settingsSaved, setSettingsSaved] = React.useState(false);
+  const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
 
   const persistMessages = React.useCallback(async (next: ChatMessage[]) => {
@@ -55,7 +58,9 @@ function SidePanel() {
   }, []);
 
   React.useEffect(() => {
-    void chrome.storage.local.get([CHAT_KEY, ENDPOINT_KEY, MODEL_KEY]).then((stored) => {
+    void chrome.storage.local.get([CHAT_KEY, ENDPOINT_KEY, MODEL_KEY, AGENT_JOURNAL_KEY]).then((stored) => {
+      const journal = stored[AGENT_JOURNAL_KEY];
+      if (Array.isArray(journal)) setInterruptedRuns((journal as AgentJournalRecord[]).filter((item) => item.status === "interrupted").slice(-5).reverse());
       const history = stored[CHAT_KEY];
       if (Array.isArray(history)) setMessages(history as ChatMessage[]);
       if (typeof stored[ENDPOINT_KEY] === "string") setEndpoint(stored[ENDPOINT_KEY] as string);
@@ -120,6 +125,7 @@ function SidePanel() {
       setStatus("Reasoning about the task and inspecting the active page…");
       const agentResult = await request({
         type: "AI_RUN_AGENT",
+        runId: crypto.randomUUID(),
         tabId: activeTab.id,
         endpoint: endpoint.trim(),
         model: model.trim(),
@@ -147,6 +153,10 @@ function SidePanel() {
         ...(lastRun ? { run: lastRun } : {})
       };
       await persistMessages([...nextMessages, assistantMessage]);
+      void chrome.storage.local.get(AGENT_JOURNAL_KEY).then((stored) => {
+        const journal = stored[AGENT_JOURNAL_KEY];
+        if (Array.isArray(journal)) setInterruptedRuns((journal as AgentJournalRecord[]).filter((item) => item.status === "interrupted").slice(-5).reverse());
+      });
       setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : "Task partially completed. Review the results.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "The task could not be completed.";
@@ -187,6 +197,12 @@ function SidePanel() {
         <span className="context-dot" />
         <div><strong>{activeTab?.title || "No active page"}</strong><span>{activeTab?.url || "Open a website to get started"}</span></div>
       </div>
+
+      {interruptedRuns.length > 0 && <section className="recovery-notice" role="status">
+        <strong>{interruptedRuns.length} interrupted agent run(s) detected</strong>
+        <span>An earlier run stopped unexpectedly. Its last in-flight action may have completed. OmniBrowse will not replay uncertain actions automatically.</span>
+        {interruptedRuns.slice(0, 3).map((run) => <small key={run.id}>{run.task} · {new Date(run.updatedAt).toLocaleString()}</small>)}
+      </section>}
 
       <section className="conversation" aria-live="polite">
         {messages.length === 0 ? <div className="welcome">
