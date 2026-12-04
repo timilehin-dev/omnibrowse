@@ -619,12 +619,12 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
       return await withExternalTask(requestId, "External agent requested a file download", activeTabId, async (signal) => {
         const risk = assessBrowserOperationRisk(downloadAction.kind);
         let source = "requested URL";
-        try { const parsed = new URL(action.url); source = parsed.host + parsed.pathname; } catch { /* Keep the generic source label. */ }
+        try { const parsed = new URL(downloadUrl); source = parsed.host + parsed.pathname; } catch { /* Keep the generic source label. */ }
         const approvalLabel = downloadFilename || source;
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), { ...risk, reason: risk.reason + " Source: " + source } as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "download-file: " + approvalLabel, signal);
         if (!approved) throw new Error("The user declined or did not approve the download.");
         if (signal.aborted) throw new Error("The download was cancelled before it started.");
-        return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
+        return JSON.parse((await executeAgentBrowserAction(downloadAction, activeTabId)).summary);
       });
     }
     case "browser.inspect_network": {
