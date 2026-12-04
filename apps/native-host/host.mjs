@@ -8,6 +8,7 @@ const pending = new Map();
 let input = Buffer.alloc(0);
 let requestCounter = 0;
 let server;
+const requestTimes = [];
 
 function sendNative(message) {
   const payload = Buffer.from(JSON.stringify(message), "utf8");
@@ -84,6 +85,7 @@ const tools = [
 ];
 
 function callExtension(name, args) {
+  if (pending.size >= 16) return Promise.reject(new Error("The local bridge is busy. Try again shortly."));
   const requestId = "native-" + (++requestCounter) + "-" + randomBytes(6).toString("hex");
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -102,6 +104,10 @@ function callExtension(name, args) {
 function startServer() {
   const token = randomBytes(32).toString("base64url");
   server = createServer(async (req, res) => {
+    const now = Date.now();
+    while (requestTimes.length && requestTimes[0] < now - 60_000) requestTimes.shift();
+    if (requestTimes.length >= 120) return json(res, 429, { error: "Local bridge rate limit exceeded." });
+    requestTimes.push(now);
     const port = server.address().port;
     if (!authorized(req, token, port)) return json(res, 401, { error: "Unauthorized local bridge request." });
     if (req.method === "GET" && req.url === "/v1/health") return json(res, 200, { ok: true, version: HOST_VERSION });
