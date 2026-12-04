@@ -497,6 +497,18 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       case "AI_RUN_AGENT": {
         return { ok: true, data: await runConversationalAgent(request) };
       }
+      case "AI_CANCEL_AGENT": {
+        const controller = activeAgentControllers.get(request.runId);
+        if (!controller) throw new Error("No active agent task was found.");
+        controller.abort();
+        return { ok: true, data: { executed: true } };
+      }
+      case "AI_APPROVAL_DECISION": {
+        const resolve = pendingAgentApprovals.get(request.approvalId);
+        if (!resolve) throw new Error("This approval request is no longer active.");
+        resolve(request.approved);
+        return { ok: true, data: { executed: true } };
+      }
       case "AI_DRAFT_WORKFLOW": {
         const snapshot = await getSnapshot(request.tabId);
         const client = createOpenAICompatibleClient({
@@ -548,6 +560,14 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
     }
   } catch (error) {
     if (request.type === "AI_RUN_AGENT") {
+      const controller = activeAgentControllers.get(request.runId);
+      const task = activeAgentTasks.get(request.runId);
+      if (task) {
+        const nextStatus = controller?.signal.aborted || task.status === "awaiting-approval" ? "cancelled" : "failed";
+        await updateAgentTask(request.runId, nextStatus, error instanceof Error ? error.message.slice(0, 300) : "Agent task failed");
+      }
+      activeAgentControllers.delete(request.runId);
+      activeAgentTasks.delete(request.runId);
       const current = activeAgentJournals.get(request.runId);
       if (current) {
         const failed = finishAgentJournal(current, "failed", error instanceof Error ? error.message.slice(0, 300) : "Agent run failed");
@@ -565,7 +585,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
 
 chrome.runtime.onMessage.addListener(
   (message: BrowserRequest, _sender, sendResponse: (response: BrowserResponse) => void) => {
-    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT")) return false;
+    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW" && message.type !== "AI_RUN_AGENT" && message.type !== "AI_CANCEL_AGENT" && message.type !== "AI_APPROVAL_DECISION")) return false;
     void handleRequest(message).then(sendResponse);
     return true;
   }
