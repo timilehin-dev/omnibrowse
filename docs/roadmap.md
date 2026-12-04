@@ -29,7 +29,9 @@
 - Popup smoke test for the real popup-to-background-to-content-script workflow path.
 - Live Chrome validation confirmed title, URL and page-text extraction plus variable reuse in a four-step workflow.
 
-## Milestone 4 — Visual workflow builder (in progress)\n- Add, remove and reorder typed workflow steps in the extension popup.\n- Configure click, type, select, scroll, wait and extraction actions.\n- Save, load and delete workflows using Chrome local storage.\n- Run the current workflow against the active tab and inspect step-level results and extracted variables.\n- Next: validate the builder in Chrome, then add editing of existing step settings, workflow duplication and execution history.
+## Milestone 4 — Visual workflow builder (in progress)\n- Add, remove and reorder typed workflow steps in the extension popup.\n- Configure click, type, select, scroll, wait and extraction actions.\n- Save, load and delete workflows using Chrome local storage.\n- Run the current workflow against the active tab and inspect step-level results and extracted variables.\n- Chrome validation completed: the builder successfully extracted a live page title and stored it as a workflow variable.
+- Added step editing for supported action types, workflow duplication and a local execution history showing the latest 20 runs.
+- Next: validate editing, duplication and history in Chrome; then add robust workflow import/export and natural-language workflow drafting.
 
 ## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
