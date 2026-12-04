@@ -35,7 +35,8 @@ function SidePanel() {
   const [activeTab, setActiveTab] = React.useState<TabSummary | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [activeRunId, setActiveRunId] = React.useState<string | null>(null);
-  const [pendingApproval, setPendingApproval] = React.useState<AgentApprovalRequest | null>(null);
+  const [pendingApprovals, setPendingApprovals] = React.useState<AgentApprovalRequest[]>([]);
+  const pendingApproval = pendingApprovals[0] ?? null;
   const [status, setStatus] = React.useState("Ready");
   const [showSettings, setShowSettings] = React.useState(false);
   const [endpoint, setEndpoint] = React.useState("");
@@ -86,8 +87,9 @@ function SidePanel() {
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     void request({ type: "BRIDGE_GET_STATUS" }).then((result) => { if (result.ok && !Array.isArray(result.data) && "connected" in result.data) setBridgeStatus(result.data as NativeBridgeStatus); });
     void getWorkspaceStatus().then(setWorkspaceStatus);
-    const onApproval = (message: AgentApprovalRequest | { type: "BRIDGE_STATUS_CHANGED"; status: NativeBridgeStatus }) => {
-      if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
+    const onApproval = (message: AgentApprovalRequest | { type: "AGENT_APPROVAL_CLOSED"; approvalId: string } | { type: "BRIDGE_STATUS_CHANGED"; status: NativeBridgeStatus }) => {
+      if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApprovals((current) => [...current.filter((item) => item.approvalId !== message.approvalId), message]);
+      else if (message?.type === "AGENT_APPROVAL_CLOSED") setPendingApprovals((current) => current.filter((item) => item.approvalId !== message.approvalId));
       else if (message?.type === "BRIDGE_STATUS_CHANGED") setBridgeStatus(message.status);
     };
     chrome.runtime.onMessage.addListener(onApproval);
@@ -241,7 +243,7 @@ function SidePanel() {
     } finally {
       setBusy(false);
       setActiveRunId(null);
-      setPendingApproval(null);
+      setPendingApprovals([]);
       void refreshActiveTab();
       void refreshAgentTasks();
     }
@@ -250,7 +252,7 @@ function SidePanel() {
   async function decideApproval(approved: boolean) {
     if (!pendingApproval) return;
     const approvalId = pendingApproval.approvalId;
-    setPendingApproval(null);
+    setPendingApprovals((current) => current.filter((item) => item.approvalId !== approvalId));
     const response = await request({ type: "AI_APPROVAL_DECISION", approvalId, approved });
     if (!response.ok) setStatus(response.error);
   }
