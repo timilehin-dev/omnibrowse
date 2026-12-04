@@ -130,7 +130,7 @@
 - Added Chrome Downloads API tools for recent download metadata and user-requested downloads. Downloads permission is optional and user-enabled; downloads require approval.
 - Added bounded network resource inspection through the page Performance Resource Timing API. No debugger permission is required. Captured metadata excludes query strings, request/response bodies and headers; sharing the metadata requires approval.
 - Expanded the live capability registry to include browser, page and runtime-managed capabilities, including constraints, current workspace availability and optional permission state. External agents can query the same registry through browser.get_capabilities.
-- Added planner, risk-policy, workspace-path and native bridge integration tests. Latest successful CI: 63 extension tests plus 10 native-host integration tests, typecheck passed, production build passed, zero dependency vulnerabilities.
+- Added planner, risk-policy, workspace-path and native bridge integration tests. Latest successful CI: 63 extension tests plus 13 native-host integration tests, typecheck passed, production build passed, zero dependency vulnerabilities.
 - Remaining harness milestones: broader file-format handling, provider/model routing and key rotation, richer task memory, stronger semantic approval classification, and end-to-end integration tests for real Chrome permissions and browser operations.
 
 - Added a Windows Native Messaging companion with a loopback-only bearer-token REST API and stateless MCP Streamable HTTP endpoint (2026-07-28). External agents receive the same browser, page, workflow, screenshot, download, network and workspace tools, with the same approval gate.
