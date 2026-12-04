@@ -170,7 +170,10 @@ function setNativeValue(target: HTMLInputElement | HTMLTextAreaElement, value: s
 
 function executeAction(action: PageAction): PageActionResult {
   let target: Element | undefined;
-  if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
+  if (action.kind === "press") {
+    if (action.elementRef !== undefined || action.elementIndex !== undefined) target = getTarget(action);
+    else target = document.activeElement ?? undefined;
+  } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
     target = getTarget(action);
   }
 
@@ -224,6 +227,33 @@ function executeAction(action: PageAction): PageActionResult {
       return {
         kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified,
         verification: verified ? "The dropdown value matches the requested option." : "The change event was dispatched, but the selected value could not be verified.",
+        urlAfter: location.href
+      };
+    }
+    case "press": {
+      if (typeof action.key !== "string" || !action.key.trim() || action.key.length > 64) {
+        throw new Error("Provide a valid keyboard key.");
+      }
+      const keyboardTarget = target instanceof HTMLElement ? target : document.body;
+      if (target instanceof HTMLElement) target.focus();
+      const init: KeyboardEventInit = {
+        key: action.key,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        ctrlKey: action.ctrlKey ?? false,
+        altKey: action.altKey ?? false,
+        shiftKey: action.shiftKey ?? false,
+        metaKey: action.metaKey ?? false
+      };
+      const down = keyboardTarget.dispatchEvent(new KeyboardEvent("keydown", init));
+      keyboardTarget.dispatchEvent(new KeyboardEvent("keyup", init));
+      return {
+        kind: action.kind,
+        ...(target instanceof Element ? { targetRef: getElementRef(target) } : {}),
+        dispatched: true,
+        verified: false,
+        verification: `Synthetic ${action.key} keydown and keyup events were dispatched. Browser-reserved shortcuts and trusted-user-gesture actions are not guaranteed.`,
         urlAfter: location.href
       };
     }
