@@ -42,6 +42,7 @@ function SidePanel() {
   const [apiKey, setApiKey] = React.useState("");
   const [settingsSaved, setSettingsSaved] = React.useState(false);
   const [downloadsEnabled, setDownloadsEnabled] = React.useState(false);
+  const [networkEnabled, setNetworkEnabled] = React.useState(false);
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
   const [recoverableTasks, setRecoverableTasks] = React.useState<AgentTaskSummary[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
@@ -81,6 +82,7 @@ function SidePanel() {
     void refreshActiveTab();
     void refreshAgentTasks();
     void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
+    void chrome.permissions.contains({ permissions: ["debugger"] }).then(setNetworkEnabled);
     const onApproval = (message: AgentApprovalRequest) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
     };
@@ -104,6 +106,12 @@ function SidePanel() {
     const granted = await chrome.permissions.request({ permissions: ["downloads"] });
     setDownloadsEnabled(granted);
     setStatus(granted ? "Downloads capability enabled." : "Downloads permission was not granted.");
+  }
+
+  async function enableNetworkInspection() {
+    const granted = await chrome.permissions.request({ permissions: ["debugger"] });
+    setNetworkEnabled(granted);
+    setStatus(granted ? "Network inspection capability enabled." : "Network inspection permission was not granted.");
   }
 
   async function saveSettings() {
@@ -260,6 +268,7 @@ function SidePanel() {
         <label>Model ID<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provider/model-name" /></label>
         <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Provider API key" autoComplete="new-password" /></label>
         <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
+        <div className="permission-row"><span>Network inspection (Chrome debugger)</span><button type="button" onClick={() => void enableNetworkInspection()}>{networkEnabled ? "Enabled" : "Enable network tools"}</button></div>
         <button className="save-settings" onClick={() => void saveSettings()}>{settingsSaved ? "Saved" : "Save provider settings"}</button>
       </section>}
 
