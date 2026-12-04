@@ -268,7 +268,7 @@ export async function draftWorkflow(
   snapshot: PageSnapshot,
   client: ChatCompletionClient,
   signal?: AbortSignal,
-  history: Array<{ role: "user" | "assistant"; content: string }> = [],
+  history: ChatMessage[] = [],
   allowNoActions = false,
   tabs: TabSummary[] = []
 ): Promise<WorkflowDraft> {
