@@ -175,7 +175,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
 
 chrome.runtime.onMessage.addListener(
   (message: BrowserRequest, _sender, sendResponse: (response: BrowserResponse) => void) => {
-    if (!message || typeof message.type !== "string" || !message.type.startsWith("BROWSER_")) return false;
+    if (!message || typeof message.type !== "string" || (!message.type.startsWith("BROWSER_") && message.type !== "AI_DRAFT_WORKFLOW")) return false;
     void handleRequest(message).then(sendResponse);
     return true;
   }
