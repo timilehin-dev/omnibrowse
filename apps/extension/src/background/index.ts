@@ -127,7 +127,7 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
           model: request.model,
           apiKey: request.apiKey
         });
-        const workflow = await draftWorkflow(request.instruction, snapshot, client);
+        const workflow = await draftWorkflow(request.instruction, snapshot, client, undefined, request.history);
         return { ok: true, data: workflow };
       }
       case "BROWSER_RUN_WORKFLOW": {
