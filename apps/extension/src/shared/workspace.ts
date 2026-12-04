@@ -65,14 +65,14 @@ async function requirePermission(mode: "read" | "readwrite"): Promise<WorkspaceD
   return root;
 }
 
-async function resolveDirectory(root: WorkspaceDirectoryHandle, path: string, create = false): Promise<FileSystemDirectoryHandle> {
+async function resolveDirectory(root: WorkspaceDirectoryHandle, path: string, create = false): Promise<WorkspaceDirectoryHandle> {
   let current: WorkspaceDirectoryHandle = root;
   if (!path) return current;
   for (const segment of path.split("/")) current = await current.getDirectoryHandle(segment, { create }) as WorkspaceDirectoryHandle;
   return current;
 }
 
-async function resolveParent(root: FileSystemDirectoryHandle, path: string, createParents = false): Promise<{ parent: WorkspaceDirectoryHandle; name: string }> {
+async function resolveParent(root: WorkspaceDirectoryHandle, path: string, createParents = false): Promise<{ parent: WorkspaceDirectoryHandle; name: string }> {
   const normalized = normalizeWorkspacePath(path);
   const segments = normalized.split("/");
   const name = segments.pop()!;
