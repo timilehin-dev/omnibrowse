@@ -36,6 +36,8 @@ Browser-level operations go in browserActions:
 - {"kind":"go-back","tabId":123}
 - {"kind":"go-forward","tabId":123}
 - {"kind":"close-tab","tabId":123} (only on explicit user request)
+- {"kind":"list-downloads"}
+- {"kind":"download-file","url":"https://example.com/report.pdf","filename":"report.pdf"} (only when the user asks to download a file)
 Use only tab IDs in browserTabs. Close tabs only when the user explicitly asks for that specific tab to be closed. Only HTTP and HTTPS URLs are allowed.
 
 Use an empty steps and browserActions array for ordinary questions that need no browser operation, and answer in response. If actions are required, return only the minimum necessary actions. Never claim actions have happened before the application executes them. Keep steps to 1-15 and browserActions to 1-8. Do not return JavaScript, arbitrary code, selectors, or unsupported actions.
@@ -114,6 +116,11 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("The AI returned an invalid browser operation.");
     const item = raw as Record<string, unknown>;
     if (item.kind === "list-tabs") return { kind: "list-tabs" };
+    if (item.kind === "list-downloads") return { kind: "list-downloads" };
+    if (item.kind === "download-file") {
+      if (item.filename !== undefined && (typeof item.filename !== "string" || item.filename.length > 180 || /[\\/]/.test(item.filename))) throw new Error("The download filename must be a simple filename without path separators.");
+      return { kind: "download-file", url: safeHttpUrl(item.url), ...(typeof item.filename === "string" ? { filename: item.filename } : {}) };
+    }
     if (item.kind === "create-tab") {
       if (item.url !== undefined && typeof item.url !== "string") throw new Error("The new tab URL must be text.");
       return {
