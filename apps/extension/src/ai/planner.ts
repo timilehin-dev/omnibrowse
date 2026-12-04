@@ -289,7 +289,8 @@ export async function draftWorkflow(
   signal?: AbortSignal,
   history: ChatMessage[] = [],
   allowNoActions = false,
-  tabs: TabSummary[] = []
+  tabs: TabSummary[] = [],
+  environment?: AgentCapabilityEnvironment
 ): Promise<WorkflowDraft> {
   let invalidOutput = "";
   const captureClient: ChatCompletionClient = { complete: async (messages, requestSignal) => { invalidOutput = await client.complete(messages, requestSignal); return invalidOutput; } };
@@ -312,7 +313,7 @@ export async function draftWorkflow(
       throw new Error("The agent generated an invalid plan and its single repair attempt failed: " + (repairError instanceof Error ? repairError.message : "unknown provider error"));
     }
     try {
-      return await draftWorkflowOnce(instruction, snapshot, { complete: async () => invalidOutput }, signal, history, allowNoActions, tabs);
+      return await draftWorkflowOnce(instruction, snapshot, { complete: async () => invalidOutput }, signal, history, allowNoActions, tabs, environment);
     } catch (repairValidationError) {
       throw new Error("The agent could not produce a valid plan after one repair attempt. " + (repairValidationError instanceof Error ? repairValidationError.message : "Plan validation failed"));
     }
