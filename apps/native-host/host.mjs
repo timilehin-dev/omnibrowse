@@ -81,6 +81,11 @@ const tools = [
   { name: "browser.capture_screenshot", description: "Capture the active tab screenshot.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "browser.list_downloads", description: "List recent Chrome downloads.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "browser.download_file", description: "Download a user-requested HTTP or HTTPS file. Requires approval.", inputSchema: { type: "object", required: ["url"], properties: { url: { type: "string" }, filename: { type: "string" } }, additionalProperties: false } },
+  { name: "workspace.list_files", description: "List files in the user-selected workspace folder.", inputSchema: { type: "object", properties: { path: { type: "string" } }, additionalProperties: false } },
+  { name: "workspace.read_file", description: "Read a UTF-8 text file from the user-selected workspace, up to 1 MB.", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } },
+  { name: "workspace.write_file", description: "Write or overwrite a UTF-8 text file in the selected workspace. Requires approval.", inputSchema: { type: "object", required: ["path", "content"], properties: { path: { type: "string" }, content: { type: "string" } }, additionalProperties: false } },
+  { name: "workspace.create_directory", description: "Create a directory inside the selected workspace.", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } },
+  { name: "workspace.delete_file", description: "Delete a file from the selected workspace. Requires approval.", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } },
   { name: "browser.inspect_network", description: "Inspect a short window of network metadata. Requires approval.", inputSchema: { type: "object", properties: { durationMs: { type: "integer", minimum: 1000, maximum: 10000 } }, additionalProperties: false } }
 ];
 
