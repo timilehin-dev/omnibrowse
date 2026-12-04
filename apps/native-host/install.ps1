@@ -24,7 +24,8 @@ $manifest = @{
   args = @($hostScript)
   allowed_origins = @("chrome-extension://$ExtensionId/")
 }
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $manifestPath
+$manifestJson = $manifest | ConvertTo-Json -Depth 5
+[System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
 
 $registryPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.omnibrowse.bridge"
 New-Item -Force -Path $registryPath | Out-Null
