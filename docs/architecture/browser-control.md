@@ -50,6 +50,19 @@ Every successful action returns a structured result with action kind, target ref
 
 Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. Keyboard events are synthetic and do not carry trusted user activation. Element waits require a reference previously observed in a snapshot; references remain document-scoped. A removed element satisfies an element-hidden wait, while an unknown reference is rejected. The caller should take a new snapshot and verify visible page state after consequential actions.
 
+## Workflow execution
+
+The background service worker exposes a typed workflow interface:
+
+- `BROWSER_RUN_WORKFLOW`: execute 1–25 ordered steps against one tab.
+- `BROWSER_CANCEL_WORKFLOW`: request cancellation using the workflow's caller-supplied run ID.
+
+Each step currently wraps one existing page action (click, type, select, press, wait or scroll). Steps run sequentially. A successful step records its structured action result. A failed step stops the workflow by default and marks remaining steps as skipped. Set `continueOnError: true` on an individual step to continue after its failure; the overall workflow still reports `failed` if any step failed. Duplicate step IDs and invalid workflow sizes are rejected.
+
+Cancellation is checked between steps. An action already executing is allowed to settle before cancellation takes effect, so an in-progress page wait can continue until its own bounded timeout. Workflow results include a run ID, start and finish timestamps, per-step status, and errors. The workflow runner does not claim that a dispatched click completed a remote website operation.
+
+This is a deterministic execution layer, not yet a natural-language planner. Workflow definitions are currently submitted through extension runtime messaging; persistence, replay, extracted variables, conditional branching, retry policies and a user-facing workflow editor are future work.
+
 ## Message flow
 
 ```text
