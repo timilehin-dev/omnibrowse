@@ -23,11 +23,14 @@ function Popup() {
         request({ type: "BROWSER_GET_ACTIVE_TAB" })
       ]);
       if (!tabResult.ok || !Array.isArray(tabResult.data)) throw new Error(!tabResult.ok ? tabResult.error : "Unable to list tabs.");
-      if (!activeResult.ok || Array.isArray(activeResult.data)) throw new Error(!activeResult.ok ? activeResult.error : "Unable to find active tab.");
+      if (!activeResult.ok || Array.isArray(activeResult.data) || !("id" in activeResult.data)) {
+        throw new Error(!activeResult.ok ? activeResult.error : "Unable to find active tab.");
+      }
+      const currentTab = activeResult.data;
       setTabs(tabResult.data);
-      setActiveTab(activeResult.data);
-      setUrl(activeResult.data.url);
-      const pageResult = await request({ type: "BROWSER_GET_SNAPSHOT", tabId: activeResult.data.id });
+      setActiveTab(currentTab);
+      setUrl(currentTab.url);
+      const pageResult = await request({ type: "BROWSER_GET_SNAPSHOT", tabId: currentTab.id });
       if (pageResult.ok && !Array.isArray(pageResult.data) && "interactiveElements" in pageResult.data) {
         setSnapshot(pageResult.data);
         setStatus("Connected to the active page.");
@@ -49,7 +52,11 @@ function Popup() {
     if (!url.trim()) return;
     setBusy(true);
     const target = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-    const result = await request({ type: "BROWSER_NAVIGATE", tabId: activeTab?.id, url: target });
+    const result = await request({
+      type: "BROWSER_NAVIGATE",
+      ...(activeTab ? { tabId: activeTab.id } : {}),
+      url: target
+    });
     if (!result.ok) setStatus(result.error);
     else setStatus("Navigation requested. Refresh page details after it loads.");
     setBusy(false);
