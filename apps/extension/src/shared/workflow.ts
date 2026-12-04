@@ -23,12 +23,12 @@ function resolveVariables(action: PageAction, variables: Record<string, string |
     if (!(key in copy)) continue;
     const raw = (copy as unknown as Record<string, unknown>)[key];
     if (typeof raw !== "string") continue;
-    const resolved = raw.replace(/{{\\s*variables\\.([A-Za-z_][A-Za-z0-9_]*)\\s*}}/g, (_match, name: string) => {
+    const resolved = raw.replace(/{{\s*variables\.([A-Za-z_][A-Za-z0-9_]*)\s*}}/g, (_match, name: string) => {
       if (!(name in variables)) throw new Error(`Workflow variable "${name}" is not defined.`);
       const value = variables[name];
       return value === null ? "" : String(value);
     });
-    if (/{{\\s*variables\\./.test(resolved)) throw new Error("A workflow variable reference is malformed or unresolved.");
+    if (/{{\s*variables\./.test(resolved)) throw new Error("A workflow variable reference is malformed or unresolved.");
     (copy as unknown as Record<string, unknown>)[key] = resolved;
   }
   return copy;
