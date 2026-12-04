@@ -1,6 +1,6 @@
 # Browser control engine
 
-The Chrome extension is the first execution surface for OmniBrowse. The background service worker owns browser-level operations; content scripts inspect and interact with ordinary web pages; the popup is a small manual control surface for development and user-initiated actions.
+The Chrome extension is the first execution surface for OmniBrowse. The background service worker owns browser-level operations; content scripts inspect and interact with ordinary web pages; the persistent Chrome side panel is the primary conversational interface.
 
 ## Current capabilities
 
@@ -114,7 +114,7 @@ Page-level operations use the existing validated workflow schema and current-doc
 
 The current runtime does not yet provide per-action approval dialogs, an in-panel stop button, retries for every navigation race, durable in-flight recovery after service-worker termination, or automatic recovery from unsupported pages. The four-round cap limits runaway loops but does not replace action-specific approvals. Users should not ask the agent to perform sensitive actions such as payments, purchases, account changes or external communications until those approval safeguards are implemented.
 
-## Known limitations before agent automation
+## Remaining limitations
 
 - Stable refs are document-lifetime node identities, not durable selectors across reloads or framework node replacement.
 - Light DOM only: shadow DOM and iframe traversal are not yet implemented.
