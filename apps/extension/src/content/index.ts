@@ -246,7 +246,7 @@ function executeAction(action: PageAction): PageActionResult {
         shiftKey: action.shiftKey ?? false,
         metaKey: action.metaKey ?? false
       };
-      const down = keyboardTarget.dispatchEvent(new KeyboardEvent("keydown", init));
+      keyboardTarget.dispatchEvent(new KeyboardEvent("keydown", init));
       keyboardTarget.dispatchEvent(new KeyboardEvent("keyup", init));
       return {
         kind: action.kind,
