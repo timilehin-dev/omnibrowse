@@ -22,7 +22,16 @@ describe("validateWorkflowSteps", () => {
     expect(() => validateWorkflowSteps(steps)).toThrow("25 steps");
   });
 
-  it("rejects duplicate step ids", () => {
+
+  it("requires extract steps to save their output to a valid variable", () => {
+    expect(() => validateWorkflowSteps([
+      { id: "extract", action: { kind: "extract", field: "text", elementRef: "ob-1" } }
+    ])).toThrow("must define saveAs");
+    expect(() => validateWorkflowSteps([
+      { id: "extract", action: { kind: "extract", field: "text", elementRef: "ob-1" }, saveAs: "bad-name" }
+    ])).toThrow("invalid saveAs");
+  });
+\n  it("rejects duplicate step ids", () => {
     expect(() => validateWorkflowSteps([
       { id: "same", action: click },
       { id: "same", action: click }
@@ -75,7 +84,30 @@ describe("executeWorkflow", () => {
     expect(summary.steps.map((step) => step.status)).toEqual(["failed", "succeeded"]);
   });
 
-  it("honours cancellation between steps", async () => {
+
+  it("stores extracted values and resolves them in later actions", async () => {
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ ...result, kind: "extract", extractedValue: "inflation rate" })
+      .mockResolvedValueOnce(result);
+    const summary = await executeWorkflow([
+      { id: "read", action: { kind: "extract", field: "text", elementRef: "ob-2" }, saveAs: "topic" },
+      { id: "search", action: { kind: "type", elementRef: "ob-3", value: "{{variables.topic}}" } }
+    ], execute);
+    expect(execute.mock.calls[1]?.[0]).toMatchObject({ kind: "type", value: "inflation rate" });
+    expect(summary.variables).toEqual({ topic: "inflation rate" });
+    expect(summary.status).toBe("completed");
+  });
+
+  it("fails safely when a workflow references an undefined variable", async () => {
+    const execute = vi.fn(async () => result);
+    const summary = await executeWorkflow([
+      { id: "type", action: { kind: "type", elementRef: "ob-3", value: "{{variables.missing}}" } }
+    ], execute);
+    expect(summary.status).toBe("failed");
+    expect(summary.steps[0]?.error).toContain('variable "missing" is not defined');
+    expect(execute).not.toHaveBeenCalled();
+  });
+\n  it("honours cancellation between steps", async () => {
     const controller = new AbortController();
     const execute = vi.fn(async () => {
       controller.abort();
