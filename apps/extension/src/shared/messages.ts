@@ -52,6 +52,7 @@ export type PageAction =
   | ({ kind: "type"; value: string; clearFirst?: boolean } & ElementTarget)
   | ({ kind: "select"; value: string } & ElementTarget)
   | { kind: "press"; key: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; elementRef?: string; elementIndex?: number }
+  | { kind: "wait"; condition: "element-visible" | "element-hidden" | "text-present" | "url-contains"; elementRef?: string; value?: string; timeoutMs?: number }
   | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number };
 
 export type BrowserRequest =
