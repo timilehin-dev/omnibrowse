@@ -107,7 +107,6 @@ function Popup() {
       setStatus(error instanceof Error ? error.message : "The live workflow test failed.");
     } finally {
       setBusy(false);
-      await refresh();
     }
   }
 
