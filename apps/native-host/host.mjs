@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 const HOST_VERSION = "0.1.0";
 const MAX_BODY = 512 * 1024;
-const REQUEST_TIMEOUT_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 150_000;
 const pending = new Map();
 let input = Buffer.alloc(0);
 let requestCounter = 0;
@@ -90,12 +90,19 @@ const tools = [
   { name: "browser.inspect_network", description: "Inspect a short window of network metadata. Requires approval.", inputSchema: { type: "object", properties: { durationMs: { type: "integer", minimum: 1000, maximum: 60000 } }, additionalProperties: false } }
 ];
 
-function callExtension(name, args) {
+function cancelNativeRequest(requestId) {
+  sendNative({ type: "TOOL_CANCEL", requestId });
+  const resolve = pending.get(requestId);
+  if (resolve) { pending.delete(requestId); resolve({ error: "The external client disconnected before the tool completed." }); }
+}
+
+function callExtension(name, args, onRequestId) {
   if (pending.size >= 16) return Promise.reject(new Error("The local bridge is busy. Try again shortly."));
   const requestId = "native-" + (++requestCounter) + "-" + randomBytes(6).toString("hex");
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pending.delete(requestId);
+      sendNative({ type: "TOOL_CANCEL", requestId });
       reject(new Error("OmniBrowse did not respond within the tool timeout."));
     }, REQUEST_TIMEOUT_MS);
     pending.set(requestId, (message) => {
@@ -103,6 +110,7 @@ function callExtension(name, args) {
       if (message.error) reject(new Error(String(message.error)));
       else resolve(message.result);
     });
+    onRequestId?.(requestId);
     sendNative({ type: "TOOL_CALL", requestId, name, args });
   });
 }
@@ -149,7 +157,10 @@ async function handleMcpRequest(req, res, token, port) {
       return complete({ content: [{ type: "text", text: "Unknown tool name." }], isError: true });
     }
     try {
-      const result = await callExtension(params.name, params.arguments && typeof params.arguments === "object" ? params.arguments : {});
+      let nativeRequestId;
+      res.once("close", () => { if (!res.writableEnded && nativeRequestId) cancelNativeRequest(nativeRequestId); });
+      const result = await callExtension(params.name, params.arguments && typeof params.arguments === "object" ? params.arguments : {}, (requestId) => { nativeRequestId = requestId; });
+      if (res.destroyed || res.writableEnded) return;
       if (params.name === "browser.capture_screenshot" && result && typeof result === "object" && typeof result.imageDataUrl === "string") {
         const imageMatch = /^data:image\/(png|jpeg);base64,(.+)$/s.exec(result.imageDataUrl);
         if (imageMatch) return complete({ content: [{ type: "image", data: imageMatch[2], mimeType: "image/" + imageMatch[1] }], structuredContent: { captured: true }, isError: false });
@@ -160,6 +171,7 @@ async function handleMcpRequest(req, res, token, port) {
         isError: false
       });
     } catch (error) {
+      if (res.destroyed || res.writableEnded) return;
       return complete({ content: [{ type: "text", text: error instanceof Error ? error.message : "Tool call failed." }], isError: true });
     }
   }
@@ -182,10 +194,12 @@ function startServer() {
       try {
         const body = await readJson(req);
         if (!body || typeof body.name !== "string" || !tools.some((tool) => tool.name === body.name)) return json(res, 400, { error: "Unknown tool name." });
-        const result = await callExtension(body.name, body.arguments && typeof body.arguments === "object" ? body.arguments : {});
-        return json(res, 200, { ok: true, result });
+        let nativeRequestId;
+        res.once("close", () => { if (!res.writableEnded && nativeRequestId) cancelNativeRequest(nativeRequestId); });
+        const result = await callExtension(body.name, body.arguments && typeof body.arguments === "object" ? body.arguments : {}, (id) => { nativeRequestId = id; });
+        if (!res.destroyed && !res.writableEnded) return json(res, 200, { ok: true, result });
       } catch (error) {
-        return json(res, 400, { ok: false, error: error instanceof Error ? error.message : "Tool call failed." });
+        if (!res.destroyed && !res.writableEnded) return json(res, 400, { ok: false, error: error instanceof Error ? error.message : "Tool call failed." });
       }
     }
     return json(res, 404, { error: "Not found." });
