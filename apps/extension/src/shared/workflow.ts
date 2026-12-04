@@ -31,8 +31,12 @@ export function validateWorkflowSteps(steps: unknown): asserts steps is Workflow
     }
     if (ids.has(step.id)) throw new Error(`Duplicate workflow step id: ${step.id}`);
     ids.add(step.id);
-    if (!step.action || typeof step.action !== "object" || typeof step.action.kind !== "string") {
+    const supportedActions = ["click", "type", "select", "press", "wait", "scroll"];
+    if (!step.action || typeof step.action !== "object" || !supportedActions.includes(step.action.kind)) {
       throw new Error(`Workflow step ${step.id} has no valid action.`);
+    }
+    if (step.continueOnError !== undefined && typeof step.continueOnError !== "boolean") {
+      throw new Error(`Workflow step ${step.id} has an invalid continueOnError setting.`);
     }
   }
 }
@@ -44,6 +48,7 @@ export async function executeWorkflow(
 ): Promise<WorkflowExecutionSummary> {
   validateWorkflowSteps(steps);
   const results: WorkflowStepResult[] = [];
+  let hadFailure = false;
 
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]!;
@@ -58,6 +63,7 @@ export async function executeWorkflow(
     } catch (error) {
       const message = error instanceof Error ? error.message : "The workflow step failed.";
       results.push({ stepId: step.id, status: "failed", error: message });
+      hadFailure = true;
       if (!step.continueOnError) {
         results.push(...steps.slice(index + 1).map((remaining) => ({ stepId: remaining.id, status: "skipped" as const })));
         return { status: "failed", steps: results };
@@ -65,5 +71,5 @@ export async function executeWorkflow(
     }
   }
 
-  return { status: "completed", steps: results };
+  return { status: hadFailure ? "failed" : "completed", steps: results };
 }
