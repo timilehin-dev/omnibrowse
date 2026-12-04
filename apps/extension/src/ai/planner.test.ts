@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PageSnapshot } from "../shared/messages";
+import { draftWorkflow } from "./planner";
+import type { ChatCompletionClient, ChatMessage } from "./openai-compatible";
+
+const snapshot: PageSnapshot = {
+  url: "https://example.com/careers?session=private#jobs",
+  title: "Careers",
+  text: "Page body is deliberately not sent.",
+  capturedAt: "2026-12-04T10:00:00.000Z",
+  interactiveElements: [{
+    ref: "ob-1",
+    index: 0,
+    tag: "a",
+    role: "link",
+    label: "Open jobs",
+    text: "Open jobs",
+    href: "https://example.com/jobs",
+    visible: true,
+    enabled: true
+  }]
+};
+
+function clientReturning(content: string): ChatCompletionClient & { complete: ReturnType<typeof vi.fn> } {
+  return { complete: vi.fn(async (_messages: ChatMessage[]) => content) };
+}
+
+describe("natural-language workflow planner", () => {
+  it("creates a validated draft from structured model output", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Open jobs",
+      steps: [
+        { id: "open-jobs", label: "Open the jobs link", action: { kind: "click", elementRef: "ob-1" } },
+        { id: "read-title", action: { kind: "extract", field: "page-title" }, saveAs: "pageTitle" }
+      ]
+    }));
+    const draft = await draftWorkflow("Open the jobs page and read its title", snapshot, client);
+    expect(draft.name).toBe("Open jobs");
+    expect(draft.steps).toHaveLength(2);
+    expect(draft.steps[0]?.action).toEqual({ kind: "click", elementRef: "ob-1" });
+    const sent = JSON.stringify(client.complete.mock.calls[0]);
+    expect(sent).not.toContain("session=private");
+    expect(sent).not.toContain("Page body is deliberately not sent.");
+    expect(sent).toContain("ob-1");
+  });
+
+  it("rejects invented element references", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Unsafe draft",
+      steps: [{ id: "click", action: { kind: "click", elementRef: "ob-999" } }]
+    }));
+    await expect(draftWorkflow("Click a button", snapshot, client)).rejects.toThrow("element target");
+  });
+
+  it("rejects malformed JSON and invalid workflow actions", async () => {
+    await expect(draftWorkflow("Do a task", snapshot, clientReturning("not json"))).rejects.toThrow("valid JSON");
+    const client = clientReturning(JSON.stringify({
+      name: "Bad action",
+      steps: [{ id: "bad", action: { kind: "run-javascript", code: "alert(1)" } }]
+    }));
+    await expect(draftWorkflow("Run a script", snapshot, client)).rejects.toThrow("valid action");
+  });
+
+  it("rejects empty and oversized user instructions", async () => {
+    const client = clientReturning("{}");
+    await expect(draftWorkflow(" ", snapshot, client)).rejects.toThrow("Describe the browser task");
+    await expect(draftWorkflow("x".repeat(4001), snapshot, client)).rejects.toThrow("under 4000");
+    expect(client.complete).not.toHaveBeenCalled();
+  });
+
+  it("treats model output as a draft and does not execute browser actions", async () => {
+    const client = clientReturning(JSON.stringify({
+      name: "Draft only",
+      steps: [{ id: "extract", action: { kind: "extract", field: "page-title" }, saveAs: "title" }]
+    }));
+    const draft = await draftWorkflow("Read the title", snapshot, client);
+    expect(draft.steps[0]?.action.kind).toBe("extract");
+  });
+});
