@@ -404,11 +404,25 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
   }
 }
 
+function createNetworkSummary(durationMs = 10_000): Array<Record<string, unknown>> {
+  const cutoff = performance.now() - Math.max(1000, Math.min(60_000, durationMs));
+  return performance.getEntriesByType("resource")
+    .filter((entry): entry is PerformanceResourceTiming => entry.startTime >= cutoff)
+    .slice(-200)
+    .map((entry) => {
+      let url = "Unavailable";
+      try { const parsed = new URL(entry.name, location.href); url = parsed.origin + parsed.pathname; } catch { /* Ignore malformed resource names. */ }
+      return { url, initiatorType: entry.initiatorType, durationMs: Math.round(entry.duration), startTimeMs: Math.round(entry.startTime), transferSize: entry.transferSize, encodedBodySize: entry.encodedBodySize, decodedBodySize: entry.decodedBodySize, nextHopProtocol: entry.nextHopProtocol };
+    });
+}
+
 chrome.runtime.onMessage.addListener(
   (message: ContentRequest, _sender, sendResponse: (response: ContentResponse) => void) => {
     try {
       if (message.type === "CONTENT_GET_SNAPSHOT") {
         sendResponse({ ok: true, snapshot: createSnapshot() });
+      } else if (message.type === "CONTENT_GET_NETWORK_SUMMARY") {
+        sendResponse({ ok: true, networkSummary: createNetworkSummary(message.durationMs) });
       } else if (message.type === "CONTENT_EXECUTE_ACTION") {
         void executeAction(message.action).then((result) => {
           sendResponse({ ok: true, executed: true, result });
