@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult, WorkflowStep } from "../shared/messages";
+import type { AgentRunResult, BrowserRequest, BrowserResponse, TabSummary, WorkflowRunResult } from "../shared/messages";
 import "./style.css";
 
 type ChatMessage = {
@@ -24,23 +24,6 @@ async function request(message: BrowserRequest): Promise<BrowserResponse> {
 function isTabSummary(value: unknown): value is TabSummary {
   return !!value && typeof value === "object" && "id" in value && typeof value.id === "number"
     && "title" in value && typeof value.title === "string" && "url" in value && typeof value.url === "string";
-}
-function isDraft(value: unknown): value is Draft {
-  return !!value && typeof value === "object" && "id" in value && typeof value.id === "string"
-    && "name" in value && typeof value.name === "string" && "steps" in value && Array.isArray(value.steps);
-}
-function formatRun(result: WorkflowRunResult): string {
-  const lines = result.steps.map((step) => {
-    if (step.status === "failed") return `• ${step.stepId}: failed. ${step.error || "No details returned."}`;
-    if (step.status === "skipped") return `• ${step.stepId}: skipped.`;
-    return `• ${step.stepId}: completed.`;
-  });
-  const values = Object.entries(result.variables);
-  if (values.length) {
-    lines.push("", "Results:");
-    for (const [key, value] of values) lines.push(`• ${key}: ${String(value).slice(0, 2500)}`);
-  }
-  return `${result.status === "completed" ? "Task completed." : result.status === "cancelled" ? "Task cancelled." : "Task finished with errors."}\n\n${lines.join("\n")}`;
 }
 
 function SidePanel() {
