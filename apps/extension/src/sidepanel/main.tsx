@@ -133,9 +133,10 @@ function SidePanel() {
       }
       const result = agentResult.data as AgentRun;
       const lastRun = result.runs[result.runs.length - 1];
-      const executionText = result.runs.map((item, index) =>
-        `Round ${index + 1}: ${item.status} · ${item.steps.length} actions`
-      ).join("\\n");
+      const executionText = [
+        ...result.runs.map((item, index) => \`Round \${index + 1}: \${item.status} · \${item.steps.length} page actions\`),
+        ...result.browserOperations.map((item) => \`Browser operation: \${item}\`)
+      ].join("\n");
       const assistantMessage: ChatMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
