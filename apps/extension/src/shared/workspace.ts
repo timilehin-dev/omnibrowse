@@ -128,6 +128,7 @@ export async function deleteWorkspaceFile(path: string): Promise<{ path: string;
   const normalized = normalizeWorkspacePath(path);
   const root = await requirePermission("readwrite");
   const { parent, name } = await resolveParent(root, normalized);
+  await parent.getFileHandle(name);
   await parent.removeEntry(name);
   return { path: normalized, deleted: true };
 }
