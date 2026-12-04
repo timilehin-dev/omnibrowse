@@ -28,5 +28,7 @@ describe("agent action safety policy", () => {
     expect(assessPageActionRisk({ kind: "press", key: "Enter", elementRef: "ob-2" }, snapshot).requiresApproval).toBe(true);
     expect(assessBrowserOperationRisk("close-tab").requiresApproval).toBe(true);
     expect(assessBrowserOperationRisk("navigate-tab").requiresApproval).toBe(false);
+    expect(assessBrowserOperationRisk("inspect-network").requiresApproval).toBe(true);
+    expect(assessBrowserOperationRisk("download-file").requiresApproval).toBe(true);
   });
 });
