@@ -49,7 +49,7 @@ function Popup() {
         request({ type: "BROWSER_GET_ACTIVE_TAB" })
       ]);
       if (!tabResult.ok || !Array.isArray(tabResult.data)) throw new Error(!tabResult.ok ? tabResult.error : "Unable to list tabs.");
-      if (!activeResult.ok || Array.isArray(activeResult.data) || !("id" in activeResult.data)) {
+      if (!activeResult.ok || Array.isArray(activeResult.data) || !("title" in activeResult.data) || !("url" in activeResult.data) || typeof activeResult.data.id !== "number") {
         throw new Error(!activeResult.ok ? activeResult.error : "Unable to find active tab.");
       }
       const currentTab = activeResult.data;
