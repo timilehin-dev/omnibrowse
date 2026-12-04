@@ -14,6 +14,7 @@ const INTERACTIVE_SELECTOR = [
 ].join(",");
 
 const elementRefs = new WeakMap<Element, string>();
+const refElements = new Map<string, Element>();
 let nextElementRef = 1;
 
 function getElementRef(element: Element): string {
@@ -21,6 +22,11 @@ function getElementRef(element: Element): string {
   if (!ref) {
     ref = `ob-${nextElementRef++}`;
     elementRefs.set(element, ref);
+    refElements.set(ref, element);
+    if (refElements.size > 1000) {
+      const oldestRef = refElements.keys().next().value;
+      if (oldestRef) refElements.delete(oldestRef);
+    }
   }
   return ref;
 }
@@ -168,9 +174,67 @@ function setNativeValue(target: HTMLInputElement | HTMLTextAreaElement, value: s
   target.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 }
 
-function executeAction(action: PageAction): PageActionResult {
+function waitForCondition(action: Extract<PageAction, { kind: "wait" }>): Promise<void> {
+  const timeoutMs = Math.max(100, Math.min(action.timeoutMs ?? 3000, 10000));
+  if (action.condition === "element-visible" || action.condition === "element-hidden") {
+    if (!action.elementRef) return Promise.reject(new Error("An elementRef is required for this wait condition."));
+  } else if (!action.value?.trim()) {
+    return Promise.reject(new Error("A non-empty value is required for this wait condition."));
+  }
+
+  const matches = (): boolean => {
+    switch (action.condition) {
+      case "element-visible": {
+        const element = refElements.get(action.elementRef!);
+        return Boolean(element?.isConnected && isVisible(element));
+      }
+      case "element-hidden": {
+        const element = refElements.get(action.elementRef!);
+        return !element || !element.isConnected || !isVisible(element);
+      }
+      case "text-present":
+        return (document.body?.innerText ?? "").includes(action.value!);
+      case "url-contains":
+        return location.href.includes(action.value!);
+    }
+  };
+
+  if (matches()) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const observer = new MutationObserver(check);
+    const timeout = window.setTimeout(() => finish(new Error(`Timed out after ${timeoutMs}ms waiting for ${action.condition}.`)), timeoutMs);
+
+    function cleanup(): void {
+      observer.disconnect();
+      window.clearTimeout(timeout);
+      window.removeEventListener("hashchange", check);
+      window.removeEventListener("popstate", check);
+    }
+    function finish(error?: Error): void {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error);
+      else resolve();
+    }
+    function check(): void {
+      if (matches()) finish();
+    }
+
+    if (document.documentElement) {
+      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    }
+    window.addEventListener("hashchange", check);
+    window.addEventListener("popstate", check);
+    check();
+  });
+}
+
+async function executeAction(action: PageAction): Promise<PageActionResult> {
   let target: Element | undefined;
-  if (action.kind === "press") {
+  if (action.kind === "wait") {\n    await waitForCondition(action);\n    return { kind: action.kind, ...(action.elementRef ? { targetRef: action.elementRef } : {}), dispatched: true, verified: true, verification: `Wait condition ${action.condition} was satisfied.`, urlAfter: location.href };\n  }\n  if (action.kind === "press") {
     if (action.elementRef !== undefined || action.elementIndex !== undefined) target = getTarget(action);
     else target = document.activeElement ?? undefined;
   } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
@@ -280,8 +344,11 @@ chrome.runtime.onMessage.addListener(
       if (message.type === "CONTENT_GET_SNAPSHOT") {
         sendResponse({ ok: true, snapshot: createSnapshot() });
       } else if (message.type === "CONTENT_EXECUTE_ACTION") {
-        const result = executeAction(message.action);
-        sendResponse({ ok: true, executed: true, result });
+        void executeAction(message.action).then((result) => {
+          sendResponse({ ok: true, executed: true, result });
+        }).catch((error: unknown) => {
+          sendResponse({ ok: false, error: error instanceof Error ? error.message : "The page operation failed." });
+        });
       }
     } catch (error) {
       sendResponse({
@@ -289,6 +356,6 @@ chrome.runtime.onMessage.addListener(
         error: error instanceof Error ? error.message : "The page operation failed."
       });
     }
-    return false;
+    return message.type === "CONTENT_EXECUTE_ACTION";
   }
 );
