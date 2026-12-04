@@ -1,7 +1,10 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { BrowserRequest, BrowserResponse, PageSnapshot, TabSummary, WorkflowRunResult, WorkflowStep } from "../shared/messages";
+import type { BrowserRequest, BrowserResponse, PageAction, PageSnapshot, TabSummary, WorkflowRunResult, WorkflowStep } from "../shared/messages";
 import "./style.css";
+
+type SavedWorkflow = { id: string; name: string; steps: WorkflowStep[]; updatedAt: string };
+const WORKFLOW_STORAGE_KEY = "omnibrowse.savedWorkflows";
 
 async function request(message: BrowserRequest): Promise<BrowserResponse> {
   return chrome.runtime.sendMessage(message) as Promise<BrowserResponse>;
@@ -15,6 +18,16 @@ function Popup() {
   const [url, setUrl] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [workflowResult, setWorkflowResult] = React.useState<WorkflowRunResult | null>(null);
+  const [savedWorkflows, setSavedWorkflows] = React.useState<SavedWorkflow[]>([]);
+  const [workflowName, setWorkflowName] = React.useState("My workflow");
+  const [draftSteps, setDraftSteps] = React.useState<WorkflowStep[]>([]);
+  const [actionKind, setActionKind] = React.useState<"click" | "type" | "select" | "wait" | "scroll" | "extract">("click");
+  const [targetRef, setTargetRef] = React.useState("");
+  const [actionValue, setActionValue] = React.useState("");
+  const [extractField, setExtractField] = React.useState<"page-title" | "page-text" | "url" | "text" | "value" | "href">("page-title");
+  const [saveAs, setSaveAs] = React.useState("result");
+  const [waitCondition, setWaitCondition] = React.useState<"text-present" | "url-contains" | "element-visible" | "element-hidden">("text-present");
+  const [selectedWorkflowId, setSelectedWorkflowId] = React.useState("");
 
   const refresh = React.useCallback(async () => {
     setBusy(true);
@@ -46,7 +59,13 @@ function Popup() {
     }
   }, []);
 
-  React.useEffect(() => { void refresh(); }, [refresh]);
+  React.useEffect(() => {
+    void refresh();
+    void chrome.storage.local.get(WORKFLOW_STORAGE_KEY).then((stored) => {
+      const items = stored[WORKFLOW_STORAGE_KEY];
+      if (Array.isArray(items)) setSavedWorkflows(items as SavedWorkflow[]);
+    });
+  }, [refresh]);
 
   async function runTabCommand(message: BrowserRequest, successMessage: string) {
     setBusy(true);
@@ -110,6 +129,88 @@ function Popup() {
     }
   }
 
+
+  function addWorkflowStep() {
+    const id = `step-${Date.now()}-${draftSteps.length}`;
+    let action: PageAction;
+    if (actionKind === "extract") {
+      if (["page-title", "page-text", "url"].includes(extractField)) action = { kind: "extract", field: extractField as "page-title" | "page-text" | "url" };
+      else {
+        if (!targetRef.trim()) { setStatus("Enter an element reference for this extraction."); return; }
+        action = { kind: "extract", field: extractField as "text" | "value" | "href", elementRef: targetRef.trim() };
+      }
+    } else if (actionKind === "wait") {
+      if ((waitCondition === "text-present" || waitCondition === "url-contains") && !actionValue.trim()) { setStatus("Enter the text or URL fragment to wait for."); return; }
+      if ((waitCondition === "element-visible" || waitCondition === "element-hidden") && !targetRef.trim()) { setStatus("Enter an element reference for this wait condition."); return; }
+      action = { kind: "wait", condition: waitCondition, ...((waitCondition === "element-visible" || waitCondition === "element-hidden") ? { elementRef: targetRef.trim() } : { value: actionValue, timeoutMs: 5000 }) };
+    } else {
+      if (!targetRef.trim()) { setStatus("Enter an element reference. Use the refs shown in Page Intelligence."); return; }
+      if (actionKind === "click") action = { kind: "click", elementRef: targetRef.trim() };
+      else if (actionKind === "type") {
+        if (!actionValue) { setStatus("Enter the text to type."); return; }
+        action = { kind: "type", elementRef: targetRef.trim(), value: actionValue, clearFirst: true };
+      } else if (actionKind === "select") {
+        if (!actionValue) { setStatus("Enter the option value to select."); return; }
+        action = { kind: "select", elementRef: targetRef.trim(), value: actionValue };
+      } else action = { kind: "scroll", direction: actionValue === "up" ? "up" : "down", amount: 500, elementRef: targetRef.trim() };
+    }
+    setDraftSteps((items) => [...items, {
+      id,
+      label: actionKind === "extract" ? `Extract ${extractField}` : actionKind === "wait" ? `Wait: ${waitCondition}` : `${actionKind} action`,
+      action,
+      ...(actionKind === "extract" ? { saveAs: saveAs.trim() || "result" } : {})
+    }]);
+    setStatus("Step added to the workflow.");
+    setActionValue("");
+  }
+
+  async function saveWorkflow() {
+    if (!workflowName.trim() || draftSteps.length === 0) { setStatus("Give the workflow a name and add at least one step."); return; }
+    const workflow: SavedWorkflow = { id: selectedWorkflowId || `workflow-${Date.now()}`, name: workflowName.trim(), steps: draftSteps, updatedAt: new Date().toISOString() };
+    const next = [...savedWorkflows.filter((item) => item.id !== workflow.id), workflow];
+    await chrome.storage.local.set({ [WORKFLOW_STORAGE_KEY]: next });
+    setSavedWorkflows(next);
+    setSelectedWorkflowId(workflow.id);
+    setStatus("Workflow saved locally in Chrome.");
+  }
+
+  function loadWorkflow(id: string) {
+    setSelectedWorkflowId(id);
+    const workflow = savedWorkflows.find((item) => item.id === id);
+    if (!workflow) return;
+    setWorkflowName(workflow.name);
+    setDraftSteps(workflow.steps);
+    setWorkflowResult(null);
+  }
+
+  async function deleteWorkflow() {
+    if (!selectedWorkflowId) return;
+    const next = savedWorkflows.filter((item) => item.id !== selectedWorkflowId);
+    await chrome.storage.local.set({ [WORKFLOW_STORAGE_KEY]: next });
+    setSavedWorkflows(next);
+    setSelectedWorkflowId("");
+    setWorkflowName("My workflow");
+    setDraftSteps([]);
+    setStatus("Saved workflow deleted.");
+  }
+
+  async function runSavedWorkflow() {
+    if (!activeTab || draftSteps.length === 0) return;
+    const runId = `workflow-run-${Date.now()}`;
+    setBusy(true);
+    setWorkflowResult(null);
+    setStatus("Executing workflow on the active tab…");
+    try {
+      const response = await request({ type: "BROWSER_RUN_WORKFLOW", tabId: activeTab.id, runId, steps: draftSteps });
+      if (!response.ok) throw new Error(response.error);
+      if (Array.isArray(response.data) || !("runId" in response.data)) throw new Error("Unexpected workflow response.");
+      setWorkflowResult(response.data as WorkflowRunResult);
+      setStatus(`Workflow ${response.data.status}.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Workflow execution failed.");
+    } finally { setBusy(false); }
+  }
+
   return (
     <main>
       <header>
@@ -132,6 +233,45 @@ function Popup() {
           <button type="submit" disabled={busy}>Go</button>
         </form>
         {snapshot && <p className="meta">{snapshot.interactiveElements.length} interactive elements detected</p>}
+      </section>
+
+
+      <section className="card builder-card">
+        <div className="section-heading"><span className="eyebrow">WORKFLOW BUILDER</span><span className="step-count">{draftSteps.length}/25 steps</span></div>
+        <label className="field-label">Workflow name</label>
+        <input className="builder-input" value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} placeholder="Name this workflow" />
+        <label className="field-label">Saved workflows</label>
+        <div className="saved-row"><select value={selectedWorkflowId} onChange={(event) => loadWorkflow(event.target.value)}><option value="">Choose a saved workflow…</option>{savedWorkflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select><button className="secondary-button" onClick={() => { setSelectedWorkflowId(""); setWorkflowName("My workflow"); setDraftSteps([]); }}>New</button></div>
+        <div className="builder-divider" />
+        <div className="section-heading"><span className="eyebrow">ADD A STEP</span></div>
+        <label className="field-label">Action</label>
+        <select className="builder-input" value={actionKind} onChange={(event) => setActionKind(event.target.value as typeof actionKind)}><option value="click">Click element</option><option value="type">Type text</option><option value="select">Select option</option><option value="wait">Wait for condition</option><option value="scroll">Scroll element</option><option value="extract">Extract data</option></select>
+        {actionKind === "extract" && <>
+          <label className="field-label">What to extract</label><select className="builder-input" value={extractField} onChange={(event) => setExtractField(event.target.value as typeof extractField)}><option value="page-title">Page title</option><option value="page-text">Page text</option><option value="url">Page URL</option><option value="text">Element text</option><option value="value">Form value</option><option value="href">Link URL</option></select>
+          {!["page-title", "page-text", "url"].includes(extractField) && <><label className="field-label">Element reference</label><input className="builder-input" value={targetRef} onChange={(event) => setTargetRef(event.target.value)} placeholder="e.g. ob-3" /></>}
+          <label className="field-label">Save result as variable</label><input className="builder-input" value={saveAs} onChange={(event) => setSaveAs(event.target.value)} placeholder="pageTitle" />
+        </>}
+        {actionKind === "wait" && <>
+          <label className="field-label">Condition</label><select className="builder-input" value={waitCondition} onChange={(event) => setWaitCondition(event.target.value as typeof waitCondition)}><option value="text-present">Text appears</option><option value="url-contains">URL contains</option><option value="element-visible">Element becomes visible</option><option value="element-hidden">Element becomes hidden</option></select>
+          {(waitCondition === "text-present" || waitCondition === "url-contains") && <><label className="field-label">{waitCondition === "text-present" ? "Text to find" : "URL fragment"}</label><input className="builder-input" value={actionValue} onChange={(event) => setActionValue(event.target.value)} /></>}
+          {(waitCondition === "element-visible" || waitCondition === "element-hidden") && <><label className="field-label">Element reference</label><input className="builder-input" value={targetRef} onChange={(event) => setTargetRef(event.target.value)} placeholder="e.g. ob-3" /></>}
+        </>}
+        {actionKind !== "extract" && actionKind !== "wait" && <>
+          <label className="field-label">Element reference</label><input className="builder-input" value={targetRef} onChange={(event) => setTargetRef(event.target.value)} placeholder="e.g. ob-3 (from Page Intelligence)" />
+          {actionKind === "type" && <><label className="field-label">Text to type</label><textarea className="builder-input builder-textarea" value={actionValue} onChange={(event) => setActionValue(event.target.value)} /></>}
+          {actionKind === "select" && <><label className="field-label">Option value</label><input className="builder-input" value={actionValue} onChange={(event) => setActionValue(event.target.value)} /></>}
+          {actionKind === "scroll" && <><label className="field-label">Direction</label><select className="builder-input" value={actionValue || "down"} onChange={(event) => setActionValue(event.target.value)}><option value="down">Down</option><option value="up">Up</option></select></>}
+        </>}
+        <button className="add-step-button" onClick={addWorkflowStep} disabled={draftSteps.length >= 25}>+ Add step</button>
+        <div className="builder-divider" />
+        <div className="section-heading"><span className="eyebrow">WORKFLOW STEPS</span><span className="step-count">{draftSteps.length} configured</span></div>
+        {draftSteps.length === 0 ? <p className="empty-workflow">No steps yet. Configure an action above and add it to this workflow.</p> : <ol className="builder-steps">{draftSteps.map((step, index) => <li key={step.id}>
+          <div className="builder-step-main"><span className="step-number">{index + 1}</span><div><strong>{step.label || step.action.kind}</strong><small>{step.action.kind === "extract" ? `Save as: ${step.saveAs}` : "action"}{"elementRef" in step.action && step.action.elementRef ? ` · ${step.action.elementRef}` : ""}</small></div></div>
+          <div className="step-controls"><button className="secondary-button" title="Move up" disabled={index === 0} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><button className="secondary-button" title="Move down" disabled={index === draftSteps.length - 1} onClick={() => setDraftSteps((items) => { const next = [...items]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button className="remove-step" title="Remove step" onClick={() => setDraftSteps((items) => items.filter((item) => item.id !== step.id))}>×</button></div>
+        </li>)}</ol>}
+        <div className="builder-actions"><button onClick={() => void saveWorkflow()} disabled={!draftSteps.length}>Save locally</button><button onClick={() => void runSavedWorkflow()} disabled={busy || !activeTab || !draftSteps.length}>Run workflow</button><button className="secondary-button" onClick={() => void deleteWorkflow()} disabled={!selectedWorkflowId}>Delete</button></div>
+        <p className="meta">Workflows are stored in Chrome local storage. Use <code>{"{{variables.name}}"}</code> in supported action values to reuse extracted data. Review steps before running.</p>
+        {workflowResult && <div className="workflow-output builder-result"><p className="status">Latest run: {workflowResult.status}</p><ol>{workflowResult.steps.map((step) => <li key={step.stepId}><span>{step.stepId}</span><strong className={step.status}>{step.status}</strong>{step.error && <small>{step.error}</small>}</li>)}</ol><p><strong>Variables captured:</strong> {Object.keys(workflowResult.variables).length ? Object.entries(workflowResult.variables).map(([key, value]) => `${key}: ${String(value).slice(0, 100)}`).join(" · ") : "None"}</p></div>}
       </section>
 
       <section className="card">
