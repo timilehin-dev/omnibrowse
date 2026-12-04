@@ -82,7 +82,7 @@ export type WorkflowRunResult = {
   variables: Record<string, string | number | boolean | null>;
 };
 
-export type BrowserRequest =
+export type AgentRunResult = {\n  response: string;\n  rounds: number;\n  runs: WorkflowRunResult[];\n  status: "completed" | "partial";\n};\n\nexport type BrowserRequest =
   | { type: "BROWSER_GET_TABS" }
   | { type: "BROWSER_GET_ACTIVE_TAB" }
   | { type: "BROWSER_CREATE_TAB"; url?: string; active?: boolean }
@@ -96,14 +96,14 @@ export type BrowserRequest =
   | { type: "BROWSER_EXECUTE_PAGE_ACTION"; tabId: number; action: PageAction }
   | { type: "BROWSER_RUN_WORKFLOW"; tabId: number; runId: string; steps: WorkflowStep[] }
   | { type: "BROWSER_CANCEL_WORKFLOW"; runId: string }
-  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean };
+  | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean }\n  | { type: "AI_RUN_AGENT"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string } }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult }
   | { ok: false; error: string };
 
 export type ContentResponse =
