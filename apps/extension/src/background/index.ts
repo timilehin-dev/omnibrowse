@@ -13,7 +13,7 @@ import { draftWorkflow } from "../ai/planner";
 
 const activeWorkflows = new Map<string, AbortController>();
 
-chrome.runtime.onInstalled.addListener(() => {
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((error) => {\n  console.error("Unable to configure OmniBrowse side panel behavior.", error);\n});\n\nchrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.set({
     omnibrowse: { installedAt: new Date().toISOString(), schemaVersion: 4 }
   });
