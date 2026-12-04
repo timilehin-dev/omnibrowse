@@ -86,7 +86,7 @@ const tools = [
   { name: "workspace.write_file", description: "Write or overwrite a UTF-8 text file in the selected workspace, up to 500 KB. Requires approval.", inputSchema: { type: "object", required: ["path", "content"], properties: { path: { type: "string" }, content: { type: "string", maxLength: 500000 } }, additionalProperties: false } },
   { name: "workspace.create_directory", description: "Create a directory inside the selected workspace.", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } },
   { name: "workspace.delete_file", description: "Delete a file from the selected workspace. Requires approval.", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } },
-  { name: "browser.inspect_network", description: "Inspect a short window of network metadata. Requires approval.", inputSchema: { type: "object", properties: { durationMs: { type: "integer", minimum: 1000, maximum: 10000 } }, additionalProperties: false } }
+  { name: "browser.inspect_network", description: "Inspect a short window of network metadata. Requires approval.", inputSchema: { type: "object", properties: { durationMs: { type: "integer", minimum: 1000, maximum: 60000 } }, additionalProperties: false } }
 ];
 
 function callExtension(name, args) {
