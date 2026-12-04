@@ -10,7 +10,7 @@ import { normalizeWebUrl } from "../shared/url";
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.set({
-    omnibrowse: { installedAt: new Date().toISOString(), schemaVersion: 3 }
+    omnibrowse: { installedAt: new Date().toISOString(), schemaVersion: 4 }
   });
 });
 
@@ -101,10 +101,10 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
           type: "CONTENT_EXECUTE_ACTION",
           action: request.action
         } satisfies ContentRequest) as ContentResponse;
-        if (!response?.ok) {
+        if (!response?.ok || !("result" in response)) {
           throw new Error(response && "error" in response ? response.error : "The page action failed.");
         }
-        return { ok: true, data: { executed: true } };
+        return { ok: true, data: response.result };
       }
     }
   } catch (error) {
