@@ -114,13 +114,13 @@ function describeElement(element: Element, index: number): InteractiveElement {
   };
   if (element instanceof HTMLInputElement) {
     item.type = element.type;
-    item.name = element.name || undefined;
-    item.placeholder = element.placeholder || undefined;
+    if (element.name) item.name = element.name;
+    if (element.placeholder) item.placeholder = element.placeholder;
     if (["checkbox", "radio"].includes(element.type)) item.checked = element.checked;
     item.required = element.required;
   } else if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-    item.name = element.name || undefined;
-    item.placeholder = element instanceof HTMLTextAreaElement ? element.placeholder || undefined : undefined;
+    if (element.name) item.name = element.name;
+    if (element instanceof HTMLTextAreaElement && element.placeholder) item.placeholder = element.placeholder;
     item.required = element.required;
   } else {
     const name = element.getAttribute("name");
