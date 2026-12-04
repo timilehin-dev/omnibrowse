@@ -145,7 +145,7 @@ async function executeAgentBrowserAction(
     }
     case "navigate-tab": {
       const tab = await chrome.tabs.update(action.tabId, { url: normalizeWebUrl(action.url) });
-      return { summary: JSON.stringify({ operation: action.kind, tab: toTabSummary(tab) }), currentTabId, contextChanged: action.tabId === currentTabId };
+      return { summary: JSON.stringify({ operation: action.kind, tab: toTabSummary(tab) }), currentTabId: action.tabId, contextChanged: true };
     }
     case "activate-tab": {
       const tab = await chrome.tabs.update(action.tabId, { active: true });
@@ -161,6 +161,9 @@ async function executeAgentBrowserAction(
     case "go-forward":
       await chrome.tabs.goForward(action.tabId);
       return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId, contextChanged: action.tabId === currentTabId };
+    case "close-tab":
+      await chrome.tabs.remove(action.tabId);
+      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId, closed: true }), currentTabId: action.tabId === currentTabId ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id ?? currentTabId : currentTabId, contextChanged: action.tabId === currentTabId };
   }
 }
 
