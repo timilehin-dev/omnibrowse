@@ -2,6 +2,7 @@ import type { BrowserRequest, BrowserResponse, ContentRequest, ContentResponse, 
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
 import { parseWorkflowExport } from "../shared/workflow-io";
+import { listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile, createWorkspaceDirectory, deleteWorkspaceFile } from "../shared/workspace";
 import { createOpenAICompatibleClient, type ChatMessage } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
 import { assessBrowserOperationRisk, assessPageActionRisk } from "../ai/agent-policy";
@@ -280,6 +281,26 @@ async function executeAgentBrowserAction(
       const screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
       if (screenshotDataUrl.length > 5_000_000) throw new Error("The screenshot is too large to send to the configured AI provider.");
       return { summary: JSON.stringify({ operation: action.kind, tabId: currentTabId, captured: true }), currentTabId, contextChanged: false, screenshotDataUrl };
+    }
+    case "workspace-list": {
+      const files = await listWorkspaceFiles(action.path ?? "");
+      return { summary: JSON.stringify({ operation: action.kind, files }), currentTabId, contextChanged: false };
+    }
+    case "workspace-read": {
+      const file = await readWorkspaceFile(action.path);
+      return { summary: JSON.stringify({ operation: action.kind, ...file }), currentTabId, contextChanged: false };
+    }
+    case "workspace-write": {
+      const file = await writeWorkspaceFile(action.path, action.content);
+      return { summary: JSON.stringify({ operation: action.kind, ...file }), currentTabId, contextChanged: false };
+    }
+    case "workspace-mkdir": {
+      const directory = await createWorkspaceDirectory(action.path);
+      return { summary: JSON.stringify({ operation: action.kind, ...directory }), currentTabId, contextChanged: false };
+    }
+    case "workspace-delete": {
+      const file = await deleteWorkspaceFile(action.path);
+      return { summary: JSON.stringify({ operation: action.kind, ...file }), currentTabId, contextChanged: false };
     }
     case "download-file": {
       const allowed = await chrome.permissions.contains({ permissions: ["downloads"] });
