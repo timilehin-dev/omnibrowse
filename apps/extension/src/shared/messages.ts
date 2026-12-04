@@ -1,16 +1,37 @@
 export type InteractiveElement = {
+  /** Stable for this document lifetime. Prefer this over the legacy index. */
+  ref: string;
+  /** Snapshot position retained temporarily for backwards compatibility. */
   index: number;
   tag: string;
-  role: string | null;
+  role: string;
   label: string;
-  disabled: boolean;
+  text: string;
+  type?: string;
+  name?: string;
+  placeholder?: string;
+  href?: string;
+  visible: boolean;
+  enabled: boolean;
+  checked?: boolean;
+  required?: boolean;
 };
 
 export type PageSnapshot = {
   url: string;
   title: string;
   text: string;
+  capturedAt: string;
   interactiveElements: InteractiveElement[];
+};
+
+export type PageActionResult = {
+  kind: PageAction["kind"];
+  targetRef?: string;
+  dispatched: boolean;
+  verified: boolean;
+  verification: string;
+  urlAfter: string;
 };
 
 export type TabSummary = {
@@ -22,11 +43,15 @@ export type TabSummary = {
   favIconUrl?: string;
 };
 
+type ElementTarget =
+  | { elementRef: string; elementIndex?: never }
+  | { elementRef?: never; elementIndex: number };
+
 export type PageAction =
-  | { kind: "click"; elementIndex: number }
-  | { kind: "type"; elementIndex: number; value: string; clearFirst?: boolean }
-  | { kind: "select"; elementIndex: number; value: string }
-  | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementIndex?: number };
+  | ({ kind: "click" } & ElementTarget)
+  | ({ kind: "type"; value: string; clearFirst?: boolean } & ElementTarget)
+  | ({ kind: "select"; value: string } & ElementTarget)
+  | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number };
 
 export type BrowserRequest =
   | { type: "BROWSER_GET_TABS" }
@@ -46,10 +71,10 @@ export type ContentRequest =
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | { executed: true } }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | { executed: true } }
   | { ok: false; error: string };
 
 export type ContentResponse =
   | { ok: true; snapshot: PageSnapshot }
-  | { ok: true; executed: true }
+  | { ok: true; executed: true; result: PageActionResult }
   | { ok: false; error: string };
