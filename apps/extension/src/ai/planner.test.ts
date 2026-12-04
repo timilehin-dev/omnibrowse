@@ -102,4 +102,40 @@ describe("natural-language workflow planner", () => {
     expect(sent).toContain("Find the careers page");
     expect(sent).toContain("I found the careers page");
   });
+
+  it("plans browser tab operations only for known tabs", async () => {
+    const tabs = [{ id: 41, title: "Research", url: "https://example.com", active: true, windowId: 1 }];
+    const client = clientReturning(JSON.stringify({
+      name: "Open a new research tab",
+      response: "I will open the requested site.",
+      steps: [],
+      browserActions: [
+        { kind: "create-tab", url: "https://example.org", active: true },
+        { kind: "activate-tab", tabId: 41 }
+      ]
+    }));
+    const result = await draftWorkflow("Open another site", snapshot, client, undefined, [], true, tabs);
+    expect(result.steps).toHaveLength(0);
+    expect(result.browserActions).toEqual([
+      { kind: "create-tab", url: "https://example.org/", active: true },
+      { kind: "activate-tab", tabId: 41 }
+    ]);
+    expect(JSON.stringify(client.complete.mock.calls[0])).toContain("browserTabs");
+  });
+
+  it("rejects browser operations targeting unknown tabs and unsafe URLs", async () => {
+    const unknownTab = clientReturning(JSON.stringify({
+      name: "Switch tabs",
+      steps: [],
+      browserActions: [{ kind: "activate-tab", tabId: 999 }]
+    }));
+    await expect(draftWorkflow("Switch tabs", snapshot, unknownTab, undefined, [], true, [])).rejects.toThrow("not in the current browser tab list");
+
+    const unsafeUrl = clientReturning(JSON.stringify({
+      name: "Open internal page",
+      steps: [],
+      browserActions: [{ kind: "create-tab", url: "javascript:alert(1)" }]
+    }));
+    await expect(draftWorkflow("Open a page", snapshot, unsafeUrl, undefined, [], true, [])).rejects.toThrow();
+  });
 });
