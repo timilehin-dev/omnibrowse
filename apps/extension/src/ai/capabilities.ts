@@ -5,7 +5,7 @@ export type AgentCapability = {
   purpose: string;
   input: string;
   constraints: string[];
-  effects: "read" | "reversible" | "state-changing";
+  effects: "read" | "reversible" | "state-changing" | "destructive";
 };
 
 export const AGENT_CAPABILITIES: AgentCapability[] = [
