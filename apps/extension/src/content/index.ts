@@ -249,7 +249,7 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
       if (!(target instanceof HTMLElement)) throw new Error("The selected element cannot be clicked.");
       target.click();
       return {
-        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified: true,
+        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified: false,
         verification: "The click event was dispatched to the referenced visible, enabled element. Site-level completion is not implied.",
         urlAfter: location.href
       };
@@ -333,7 +333,7 @@ async function executeAction(action: PageAction): Promise<PageActionResult> {
       }
       return {
         kind: action.kind, ...(target ? { targetRef: getElementRef(target) } : {}),
-        dispatched: true, verified: true,
+        dispatched: true, verified: false,
         verification: "The scroll command was issued to the page or referenced element.",
         urlAfter: location.href
       };
