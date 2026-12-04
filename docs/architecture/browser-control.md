@@ -112,7 +112,7 @@ AI plans can invoke these browser-level operations without exposing a tool palet
 
 Page-level operations use the existing validated workflow schema and current-document element references. When a browser operation changes the active target tab or navigates the current tab, the agent takes a fresh snapshot on the next round rather than reusing old element references. This is bounded observe-act-observe orchestration, not an unrestricted script executor.
 
-The current runtime does not yet provide per-action approval dialogs, an in-panel stop button, retries for every navigation race, durable in-flight recovery after service-worker termination, or automatic recovery from unsupported pages. The four-round cap limits runaway loops but does not replace action-specific approvals. Users should not ask the agent to perform sensitive actions such as payments, purchases, account changes or external communications until those approval safeguards are implemented.
+The runtime now waits for completed page loads, retries missing content-script receivers with bounded backoff, and records durable run checkpoints. A service-worker restart marks an in-flight action as uncertain and never replays it automatically. The side panel displays interrupted runs and their redacted plan outlines. A dedicated in-panel Stop control and per-action approval dialogs are still future work. The four-round cap limits runaway loops but does not replace action-specific approvals. Users should not ask the agent to perform sensitive actions such as payments, purchases, account changes or external communications until those approval safeguards are implemented.
 
 ## Remaining limitations
 
