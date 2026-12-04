@@ -49,7 +49,7 @@ describe("natural-language workflow planner", () => {
       name: "Unsafe draft",
       steps: [{ id: "click", action: { kind: "click", elementRef: "ob-999" } }]
     }));
-    await expect(draftWorkflow("Click a button", snapshot, client)).rejects.toThrow("element target");
+    await expect(draftWorkflow("Click a button", snapshot, client)).rejects.toThrow("unknown element reference");
   });
 
   it("rejects malformed JSON and invalid workflow actions", async () => {
