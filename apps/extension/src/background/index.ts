@@ -359,7 +359,8 @@ async function runConversationalAgent(
       const finished = finishAgentJournal(activeAgentJournals.get(request.runId) ?? initialJournal, "completed", "Agent run completed");
       activeAgentJournals.set(request.runId, finished);
       await saveAgentJournal(finished);
-      activeAgentJournals.delete(request.runId);
+      await updateAgentTask(request.runId, "completed", "Agent task completed", { currentTabId, checkpoint: round + 1 });
+      activeAgentControllers.delete(request.runId); activeAgentJournals.delete(request.runId); activeAgentTasks.delete(request.runId);
       return { response: responseText || "Task complete.", rounds: round + 1, runs, browserOperations, status: "completed", journalId: request.runId };
     }
 
@@ -390,6 +391,13 @@ async function runConversationalAgent(
       }
     });
     runs.push({ runId, ...summary, startedAt, finishedAt: new Date().toISOString() });
+    if (controller.signal.aborted || summary.status === "cancelled") {
+      await updateAgentTask(request.runId, "cancelled", "Agent task cancelled between browser actions", { currentTabId, checkpoint: runs.length });
+      const cancelled = finishAgentJournal(activeAgentJournals.get(request.runId) ?? initialJournal, "partial", "Agent task cancelled");
+      await saveAgentJournal(cancelled);
+      activeAgentControllers.delete(request.runId); activeAgentJournals.delete(request.runId); activeAgentTasks.delete(request.runId);
+      return { response: "The task was cancelled. Completed actions are preserved; unfinished actions were not replayed.", rounds: round + 1, runs, browserOperations, status: "cancelled", journalId: request.runId };
+    }
 
     const stepSummary = summary.steps.map((step) => ({
       stepId: step.stepId, status: step.status, error: step.error,
@@ -406,7 +414,8 @@ async function runConversationalAgent(
       const finished = finishAgentJournal(activeAgentJournals.get(request.runId) ?? initialJournal, "partial", "Agent stopped after a page action failure");
       activeAgentJournals.set(request.runId, finished);
       await saveAgentJournal(finished);
-      activeAgentJournals.delete(request.runId);
+      await updateAgentTask(request.runId, "partial", "Agent stopped after a page action failure", { currentTabId, checkpoint: runs.length });
+      activeAgentControllers.delete(request.runId); activeAgentJournals.delete(request.runId); activeAgentTasks.delete(request.runId);
       return { response: [responseText, "I stopped because one or more browser actions failed.", JSON.stringify(stepSummary)].filter(Boolean).join("\n\n"), rounds: round + 1, runs, browserOperations, status: "partial", journalId: request.runId };
     }
   }
@@ -414,7 +423,8 @@ async function runConversationalAgent(
   const finished = finishAgentJournal(activeAgentJournals.get(request.runId) ?? initialJournal, "partial", "Agent reached the reasoning-round limit");
   activeAgentJournals.set(request.runId, finished);
   await saveAgentJournal(finished);
-  activeAgentJournals.delete(request.runId);
+  await updateAgentTask(request.runId, "partial", "Agent reached the reasoning-round limit", { currentTabId, checkpoint: maxRounds });
+  activeAgentControllers.delete(request.runId); activeAgentJournals.delete(request.runId); activeAgentTasks.delete(request.runId);
   return {
     response: [responseText, "I reached the maximum of four reasoning rounds. Review the completed actions before asking me to continue."].filter(Boolean).join("\n\n"),
     rounds: maxRounds, runs, browserOperations, status: "partial", journalId: request.runId
