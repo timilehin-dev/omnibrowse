@@ -19,7 +19,7 @@ button { border: 0; border-radius: 7px; padding: 7px 10px; background: #172b4d; 
 button:disabled { opacity: .55; cursor: wait; }
 .status { margin: 8px 0 0; font-size: 12px; font-weight: 650; }
 .page-title { margin: 5px 0 0; color: #647187; font-size: 11px; overflow-wrap: anywhere; }
-.navigate-form { display: flex; gap: 6px; margin-top: 12px; }
+.navigation-controls { display: flex; gap: 6px; margin-top: 10px; }\n.navigation-controls button { min-width: 34px; font-size: 15px; padding: 6px 9px; }\n.navigate-form { display: flex; gap: 6px; margin-top: 12px; }
 .navigate-form input { min-width: 0; flex: 1; border: 1px solid #dce3ed; border-radius: 7px; padding: 8px; font: inherit; font-size: 11px; }
 .meta { color: #738096; font-size: 10px; margin: 8px 0 0; }
 .tab-list { display: grid; gap: 5px; margin-top: 9px; max-height: 160px; overflow: auto; }
