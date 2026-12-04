@@ -35,6 +35,7 @@ Browser-level operations go in browserActions:
 - {"kind":"reload-tab","tabId":123}
 - {"kind":"go-back","tabId":123}
 - {"kind":"go-forward","tabId":123}
+- {"kind":"close-tab","tabId":123} (only on explicit user request)
 Use only tab IDs in browserTabs. Close tabs only when the user explicitly asks for that specific tab to be closed. Only HTTP and HTTPS URLs are allowed.
 
 Use an empty steps and browserActions array for ordinary questions that need no browser operation, and answer in response. If actions are required, return only the minimum necessary actions. Never claim actions have happened before the application executes them. Keep steps to 1-15 and browserActions to 1-8. Do not return JavaScript, arbitrary code, selectors, or unsupported actions.
