@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendAgentJournalEvent, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns } from "./agent-journal";
+import { appendAgentJournalEvent, appendAgentPlan, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns } from "./agent-journal";
 
 describe("durable agent journal", () => {
   it("records a run and appends bounded events without storing action payloads", () => {
@@ -10,6 +10,16 @@ describe("durable agent journal", () => {
     expect(JSON.stringify(next)).not.toContain("apiKey");
   });
 
+  it("stores a redacted plan outline without action values", () => {
+    const run = createAgentJournal("run-2", "Search a page", 15);
+    const planned = appendAgentPlan(run, {
+      round: 1,
+      steps: [{ id: "search", kind: "type", targetRef: "ob-2" }, { id: "read", kind: "extract", field: "page-title", saveAs: "title" }],
+      browserOperations: [{ kind: "navigate-tab", tabId: 15 }]
+    });
+    expect(planned.plans[0]?.steps[0]).toEqual({ id: "search", kind: "type", targetRef: "ob-2" });
+    expect(JSON.stringify(planned)).not.toContain("typed secret value");
+  });
   it("marks unfinished runs interrupted and never suggests replay", () => {
     const run = createAgentJournal("run-1", "Open a page", 12);
     const recovered = recoverInterruptedAgentRuns([run], "2026-12-04T10:01:00.000Z")[0]!;
