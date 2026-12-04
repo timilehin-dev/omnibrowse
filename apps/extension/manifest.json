@@ -18,7 +18,8 @@
   "optional_permissions": [
     "debugger",
     "downloads",
-    "webNavigation"
+    "webNavigation",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
