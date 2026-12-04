@@ -3,18 +3,56 @@ import type {
   ContentResponse,
   InteractiveElement,
   PageAction,
+  PageActionResult,
   PageSnapshot
 } from "../shared/messages";
 
 const INTERACTIVE_SELECTOR = [
-  "a[href]", "button", "input", "textarea", "select",
-  "[role='button']", "[role='link']", "[role='menuitem']",
-  "[role='checkbox']", "[role='radio']", "[contenteditable='true']"
+  "a[href]", "area[href]", "button", "input", "textarea", "select",
+  "summary", "[tabindex]", "[role]",
+  "[contenteditable='true']"
 ].join(",");
 
+const elementRefs = new WeakMap<Element, string>();
+let nextElementRef = 1;
+
+function getElementRef(element: Element): string {
+  let ref = elementRefs.get(element);
+  if (!ref) {
+    ref = `ob-${nextElementRef++}`;
+    elementRefs.set(element, ref);
+  }
+  return ref;
+}
+
+function getImplicitRole(element: Element): string {
+  const explicit = element.getAttribute("role");
+  if (explicit) return explicit.trim().split(/\s+/)[0] ?? "generic";
+  const tag = element.tagName.toLowerCase();
+  if (tag === "a" || tag === "area") return element.hasAttribute("href") ? "link" : "generic";
+  if (tag === "button") return "button";
+  if (tag === "textarea") return "textbox";
+  if (tag === "select") return (element as HTMLSelectElement).multiple ? "listbox" : "combobox";
+  if (tag === "summary") return "button";
+  if (tag === "input") {
+    const type = ((element as HTMLInputElement).type || "text").toLowerCase();
+    if (["button", "submit", "reset", "image"].includes(type)) return "button";
+    if (type === "checkbox") return "checkbox";
+    if (type === "radio") return "radio";
+    if (type === "search") return "searchbox";
+    if (type === "range") return "slider";
+    if (type === "number") return "spinbutton";
+    if (["hidden", "file"].includes(type)) return "generic";
+    return "textbox";
+  }
+  if (element instanceof HTMLElement && element.isContentEditable) return "textbox";
+  if (element.getAttribute("tabindex") !== null) return "generic";
+  return "generic";
+}
+
 function getAccessibleLabel(element: Element): string {
-  const aria = element.getAttribute("aria-label");
-  if (aria) return aria.trim();
+  const aria = element.getAttribute("aria-label")?.trim();
+  if (aria) return aria;
 
   const labelledBy = element.getAttribute("aria-labelledby");
   if (labelledBy) {
@@ -24,35 +62,75 @@ function getAccessibleLabel(element: Element): string {
     if (text) return text;
   }
 
-  if (element instanceof HTMLInputElement && element.labels?.length) {
-    return Array.from(element.labels)
-      .map((label) => label.textContent?.trim() ?? "").join(" ");
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+    if (element.labels?.length) {
+      const labels = Array.from(element.labels).map((label) => label.textContent?.trim() ?? "").filter(Boolean);
+      if (labels.length) return labels.join(" ");
+    }
+    if (element instanceof HTMLInputElement && element.type === "image" && element.alt) return element.alt;
   }
 
-  if (element instanceof HTMLInputElement && element.placeholder) return element.placeholder;
-  return element.getAttribute("title")
-    ?? element.textContent?.trim().replace(/\s+/g, " ").slice(0, 160)
-    ?? "";
+  return element.getAttribute("alt")?.trim()
+    || element.getAttribute("title")?.trim()
+    || element.getAttribute("placeholder")?.trim()
+    || (element instanceof HTMLElement ? (element.innerText || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 160) : "");
+}
+
+function isVisible(element: Element): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+  const style = window.getComputedStyle(element);
+  return style.display !== "none"
+    && style.visibility !== "hidden"
+    && style.visibility !== "collapse"
+    && element.getClientRects().length > 0;
+}
+
+function isEnabled(element: Element): boolean {
+  return !(
+    ("disabled" in element && Boolean((element as HTMLButtonElement).disabled))
+    || element.getAttribute("aria-disabled") === "true"
+    || element.closest("[inert]") !== null
+  );
 }
 
 function getInteractiveElements(): Element[] {
   return Array.from(document.querySelectorAll(INTERACTIVE_SELECTOR))
-    .filter((element) => {
-      const style = window.getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden";
-    })
+    .filter((element) => isVisible(element))
     .slice(0, 500);
 }
 
 function describeElement(element: Element, index: number): InteractiveElement {
-  return {
+  const item: InteractiveElement = {
+    ref: getElementRef(element),
     index,
     tag: element.tagName.toLowerCase(),
-    role: element.getAttribute("role"),
+    role: getImplicitRole(element),
     label: getAccessibleLabel(element),
-    disabled: ("disabled" in element && Boolean((element as HTMLButtonElement).disabled))
-      || element.getAttribute("aria-disabled") === "true"
+    text: (element instanceof HTMLElement ? element.innerText : element.textContent ?? "")
+      .trim().replace(/\s+/g, " ").slice(0, 240),
+    visible: true,
+    enabled: isEnabled(element)
   };
+  if (element instanceof HTMLInputElement) {
+    item.type = element.type;
+    item.name = element.name || undefined;
+    item.placeholder = element.placeholder || undefined;
+    if (["checkbox", "radio"].includes(element.type)) item.checked = element.checked;
+    item.required = element.required;
+  } else if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+    item.name = element.name || undefined;
+    item.placeholder = element instanceof HTMLTextAreaElement ? element.placeholder || undefined : undefined;
+    item.required = element.required;
+    if (element instanceof HTMLSelectElement) item.checked = undefined;
+  } else {
+    const name = element.getAttribute("name");
+    const placeholder = element.getAttribute("placeholder");
+    if (name) item.name = name;
+    if (placeholder) item.placeholder = placeholder;
+  }
+  if (element instanceof HTMLAnchorElement) item.href = element.href;
+  return item;
 }
 
 function createSnapshot(): PageSnapshot {
@@ -60,70 +138,109 @@ function createSnapshot(): PageSnapshot {
     url: location.href,
     title: document.title,
     text: (document.body?.innerText ?? "").slice(0, 30000),
+    capturedAt: new Date().toISOString(),
     interactiveElements: getInteractiveElements().map(describeElement)
   };
 }
 
-function getTarget(index: number): Element {
-  if (!Number.isInteger(index) || index < 0) throw new Error("The element index is invalid.");
-  const element = getInteractiveElements()[index];
-  if (!element) throw new Error("That element is no longer available. Take a fresh page snapshot.");
-  if (element.getAttribute("aria-disabled") === "true"
-    || ("disabled" in element && Boolean((element as HTMLButtonElement).disabled))) {
-    throw new Error("The selected element is disabled.");
+function getTarget(action: { elementRef?: string; elementIndex?: number }): Element {
+  let target: Element | undefined;
+  if (action.elementRef) {
+    target = getInteractiveElements().find((element) => getElementRef(element) === action.elementRef);
+  } else if (Number.isInteger(action.elementIndex) && (action.elementIndex ?? -1) >= 0) {
+    target = getInteractiveElements()[action.elementIndex as number];
+  } else {
+    throw new Error("A valid elementRef is required. Take a fresh page snapshot and use its ref.");
   }
-  return element;
+  if (!target || !target.isConnected) {
+    throw new Error("The referenced element is no longer available. Take a fresh page snapshot.");
+  }
+  if (!isVisible(target)) throw new Error("The referenced element is no longer visible.");
+  if (!isEnabled(target)) throw new Error("The referenced element is disabled.");
+  return target;
 }
 
-function executeAction(action: PageAction): void {
+function setNativeValue(target: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const prototype = target instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+  if (!setter) throw new Error("This field does not support text entry.");
+  setter.call(target, value);
+  target.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: value }));
+  target.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+}
+
+function executeAction(action: PageAction): PageActionResult {
+  let target: Element | undefined;
+  if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
+    target = getTarget(action);
+  }
+
   switch (action.kind) {
     case "click": {
-      const target = getTarget(action.elementIndex);
       if (!(target instanceof HTMLElement)) throw new Error("The selected element cannot be clicked.");
       target.click();
-      return;
+      return {
+        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified: true,
+        verification: "The click event was dispatched to the referenced visible, enabled element. Site-level completion is not implied.",
+        urlAfter: location.href
+      };
     }
     case "type": {
-      const target = getTarget(action.elementIndex);
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-        if (target instanceof HTMLInputElement && ["button", "submit", "reset", "checkbox", "radio", "file"].includes(target.type)) {
+        if (target instanceof HTMLInputElement && ["button", "submit", "reset", "checkbox", "radio", "file", "hidden"].includes(target.type)) {
           throw new Error("Text entry is not supported for this input type.");
         }
         target.focus();
-        if (action.clearFirst !== false) target.value = "";
-        target.value += action.value;
-        target.dispatchEvent(new Event("input", { bubbles: true }));
-        target.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
+        const nextValue = action.clearFirst === false ? target.value + action.value : action.value;
+        setNativeValue(target, nextValue);
+        const verified = target.value === nextValue;
+        return {
+          kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified,
+          verification: verified ? "The field value matches the requested text after input events." : "Input events were dispatched, but the field value did not match.",
+          urlAfter: location.href
+        };
       }
       if (target instanceof HTMLElement && target.isContentEditable) {
         target.focus();
         if (action.clearFirst !== false) target.textContent = "";
         target.textContent = (target.textContent ?? "") + action.value;
-        target.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: action.value }));
-        return;
+        target.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: action.value }));
+        const verified = target.textContent === (action.clearFirst === false ? (target.textContent ?? "").slice(0, -action.value.length) + action.value : action.value);
+        return {
+          kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified,
+          verification: "Text was written and an input event was dispatched to the contenteditable element.",
+          urlAfter: location.href
+        };
       }
-      throw new Error("The selected element does not accept text.");
+      throw new Error("The referenced element does not accept text.");
     }
     case "select": {
-      const target = getTarget(action.elementIndex);
-      if (!(target instanceof HTMLSelectElement)) throw new Error("The selected element is not a dropdown.");
+      if (!(target instanceof HTMLSelectElement)) throw new Error("The referenced element is not a dropdown.");
       const option = Array.from(target.options).find((item) => item.value === action.value || item.label === action.value);
-      if (!option) throw new Error("No dropdown option matches the supplied value.");
+      if (!option) throw new Error("No dropdown option matches the supplied value or label.");
       target.value = option.value;
-      target.dispatchEvent(new Event("input", { bubbles: true }));
-      target.dispatchEvent(new Event("change", { bubbles: true }));
-      return;
+      target.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      target.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      const verified = target.value === option.value;
+      return {
+        kind: action.kind, targetRef: getElementRef(target), dispatched: true, verified,
+        verification: verified ? "The dropdown value matches the requested option." : "The change event was dispatched, but the selected value could not be verified.",
+        urlAfter: location.href
+      };
     }
     case "scroll": {
       const amount = Math.max(100, Math.min(action.amount ?? 600, 2000));
-      if (action.elementIndex !== undefined) {
-        const target = getTarget(action.elementIndex);
+      if (target) {
         target.scrollBy({ top: action.direction === "down" ? amount : -amount, behavior: "instant" });
       } else {
         window.scrollBy({ top: action.direction === "down" ? amount : -amount, behavior: "instant" });
       }
-      return;
+      return {
+        kind: action.kind, ...(target ? { targetRef: getElementRef(target) } : {}),
+        dispatched: true, verified: true,
+        verification: "The scroll command was issued to the page or referenced element.",
+        urlAfter: location.href
+      };
     }
   }
 }
@@ -134,8 +251,8 @@ chrome.runtime.onMessage.addListener(
       if (message.type === "CONTENT_GET_SNAPSHOT") {
         sendResponse({ ok: true, snapshot: createSnapshot() });
       } else if (message.type === "CONTENT_EXECUTE_ACTION") {
-        executeAction(message.action);
-        sendResponse({ ok: true, executed: true });
+        const result = executeAction(message.action);
+        sendResponse({ ok: true, executed: true, result });
       }
     } catch (error) {
       sendResponse({
