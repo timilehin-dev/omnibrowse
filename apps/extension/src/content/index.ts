@@ -178,6 +178,7 @@ function waitForCondition(action: Extract<PageAction, { kind: "wait" }>): Promis
   const timeoutMs = Math.max(100, Math.min(action.timeoutMs ?? 3000, 10000));
   if (action.condition === "element-visible" || action.condition === "element-hidden") {
     if (!action.elementRef) return Promise.reject(new Error("An elementRef is required for this wait condition."));
+    if (!refElements.has(action.elementRef)) return Promise.reject(new Error("Unknown elementRef. Take a fresh page snapshot before waiting on an element."));
   } else if (!action.value?.trim()) {
     return Promise.reject(new Error("A non-empty value is required for this wait condition."));
   }
@@ -205,10 +206,12 @@ function waitForCondition(action: Extract<PageAction, { kind: "wait" }>): Promis
     let settled = false;
     const observer = new MutationObserver(check);
     const timeout = window.setTimeout(() => finish(new Error(`Timed out after ${timeoutMs}ms waiting for ${action.condition}.`)), timeoutMs);
+    const poll = window.setInterval(check, 100);
 
     function cleanup(): void {
       observer.disconnect();
       window.clearTimeout(timeout);
+      window.clearInterval(poll);
       window.removeEventListener("hashchange", check);
       window.removeEventListener("popstate", check);
     }
