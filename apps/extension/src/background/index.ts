@@ -5,6 +5,7 @@ import { parseWorkflowExport } from "../shared/workflow-io";
 import { listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile, createWorkspaceDirectory, deleteWorkspaceFile } from "../shared/workspace";
 import { createOpenAICompatibleClient, type ChatMessage } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
+import { AGENT_CAPABILITIES } from "../ai/capabilities";
 import { assessBrowserOperationRisk, assessPageActionRisk } from "../ai/agent-policy";
 import { createAgentTask, recoverAgentTasks, transitionAgentTask, upsertAgentTask, AGENT_TASKS_KEY, AGENT_TASK_LIMIT, type AgentTaskRecord } from "../ai/agent-task";
 import { appendAgentJournalEvent, appendAgentPlan, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns, AGENT_JOURNAL_KEY, AGENT_JOURNAL_LIMIT, type AgentJournalRecord } from "../shared/agent-journal";
@@ -480,6 +481,10 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
   };
 
   switch (name) {
+    case "browser.get_capabilities": {
+      const [workspace, downloadsEnabled] = await Promise.all([getWorkspaceStatus(), chrome.permissions.contains({ permissions: ["downloads"] })]);
+      return { capabilities: AGENT_CAPABILITIES, availability: { workspace, downloadsEnabled, screenshot: true, networkInspection: true, nativeBridge: nativeBridgeStatus.connected } };
+    }
     case "browser.list_tabs": {
       const [tabs, focused] = await Promise.all([chrome.tabs.query({}), chrome.windows.getLastFocused()]);
       return tabs.map((tab) => safeTabForModel(toTabSummary(tab, focused.id))).filter(Boolean);
