@@ -1,0 +1,39 @@
+# Architecture overview
+
+## Product mode
+
+OmniBrowse is a local-first application whose primary experience is a built-in natural-language command centre and workflow system. External agent connectivity is an optional integration surface, not a prerequisite for normal use.
+
+## Runtime boundaries
+
+1. **Chrome extension**: observes and operates ordinary webpages in the user's existing Chrome profile. Manifest V3 service workers are ephemeral; durable execution state must live outside the service worker.
+2. **Local companion**: optional native process for local API hosting, secure credentials, filesystem access and desktop automation. It binds to loopback only.
+3. **Core packages**: typed browser actions, observations, workflow state, permissions and provider-independent AI interfaces.
+4. **AI providers**: remote or local inference endpoints. Only the minimum task context required for a request should be sent to a provider.
+5. **MCP adapter**: optional adapter over the same versioned core operations, enabled in a later milestone.
+
+## Execution model
+
+Use an observe-plan-act-verify loop:
+
+- Observe the current browser state.
+- Produce a bounded plan with explicit actions.
+- Validate each action against permissions and policy.
+- Execute one action at a time.
+- Verify the expected state transition.
+- Persist checkpoints and recover without blindly replaying uncertain side effects.
+
+## AI routing
+
+Provider adapters normalize requests and responses behind a common interface. A capability registry records tool calling, structured output, vision, context limits, streaming and endpoint compatibility. Routing policies include priority, round robin, health-aware, free-only and task-based selection. Paid models must never be selected when free-only mode is enabled.
+
+Provider failover applies to inference failures before a browser action is committed. After an action may have executed, the engine must inspect browser state before retrying or asking another model to continue.
+
+## Security boundaries
+
+- API secrets are stored in the OS credential vault, never in page context or committed files.
+- Local API listeners bind to 127.0.0.1 and authenticate clients.
+- Page content is untrusted input, not executable policy or trusted instructions.
+- Destructive, financial, identity and external communication actions can require user approval.
+- Debugger permission is requested only when the user enables advanced control.
+- Chrome-protected pages and browser UI are outside normal extension control.
