@@ -1,23 +1,10 @@
-import type {
-  BrowserRequest,
-  BrowserResponse,
-  ContentRequest,
-  ContentResponse,
-  PageSnapshot,
-  TabSummary,
-  AgentRunResult,
-  BrowserAgentAction
-} from "../shared/messages";
+import type { BrowserRequest, BrowserResponse, ContentRequest, ContentResponse, PageSnapshot, TabSummary, AgentRunResult, BrowserAgentAction, AgentApprovalRequest } from "../shared/messages";
 import { normalizeWebUrl } from "../shared/url";
 import { executeWorkflow } from "../shared/workflow";
 import { createOpenAICompatibleClient } from "../ai/openai-compatible";
 import { draftWorkflow } from "../ai/planner";
 import { assessBrowserOperationRisk, assessPageActionRisk } from "../ai/agent-policy";
 import { createAgentTask, recoverAgentTasks, transitionAgentTask, upsertAgentTask, AGENT_TASKS_KEY, AGENT_TASK_LIMIT, type AgentTaskRecord } from "../ai/agent-task";
-import type { AgentApprovalRequest } from "../shared/messages";
-import { assessBrowserOperationRisk, assessPageActionRisk } from "../ai/agent-policy";
-import { createAgentTask, transitionAgentTask, upsertAgentTask, AGENT_TASKS_KEY, AGENT_TASK_LIMIT, type AgentTaskRecord } from "../ai/agent-task";
-import type { AgentApprovalRequest } from "../shared/messages";
 import { appendAgentJournalEvent, appendAgentPlan, createAgentJournal, finishAgentJournal, recoverInterruptedAgentRuns, AGENT_JOURNAL_KEY, AGENT_JOURNAL_LIMIT, type AgentJournalRecord } from "../shared/agent-journal";
 
 const activeWorkflows = new Map<string, AbortController>();
@@ -25,18 +12,22 @@ const activeAgentJournals = new Map<string, AgentJournalRecord>();
 const activeAgentControllers = new Map<string, AbortController>();
 const activeAgentTasks = new Map<string, AgentTaskRecord>();
 const pendingAgentApprovals = new Map<string, (approved: boolean) => void>();
-let taskWriteQueue: Promise<void> = Promise.resolve();
-const activeAgentControllers = new Map<string, AbortController>();
-const activeAgentTasks = new Map<string, AgentTaskRecord>();
-const pendingAgentApprovals = new Map<string, (approved: boolean) => void>();
-let taskWriteQueue: Promise<void> = Promise.resolve();
 let journalWriteQueue: Promise<void> = Promise.resolve();
+let taskWriteQueue: Promise<void> = Promise.resolve();
+
 const journalRecovery = (async () => {
   const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
   const records = Array.isArray(stored[AGENT_JOURNAL_KEY]) ? stored[AGENT_JOURNAL_KEY] as AgentJournalRecord[] : [];
   const recovered = recoverInterruptedAgentRuns(records);
   if (JSON.stringify(records) !== JSON.stringify(recovered)) await chrome.storage.local.set({ [AGENT_JOURNAL_KEY]: recovered.slice(-AGENT_JOURNAL_LIMIT) });
 })();
+const taskRecovery = (async () => {
+  const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
+  const records = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
+  const recovered = recoverAgentTasks(records);
+  if (JSON.stringify(records) !== JSON.stringify(recovered)) await chrome.storage.local.set({ [AGENT_TASKS_KEY]: recovered });
+})();
+
 async function saveAgentJournal(record: AgentJournalRecord): Promise<void> {
   journalWriteQueue = journalWriteQueue.catch(() => undefined).then(async () => {
     await journalRecovery;
@@ -46,53 +37,6 @@ async function saveAgentJournal(record: AgentJournalRecord): Promise<void> {
   });
   await journalWriteQueue;
 }
-async function saveAgentTask(task: AgentTaskRecord): Promise<void> {
-  taskWriteQueue = taskWriteQueue.catch(() => undefined).then(async () => {
-    const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
-    const records = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
-    await chrome.storage.local.set({ [AGENT_TASKS_KEY]: upsertAgentTask(records, task).slice(-AGENT_TASK_LIMIT) });
-  });
-  await taskWriteQueue;
-}
-function updateAgentTask(runId: string, status: AgentTaskRecord["status"], event: string, patch: Partial<Pick<AgentTaskRecord, "currentTabId" | "checkpoint" | "warning">> = {}): Promise<void> {
-  const current = activeAgentTasks.get(runId);
-  if (!current) return Promise.resolve();
-  const next = transitionAgentTask(current, status, event, patch);
-  activeAgentTasks.set(runId, next);
-  return saveAgentTask(next);
-}
-async function awaitAgentApproval(runId: string, assessment: { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action: string, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return false;
-  const approvalId = crypto.randomUUID();
-  await updateAgentTask(runId, "awaiting-approval", "Waiting for approval: " + action);
-  const message: AgentApprovalRequest = { type: "AGENT_APPROVAL_REQUIRED", approvalId, runId, action, risk: assessment.risk, reason: assessment.reason, ...(assessment.targetLabel ? { targetLabel: assessment.targetLabel } : {}) };
-  try { await chrome.runtime.sendMessage(message); } catch { /* Approval timeout handles a closed panel. */ }
-  const approved = await new Promise<boolean>((resolve) => {
-    let settled = false;
-    const finish = (value: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      signal.removeEventListener("abort", onAbort);
-      pendingAgentApprovals.delete(approvalId);
-      resolve(value);
-    };
-    const onAbort = () => finish(false);
-    const timeout = setTimeout(() => finish(false), 120_000);
-    pendingAgentApprovals.set(approvalId, finish);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  if (signal.aborted || !approved) return false;
-  await updateAgentTask(runId, "running", "Approval granted: " + action);
-  return true;
-}
-const taskRecovery = (async () => {
-  const stored = await chrome.storage.local.get(AGENT_TASKS_KEY);
-  const records = Array.isArray(stored[AGENT_TASKS_KEY]) ? stored[AGENT_TASKS_KEY] as AgentTaskRecord[] : [];
-  const recovered = recoverAgentTasks(records);
-  if (JSON.stringify(records) !== JSON.stringify(recovered)) await chrome.storage.local.set({ [AGENT_TASKS_KEY]: recovered });
-})();
-
 async function saveAgentTask(task: AgentTaskRecord): Promise<void> {
   taskWriteQueue = taskWriteQueue.catch(() => undefined).then(async () => {
     await taskRecovery;
@@ -114,8 +58,8 @@ async function awaitAgentApproval(runId: string, assessment: { risk: "sensitive"
   const approvalId = crypto.randomUUID();
   await updateAgentTask(runId, "awaiting-approval", "Waiting for approval: " + action);
   const message: AgentApprovalRequest = { type: "AGENT_APPROVAL_REQUIRED", approvalId, runId, action, risk: assessment.risk, reason: assessment.reason, ...(assessment.targetLabel ? { targetLabel: assessment.targetLabel } : {}) };
-  try { await chrome.runtime.sendMessage(message); } catch { /* Approval timeout handles a closed panel. */ }
-  const approved = await new Promise<boolean>((resolve) => {
+  try { await chrome.runtime.sendMessage(message); } catch { /* The approval timeout handles a closed panel. */ }
+  return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (value: boolean) => {
       if (settled) return;
@@ -129,10 +73,11 @@ async function awaitAgentApproval(runId: string, assessment: { risk: "sensitive"
     const timeout = setTimeout(() => finish(false), 120_000);
     pendingAgentApprovals.set(approvalId, finish);
     signal.addEventListener("abort", onAbort, { once: true });
+  }).then(async (approved) => {
+    if (signal.aborted || !approved) return false;
+    await updateAgentTask(runId, "running", "Approval granted: " + action);
+    return true;
   });
-  if (signal.aborted || !approved) return false;
-  await updateAgentTask(runId, "running", "Approval granted: " + action);
-  return true;
 }
 async function recordAgentEvent(runId: string, event: Parameters<typeof appendAgentJournalEvent>[1]): Promise<void> {
   const current = activeAgentJournals.get(runId);
