@@ -66,7 +66,7 @@ async function mcpRequest(method, params = {}, extraHeaders = {}) {
     "mcp-method": method,
     ...extraHeaders
   };
-  if (method === "tools/call" && typeof params.name === "string") headers["mcp-name"] = params.name;
+  if (method === "tools/call" && typeof params.name === "string" && !("mcp-name" in extraHeaders)) headers["mcp-name"] = params.name;
   return fetch(endpoint + "/mcp", {
     method: "POST",
     headers,
