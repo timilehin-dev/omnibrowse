@@ -51,6 +51,7 @@ export type PageAction =
   | ({ kind: "click" } & ElementTarget)
   | ({ kind: "type"; value: string; clearFirst?: boolean } & ElementTarget)
   | ({ kind: "select"; value: string } & ElementTarget)
+  | { kind: "press"; key: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; elementRef?: string; elementIndex?: number }
   | { kind: "scroll"; direction: "up" | "down"; amount?: number; elementRef?: string; elementIndex?: number };
 
 export type BrowserRequest =
