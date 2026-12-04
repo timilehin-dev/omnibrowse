@@ -38,6 +38,7 @@ Browser-level operations go in browserActions:
 - {"kind":"close-tab","tabId":123} (only on explicit user request)
 - {"kind":"list-downloads"}
 - {"kind":"capture-screenshot"} (only when visual inspection is useful; the configured model must support image inputs)
+- {"kind":"inspect-network","durationMs":4000} (only when the user asks for network inspection)
 - {"kind":"download-file","url":"https://example.com/report.pdf","filename":"report.pdf"} (only when the user asks to download a file)
 Use only tab IDs in browserTabs. Close tabs only when the user explicitly asks for that specific tab to be closed. Only HTTP and HTTPS URLs are allowed.
 
@@ -119,6 +120,7 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
     if (item.kind === "list-tabs") return { kind: "list-tabs" };
     if (item.kind === "list-downloads") return { kind: "list-downloads" };
     if (item.kind === "capture-screenshot") return { kind: "capture-screenshot" };
+    if (item.kind === "inspect-network") return { kind: "inspect-network", ...(typeof item.durationMs === "number" ? { durationMs: Math.max(1000, Math.min(10_000, Math.round(item.durationMs))) } : {}) };
     if (item.kind === "download-file") {
       if (item.filename !== undefined && (typeof item.filename !== "string" || item.filename.length > 180 || /[\\/]/.test(item.filename))) throw new Error("The download filename must be a simple filename without path separators.");
       return { kind: "download-file", url: safeHttpUrl(item.url), ...(typeof item.filename === "string" ? { filename: item.filename } : {}) };
