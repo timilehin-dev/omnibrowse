@@ -151,7 +151,7 @@ export type ContentRequest =
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult | AgentTaskSummary[] }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult | { tasks: AgentTaskSummary[] } }
   | { ok: false; error: string };
 
 export type ContentResponse =
