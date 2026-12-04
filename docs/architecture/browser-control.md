@@ -104,6 +104,16 @@ The extension currently declares `tabs`, `activeTab`, `scripting` and `storage`.
 
 The `tabs` permission exposes sensitive tab metadata to the extension. It does not itself grant DOM access to every page; DOM access follows Chrome's host-permission and content-script model.
 
+## Conversational agent runtime
+
+The side panel sends `AI_RUN_AGENT` requests to the background service worker. The agent runs up to four reasoning rounds. Each round gathers a fresh snapshot of the current target tab and a bounded list of browser tabs, asks the configured model for a typed plan, executes permitted browser operations, and feeds structured results back into the next model request. The loop ends when the model returns no more operations, an execution fails, or the four-round limit is reached.
+
+AI plans can invoke these browser-level operations without exposing a tool palette in the UI: list tabs, create a tab, navigate a known tab, activate a known tab, reload, go back and go forward. Tab IDs must exist in the current tab inventory. URLs are restricted to HTTP/HTTPS and URLs containing credentials are rejected. Tab URLs sent to the model are redacted to origin and path; query strings and fragments are not included. Closing tabs is intentionally not exposed to the agent.
+
+Page-level operations use the existing validated workflow schema and current-document element references. When a browser operation changes the active target tab or navigates the current tab, the agent takes a fresh snapshot on the next round rather than reusing old element references. This is bounded observe-act-observe orchestration, not an unrestricted script executor.
+
+The current runtime does not yet provide per-action approval dialogs, an in-panel stop button, retries for every navigation race, durable in-flight recovery after service-worker termination, or automatic recovery from unsupported pages. The four-round cap limits runaway loops but does not replace action-specific approvals. Users should not ask the agent to perform sensitive actions such as payments, purchases, account changes or external communications until those approval safeguards are implemented.
+
 ## Known limitations before agent automation
 
 - Stable refs are document-lifetime node identities, not durable selectors across reloads or framework node replacement.
