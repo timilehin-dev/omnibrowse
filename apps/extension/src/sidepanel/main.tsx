@@ -47,7 +47,7 @@ function SidePanel() {
 
   async function refreshAgentTasks() {
     const result = await request({ type: "AI_GET_TASKS" });
-    if (result.ok && Array.isArray(result.data)) setRecoverableTasks(result.data as AgentTaskSummary[]);
+    if (result.ok && !Array.isArray(result.data) && "tasks" in result.data) setRecoverableTasks(result.data.tasks);
   }
 
   const persistMessages = React.useCallback(async (next: ChatMessage[]) => {
