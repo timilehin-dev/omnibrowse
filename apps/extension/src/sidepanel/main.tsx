@@ -136,12 +136,24 @@ function SidePanel() {
       }));
       const planned = await request({
         type: "AI_DRAFT_WORKFLOW", tabId: activeTab.id, endpoint: endpoint.trim(),
-        model: model.trim(), apiKey, instruction, history
+        model: model.trim(), apiKey, instruction, history, chatMode: true
       });
       if (!planned.ok) throw new Error(planned.error);
       if (Array.isArray(planned.data) || !isDraft(planned.data)) throw new Error("The AI returned an invalid task plan.");
 
-      setStatus(`Executing ${planned.data.steps.length} browser actions…`);
+      const plannedDraft = planned.data as Draft & { response?: string };
+      if (plannedDraft.steps.length === 0) {
+        const assistantMessage: ChatMessage = {
+          id: crypto.randomUUID(), role: "assistant",
+          content: plannedDraft.response || "I can help with that.",
+          createdAt: new Date().toISOString(), tabTitle: activeTab.title, tabUrl: activeTab.url
+        };
+        await persistMessages([...nextMessages, assistantMessage]);
+        setStatus("Response ready");
+        return;
+      }
+
+      setStatus(`Executing ${plannedDraft.steps.length} browser actions…`);
       const executed = await request({
         type: "BROWSER_RUN_WORKFLOW",
         tabId: activeTab.id,
@@ -152,7 +164,7 @@ function SidePanel() {
       if (Array.isArray(executed.data) || !("runId" in executed.data)) throw new Error("Chrome returned an invalid execution result.");
       const run = executed.data as WorkflowRunResult;
       const assistantMessage: ChatMessage = {
-        id: crypto.randomUUID(), role: "assistant", content: formatRun(run),
+        id: crypto.randomUUID(), role: "assistant", content: [plannedDraft.response, formatRun(run)].filter(Boolean).join("\n\n"),
         createdAt: new Date().toISOString(), tabTitle: activeTab.title, tabUrl: activeTab.url, run
       };
       await persistMessages([...nextMessages, assistantMessage]);
