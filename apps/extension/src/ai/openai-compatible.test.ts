@@ -35,7 +35,8 @@ describe("OpenAI-compatible client", () => {
       model: "model"
     }, fetchMock);
     await client.complete([{ role: "user", content: "Hi" }]);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.com/custom/chat/completions");
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.example.com/custom/chat/completions");
   });
 
   it("rejects insecure remote endpoints and URL-embedded credentials", () => {
