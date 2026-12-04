@@ -31,7 +31,8 @@ describe("validateWorkflowSteps", () => {
       { id: "extract", action: { kind: "extract", field: "text", elementRef: "ob-1" }, saveAs: "bad-name" }
     ])).toThrow("invalid saveAs");
   });
-\n  it("rejects duplicate step ids", () => {
+
+  it("rejects duplicate step ids", () => {
     expect(() => validateWorkflowSteps([
       { id: "same", action: click },
       { id: "same", action: click }
@@ -107,7 +108,8 @@ describe("executeWorkflow", () => {
     expect(summary.steps[0]?.error).toContain('variable "missing" is not defined');
     expect(execute).not.toHaveBeenCalled();
   });
-\n  it("honours cancellation between steps", async () => {
+
+  it("honours cancellation between steps", async () => {
     const controller = new AbortController();
     const execute = vi.fn(async () => {
       controller.abort();
