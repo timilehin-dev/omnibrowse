@@ -150,6 +150,23 @@ test("forwards MCP tool calls to the extension", async () => {
   assert.deepEqual(body.result.structuredContent, { tabs: [{ id: 7 }] });
 });
 
+test("propagates a disconnected MCP client as a cancellation to the extension", async () => {
+  const controller = new AbortController();
+  const request = fetch(endpoint + "/mcp", {
+    method: "POST",
+    signal: controller.signal,
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "browser.list_tabs" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 777, method: "tools/call", params: { name: "browser.list_tabs", arguments: {}, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } })
+  }).catch(() => undefined);
+  const forwarded = await nextMessage();
+  assert.equal(forwarded.type, "TOOL_CALL");
+  controller.abort();
+  const cancelled = await nextMessage();
+  assert.equal(cancelled.type, "TOOL_CANCEL");
+  assert.equal(cancelled.requestId, forwarded.requestId);
+  await request;
+});
+
 test("returns screenshot results as MCP image content", async () => {
   const call = mcpRequest("tools/call", { name: "browser.capture_screenshot", arguments: {} });
   const forwarded = await nextMessage();
