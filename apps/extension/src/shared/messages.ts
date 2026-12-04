@@ -94,6 +94,18 @@ export type BrowserAgentAction =
   | { kind: "go-forward"; tabId: number }
   | { kind: "close-tab"; tabId: number };
 
+export type AgentTaskSummary = {
+  id: string;
+  task: string;
+  status: "queued" | "running" | "awaiting-approval" | "completed" | "partial" | "failed" | "cancelled" | "interrupted";
+  createdAt: string;
+  updatedAt: string;
+  currentTabId: number;
+  checkpoint: number;
+  lastEvent: string;
+  warning?: string;
+};
+
 export type AgentRunResult = {
   response: string;
   rounds: number;
@@ -120,7 +132,9 @@ export type BrowserRequest =
   | { type: "AI_DRAFT_WORKFLOW"; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }>; chatMode?: boolean }
   | { type: "AI_RUN_AGENT"; runId: string; tabId: number; endpoint: string; model: string; apiKey: string; instruction: string; history?: Array<{ role: "user" | "assistant"; content: string }> }
   | { type: "AI_CANCEL_AGENT"; runId: string }
-  | { type: "AI_APPROVAL_DECISION"; approvalId: string; approved: boolean };
+  | { type: "AI_APPROVAL_DECISION"; approvalId: string; approved: boolean }
+  | { type: "AI_GET_TASKS" }
+  | { type: "AI_RESUME_AGENT"; taskId: string; newRunId: string; endpoint: string; model: string; apiKey: string; history?: Array<{ role: "user" | "assistant"; content: string }> };
 
 export type AgentApprovalRequest = {
   type: "AGENT_APPROVAL_REQUIRED";
@@ -137,7 +151,7 @@ export type ContentRequest =
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
-  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult }
+  | { ok: true; data: TabSummary[] | TabSummary | PageSnapshot | PageActionResult | WorkflowRunResult | { executed: true } | { id: string; name: string; steps: WorkflowStep[]; updatedAt: string; response?: string } | AgentRunResult | AgentTaskSummary[] }
   | { ok: false; error: string };
 
 export type ContentResponse =
