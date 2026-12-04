@@ -43,9 +43,9 @@ Semantic risk detection is a defence-in-depth heuristic, not a proof that every 
 - Workflow variables and sequential workflow execution.
 - Visible screenshot capture for the active tab, passed to the configured provider as a multimodal image input. The model must support image inputs.
 - Recent download inspection and HTTP/HTTPS file downloads through Chrome's Downloads API.
-- Short-window network metadata inspection through Chrome DevTools Protocol. It captures request paths without query strings, methods, resource types, response status and MIME type. It does not collect request/response bodies, cookies or headers.
+- Recent network resource metadata inspection through the page Performance Resource Timing API. It reports URL paths without query strings, initiator types, durations, transfer sizes and protocol hints. It does not collect methods, status codes, request/response bodies, cookies or headers.
 
-Downloads and debugger permissions are optional and are requested by the user in settings. Screenshot and network tools operate only on the active tab in the focused Chrome window. Network inspection observes traffic after it begins; it does not silently reload a page.
+Downloads and Native Messaging permissions are optional and are requested by the user in settings. Network inspection uses the page Performance API and does not require debugger permission. Screenshot and network tools operate only on the active tab in the focused Chrome window. Network inspection observes traffic after it begins; it does not silently reload a page.
 
 ## Current limits
 
@@ -54,7 +54,7 @@ Downloads and debugger permissions are optional and are requested by the user in
 - Screenshot input depends on model/provider vision support.
 - Network inspection is a bounded observation window, not a full HAR recorder or historical network archive.
 - Downloads are initiated through Chrome and are not scanned or opened by OmniBrowse.
-- Arbitrary file-system access outside the user-selected workspace is not available. The native host does not grant unrestricted disk access.
-- External REST and MCP connectivity is provided by the authenticated native bridge. It currently implements the stateless MCP Streamable HTTP 2026-07-28 protocol and a local REST adapter.
+- File-system tools are scoped to the user-selected workspace folder. The native host does not grant unrestricted disk access. Workspace handles persist in IndexedDB; permissions may need to be re-authorized.
+- External REST and MCP connectivity is provided by the authenticated Windows Native Messaging bridge. It implements the stateless MCP Streamable HTTP 2026-07-28 protocol and a local REST adapter, and exposes the live capability registry.
 - No unattended execution of destructive actions. There is no mechanism for the model to bypass user approval.
 - Recovery re-plans from current state; it does not restore the exact hidden reasoning state of a provider session.
