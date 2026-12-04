@@ -41,6 +41,8 @@ export type TabSummary = {
   url: string;
   active: boolean;
   windowId: number;
+  /** True only when this tab belongs to Chrome's currently focused window. */
+  windowFocused?: boolean;
   favIconUrl?: string;
 };
 
@@ -89,7 +91,8 @@ export type BrowserAgentAction =
   | { kind: "activate-tab"; tabId: number }
   | { kind: "reload-tab"; tabId: number }
   | { kind: "go-back"; tabId: number }
-  | { kind: "go-forward"; tabId: number };
+  | { kind: "go-forward"; tabId: number }
+  | { kind: "close-tab"; tabId: number };
 
 export type AgentRunResult = {
   response: string;
