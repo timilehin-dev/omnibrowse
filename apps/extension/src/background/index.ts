@@ -347,7 +347,22 @@ async function runConversationalAgent(
       if (controller.signal.aborted) break;
       const browserRisk = assessBrowserOperationRisk(action.kind);
       if (browserRisk.requiresApproval) {
-        const approved = await awaitAgentApproval(request.runId, browserRisk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, controller.signal);
+        let approvalLabel = action.kind;
+        let approvalReason = browserRisk.reason;
+        if (action.kind === "workspace-write" || action.kind === "workspace-delete") {
+          approvalLabel += ": " + action.path;
+          if (action.kind === "workspace-write") approvalReason += " Preview: " + action.content.replace(/\s+/g, " ").slice(0, 160);
+        } else if (action.kind === "download-file") {
+          let source = "requested URL";
+          try { const parsed = new URL(action.url); source = parsed.host + parsed.pathname; } catch { /* Keep the generic label. */ }
+          approvalLabel += ": " + (action.filename || source);
+          approvalReason += " Source: " + source;
+        } else if (action.kind === "close-tab" || action.kind === "reload-tab") {
+          const targetTab = await chrome.tabs.get(action.tabId).catch(() => null);
+          if (targetTab?.title) approvalLabel += ": " + targetTab.title.slice(0, 100);
+        }
+        const approvalAssessment = { ...browserRisk, reason: approvalReason };
+        const approved = await awaitAgentApproval(request.runId, approvalAssessment as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, approvalLabel, controller.signal);
         if (!approved) { controller.abort(); break; }
       }
       await recordAgentEvent(request.runId, { phase: "browser-operation", status: "running", label: "Executing browser operation: " + action.kind, operation: action.kind, tabId: "tabId" in action ? action.tabId : currentTabId });
