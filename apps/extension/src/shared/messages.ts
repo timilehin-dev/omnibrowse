@@ -82,7 +82,7 @@ export type WorkflowRunResult = {
   variables: Record<string, string | number | boolean | null>;
 };
 
-export type AgentRunResult = {
+export type BrowserAgentAction =\n  | { kind: "list-tabs" }\n  | { kind: "create-tab"; url?: string; active?: boolean }\n  | { kind: "navigate-tab"; tabId: number; url: string }\n  | { kind: "activate-tab"; tabId: number }\n  | { kind: "reload-tab"; tabId: number }\n  | { kind: "go-back"; tabId: number }\n  | { kind: "go-forward"; tabId: number };\n\nexport type AgentRunResult = {
   response: string;
   rounds: number;
   runs: WorkflowRunResult[];
