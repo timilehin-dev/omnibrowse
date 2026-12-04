@@ -367,8 +367,18 @@ async function runConversationalAgent(
     const startedAt = new Date().toISOString();
     let stepIndex = 0;
     const summary = await executeWorkflow(plan.steps, async (action) => {
+      if (controller.signal.aborted) throw new Error("Agent task cancelled.");
       const step = plan.steps[stepIndex++];
       const stepId = step?.id ?? "unknown-step";
+      const actionSnapshot = await getSnapshotAfterNavigation(currentTabId);
+      const assessment = assessPageActionRisk(action, actionSnapshot);
+      if (assessment.requiresApproval) {
+        const approved = await awaitAgentApproval(request.runId, assessment as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, controller.signal);
+        if (!approved) { controller.abort(); throw new Error("Approval was declined or timed out. The agent stopped without performing this action."); }
+        const refreshed = await getSnapshotAfterNavigation(currentTabId);
+        if ("elementRef" in action && action.elementRef && !refreshed.interactiveElements.some((item) => item.ref === action.elementRef)) throw new Error("The target changed while approval was pending. Inspect the page again before continuing.");
+      }
+      await updateAgentTask(request.runId, "running", "Executing page step " + stepId, { checkpoint: stepIndex, currentTabId });
       await recordAgentEvent(request.runId, { phase: "page-step", status: "running", label: "Executing page action: " + action.kind, stepId, tabId: currentTabId });
       try {
         const result = await executePageAction(currentTabId, action);
