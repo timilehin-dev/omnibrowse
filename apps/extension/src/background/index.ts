@@ -356,7 +356,7 @@ async function runConversationalAgent(
           if (action.kind === "workspace-write") approvalReason += " Preview: " + action.content.replace(/\s+/g, " ").slice(0, 160);
         } else if (action.kind === "download-file") {
           let source = "requested URL";
-          try { const parsed = new URL(action.url); source = parsed.host + parsed.pathname; } catch { /* Keep the generic label. */ }
+          try { const parsed = new URL(downloadUrl); source = parsed.host + parsed.pathname; } catch { /* Keep the generic label. */ }
           approvalLabel += ": " + (action.filename || source);
           approvalReason += " Source: " + source;
         } else if (action.kind === "close-tab" || action.kind === "reload-tab") {
@@ -538,7 +538,7 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
     case "browser.go_forward": {
       const tab = await tabById(args.tabId);
       const action = name === "browser.go_back" ? { kind: "go-back", tabId: tab.id! } as const : { kind: "go-forward", tabId: tab.id! } as const;
-      return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
+      return JSON.parse((await executeAgentBrowserAction(downloadAction, activeTabId)).summary);
     }
     case "browser.close_tab": {
       const tab = await tabById(args.tabId);
@@ -613,12 +613,14 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
     }
     case "browser.download_file": {
       if (typeof args.url !== "string") throw new Error("A download URL is required.");
-      const action = { kind: "download-file", url: args.url, ...(typeof args.filename === "string" ? { filename: args.filename } : {}) } as BrowserAgentAction;
+      const downloadUrl = args.url;
+      const downloadFilename = typeof args.filename === "string" ? args.filename : undefined;
+      const downloadAction = { kind: "download-file", url: downloadUrl, ...(downloadFilename ? { filename: downloadFilename } : {}) } as const;
       return await withExternalTask(requestId, "External agent requested a file download", activeTabId, async (signal) => {
-        const risk = assessBrowserOperationRisk(action.kind);
+        const risk = assessBrowserOperationRisk(downloadAction.kind);
         let source = "requested URL";
         try { const parsed = new URL(action.url); source = parsed.host + parsed.pathname; } catch { /* Keep the generic source label. */ }
-        const approvalLabel = action.filename || source;
+        const approvalLabel = downloadFilename || source;
         const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), { ...risk, reason: risk.reason + " Source: " + source } as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "download-file: " + approvalLabel, signal);
         if (!approved) throw new Error("The user declined or did not approve the download.");
         if (signal.aborted) throw new Error("The download was cancelled before it started.");
@@ -644,13 +646,15 @@ async function executeExternalBridgeTool(name: string, rawArgs: unknown, request
     }
     case "workspace.write_file": {
       if (typeof args.path !== "string" || typeof args.content !== "string") throw new Error("Workspace write requires path and content.");
+      const workspacePath = args.path;
+      const workspaceContent = args.content;
       return await withExternalTask(requestId, "External agent requested a workspace file write", activeTabId, async (signal) => {
         const risk = assessBrowserOperationRisk("workspace-write");
-        const preview = args.content.replace(/\s+/g, " ").slice(0, 160);
-        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), { ...risk, reason: risk.reason + " Preview: " + preview } as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-write: " + args.path, signal);
+        const preview = workspaceContent.replace(/\s+/g, " ").slice(0, 160);
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), { ...risk, reason: risk.reason + " Preview: " + preview } as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "workspace-write: " + workspacePath, signal);
         if (!approved) throw new Error("The user declined or did not approve the workspace write.");
         if (signal.aborted) throw new Error("The workspace write was cancelled before it started.");
-        return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-write", path: args.path as string, content: args.content as string }, activeTabId)).summary);
+        return JSON.parse((await executeAgentBrowserAction({ kind: "workspace-write", path: workspacePath, content: workspaceContent }, activeTabId)).summary);
       });
     }
     case "workspace.delete_file": {
