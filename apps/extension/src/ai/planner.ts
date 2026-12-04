@@ -127,7 +127,7 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
     if (item.kind === "list-tabs") return { kind: "list-tabs" };
     if (item.kind === "list-downloads") return { kind: "list-downloads" };
     if (item.kind === "capture-screenshot") return { kind: "capture-screenshot" };
-    if (item.kind === "inspect-network") return { kind: "inspect-network", ...(typeof item.durationMs === "number" ? { durationMs: Math.max(1000, Math.min(10_000, Math.round(item.durationMs))) } : {}) };
+    if (item.kind === "inspect-network") return { kind: "inspect-network", ...(typeof item.durationMs === "number" ? { durationMs: Math.max(1000, Math.min(60_000, Math.round(item.durationMs))) } : {}) };
     if (item.kind === "workspace-list") return { kind: "workspace-list", path: normalizeWorkspacePath(item.path ?? "", true) };
     if (item.kind === "workspace-read") return { kind: "workspace-read", path: normalizeWorkspacePath(item.path) };
     if (item.kind === "workspace-write") {
