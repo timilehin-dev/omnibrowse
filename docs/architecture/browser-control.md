@@ -43,10 +43,11 @@ Before acting, the content script re-resolves the reference and checks that the 
 - Type: uses the native input/textarea value setter, dispatches composed input/change events, and verifies the resulting field value.
 - Select: selects an option by value or label, dispatches input/change events and verifies the selected value.
 - Scroll: issues a bounded scroll to the page or referenced element.
+- Keyboard press: dispatches synthetic `keydown` and `keyup` events to the referenced element or current focus target. Modifier keys are supported. This is not equivalent to trusted physical input; browser-reserved shortcuts and user-gesture-gated APIs may ignore it.
 
 Every successful action returns a structured result with action kind, target ref, dispatch status, verification status, a plain-language verification note and the resulting page URL. Verification is deliberately scoped: a click event is not proof that a purchase, submission, or other remote business operation succeeded.
 
-Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. The caller should take a new snapshot and verify visible page state after consequential actions.
+Framework-controlled forms differ. Native setters and standard events improve compatibility, but they cannot guarantee every framework's internal state updates. Keyboard events are synthetic and do not carry trusted user activation. The caller should take a new snapshot and verify visible page state after consequential actions.
 
 ## Message flow
 
@@ -82,6 +83,7 @@ The `tabs` permission exposes sensitive tab metadata to the extension. It does n
 - Light DOM only: shadow DOM and iframe traversal are not yet implemented.
 - Click verification confirms event dispatch only; site-level outcomes need a fresh observation and task-specific postcondition.
 - Framework-controlled form fields need broader compatibility testing.
+- Keyboard actions dispatch synthetic DOM events; they cannot reproduce all trusted physical keyboard input or browser-reserved shortcuts.
 - There is no autonomous planner, AI provider router, native companion or MCP server in this milestone.
 - Validate the extension in Chrome after building locally.
 
