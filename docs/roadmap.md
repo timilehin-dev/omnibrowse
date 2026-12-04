@@ -40,7 +40,11 @@
 - Manual testing of click, typing, selection, scrolling and other interaction actions is deferred until AI workflow generation is available, so these can be tested through AI-generated tasks.
 - Added versioned JSON workflow export for selected workflows or all saved workflows.
 - Added JSON import with format, workflow, step and action validation; a 1 MB file limit; collision-safe IDs and names; and no automatic execution on import.
-- Next: validate JSON import/export in Chrome, then add natural-language workflow drafting. Validate remaining interaction actions during AI integration.
+- JSON import/export automated tests pass. Chrome import/export validation remains to be completed.
+- Added a generic OpenAI-compatible Chat Completions client with endpoint validation, HTTPS/local HTTP restrictions, timeout, cancellation and normalized errors.
+- Added a natural-language planner that minimizes page context, validates generated workflows and rejects element references not present in the active snapshot.
+- Provider and planner have independent unit tests. They are not yet connected to popup settings or the workflow builder.
+- Next: integrate temporary API-key configuration and a draft/review interface. Validate click, typing, selection and scrolling through reviewed AI-generated workflows.
 
 ## Milestone 5 — Natural-language command centre
 - Local companion and authenticated loopback API.
