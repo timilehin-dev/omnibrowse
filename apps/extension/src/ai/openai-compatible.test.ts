@@ -11,7 +11,7 @@ function response(payload: unknown, status = 200): Response {
 describe("OpenAI-compatible client", () => {
   it("normalizes a base URL and sends a chat completion request", async () => {
     const fetchMock = vi.fn(async () => response({
-      choices: [{ message: { content: "  {\\"ok\\":true}  " } }]
+      choices: [{ message: { content: '{"ok":true}' } }]
     }));
     const client = createOpenAICompatibleClient({
       endpoint: "https://api.example.com/v1/",
