@@ -1,5 +1,3 @@
-import type { BrowserAgentAction, PageAction } from "../shared/messages";
-
 export type AgentCapability = {
   id: string;
   group: "browser" | "page";
