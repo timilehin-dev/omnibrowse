@@ -19,6 +19,13 @@
 - Click, type, select, scroll and keyboard actions.
 - Action verification and timeouts.
 
+## Workflow execution foundation — in progress
+- Sequential execution of typed page-action steps.
+- Per-step results and bounded workflow size.
+- Fail-fast behavior, optional continue-on-error and cancellation between steps.
+- Automated tests for validation, execution order, failure handling and cancellation.
+- Next: durable workflow history, checkpoints, retry policies, variables and conditional branches.
+
 ## Milestone 4 — Natural-language command centre
 - Local companion and authenticated loopback API.
 - Command interface and task state machine.
