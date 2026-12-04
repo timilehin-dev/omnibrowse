@@ -122,7 +122,8 @@ The runtime now waits for completed page loads, retries missing content-script r
 - Waits provide bounded observation primitives, not proof of a full business workflow or remote server-side persistence.
 - Framework-controlled form fields need broader compatibility testing.
 - Keyboard actions dispatch synthetic DOM events; they cannot reproduce all trusted physical keyboard input or browser-reserved shortcuts.
-- There is no autonomous planner, AI provider router, native companion or MCP server in this milestone.
+- The conversational planner currently uses one configured OpenAI-compatible endpoint/model per request; provider discovery, model/key rotation and capability-based routing are not yet implemented.
+- A native companion, authenticated local API and MCP server are future milestones.
 - Validate the extension in Chrome after building locally.
 
 ## Local validation
