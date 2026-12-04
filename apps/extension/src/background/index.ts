@@ -457,6 +457,155 @@ async function runConversationalAgent(
   };
 }
 
+async function withExternalTask<T>(requestId: string, description: string, tabId: number, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const runId = "external-" + requestId.slice(0, 100);
+  const controller = new AbortController();
+  const task = transitionAgentTask(createAgentTask(runId, description, tabId), "running", "External agent tool call started");
+  activeAgentControllers.set(runId, controller);
+  activeAgentTasks.set(runId, task);
+  await saveAgentTask(task);
+  try {
+    const result = await operation(controller.signal);
+    await updateAgentTask(runId, "completed", "External agent tool call completed", { currentTabId: tabId, checkpoint: 1 });
+    return result;
+  } catch (error) {
+    const current = activeAgentTasks.get(runId);
+    if (current) await updateAgentTask(runId, controller.signal.aborted || current.status === "awaiting-approval" ? "cancelled" : "failed", error instanceof Error ? error.message.slice(0, 250) : "External tool call failed");
+    throw error;
+  } finally {
+    activeAgentControllers.delete(runId);
+    activeAgentTasks.delete(runId);
+  }
+}
+
+async function executeExternalBridgeTool(name: string, rawArgs: unknown, requestId: string): Promise<unknown> {
+  const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (active?.id === undefined) throw new Error("No active browser tab is available.");
+  const activeTabId = active.id;
+  const tabById = async (value: unknown) => {
+    if (typeof value !== "number" || !Number.isInteger(value)) throw new Error("A valid tabId is required.");
+    const tab = await chrome.tabs.get(value);
+    if (tab.id === undefined) throw new Error("The requested browser tab is unavailable.");
+    return tab;
+  };
+
+  switch (name) {
+    case "browser.list_tabs": {
+      const [tabs, focused] = await Promise.all([chrome.tabs.query({}), chrome.windows.getLastFocused()]);
+      return tabs.map((tab) => safeTabForModel(toTabSummary(tab, focused.id))).filter(Boolean);
+    }
+    case "browser.create_tab": {
+      const url = typeof args.url === "string" ? normalizeWebUrl(args.url) : undefined;
+      const tab = await chrome.tabs.create({ active: typeof args.active === "boolean" ? args.active : true, ...(url ? { url } : {}) });
+      return safeTabForModel(toTabSummary(tab));
+    }
+    case "browser.navigate_tab": {
+      await tabById(args.tabId);
+      if (typeof args.url !== "string") throw new Error("A navigation URL is required.");
+      const tab = await chrome.tabs.update(args.tabId as number, { url: normalizeWebUrl(args.url) });
+      return safeTabForModel(toTabSummary(tab));
+    }
+    case "browser.activate_tab": {
+      const tab = await tabById(args.tabId);
+      const activated = await chrome.tabs.update(tab.id!, { active: true });
+      await chrome.windows.update(activated.windowId, { focused: true });
+      return safeTabForModel(toTabSummary(activated));
+    }
+    case "browser.get_snapshot": {
+      const tab = await tabById(args.tabId);
+      return await getSnapshotAfterNavigation(tab.id!);
+    }
+    case "browser.page_action": {
+      const tab = await tabById(args.tabId);
+      if (!args.action || typeof args.action !== "object" || Array.isArray(args.action)) throw new Error("A typed page action is required.");
+      const action = args.action as PageAction;
+      const isExtract = action.kind === "extract";
+      const candidate = {
+        id: "external-workflow",
+        name: "External agent page action",
+        updatedAt: new Date().toISOString(),
+        steps: [{ id: "external-action", action, ...(isExtract ? { saveAs: "extractedValue" } : {}) }]
+      };
+      const [workflow] = parseWorkflowExport({ format: "omnibrowse-workflows", version: 1, exportedAt: new Date().toISOString(), workflows: [candidate] });
+      if (!workflow) throw new Error("The external page action failed workflow validation.");
+      return await withExternalTask(requestId, "External agent page action: " + action.kind, tab.id!, async (signal) => {
+        const result = await executeWorkflow(workflow.steps, async (pageAction) => {
+          const snapshot = await getSnapshotAfterNavigation(tab.id!);
+          const assessment = assessPageActionRisk(pageAction, snapshot);
+          if (assessment.requiresApproval) {
+            const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), assessment as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, pageAction.kind, signal);
+            if (!approved) throw new Error("The user declined or did not approve this action.");
+          }
+          return executePageAction(tab.id!, pageAction);
+        }, signal);
+        return result;
+      });
+    }
+    case "browser.capture_screenshot": {
+      const outcome = await executeAgentBrowserAction({ kind: "capture-screenshot" }, activeTabId);
+      return { captured: true, imageDataUrl: outcome.screenshotDataUrl };
+    }
+    case "browser.list_downloads": {
+      return JSON.parse((await executeAgentBrowserAction({ kind: "list-downloads" }, activeTabId)).summary);
+    }
+    case "browser.download_file": {
+      if (typeof args.url !== "string") throw new Error("A download URL is required.");
+      const action = { kind: "download-file", url: args.url, ...(typeof args.filename === "string" ? { filename: args.filename } : {}) } as BrowserAgentAction;
+      return await withExternalTask(requestId, "External agent requested a file download", activeTabId, async (signal) => {
+        const risk = assessBrowserOperationRisk(action.kind);
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, action.kind, signal);
+        if (!approved) throw new Error("The user declined or did not approve the download.");
+        return JSON.parse((await executeAgentBrowserAction(action, activeTabId)).summary);
+      });
+    }
+    case "browser.inspect_network": {
+      const durationMs = typeof args.durationMs === "number" ? Math.max(1000, Math.min(10_000, args.durationMs)) : 4000;
+      return await withExternalTask(requestId, "External agent requested network inspection", activeTabId, async (signal) => {
+        const risk = assessBrowserOperationRisk("inspect-network");
+        const approved = await awaitAgentApproval("external-" + requestId.slice(0, 100), risk as { risk: "sensitive" | "destructive"; reason: string; targetLabel?: string }, "inspect-network", signal);
+        if (!approved) throw new Error("The user declined or did not approve network inspection.");
+        return JSON.parse((await executeAgentBrowserAction({ kind: "inspect-network", durationMs }, activeTabId)).summary);
+      });
+    }
+    default:
+      throw new Error("The requested external agent tool is not registered.");
+  }
+}
+
+async function connectNativeBridge(): Promise<NativeBridgeStatus> {
+  if (nativeBridgePort && nativeBridgeStatus.connected) return nativeBridgeStatus;
+  const allowed = await chrome.permissions.contains({ permissions: ["nativeMessaging"] });
+  if (!allowed) throw new Error("Native Messaging permission is not enabled. Enable it from OmniBrowse settings first.");
+  const port = chrome.runtime.connectNative("com.omnibrowse.bridge");
+  nativeBridgePort = port;
+  return await new Promise<NativeBridgeStatus>((resolve, reject) => {
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (!settled) { settled = true; port.disconnect(); reject(new Error("Native host did not start. Check that the Windows native host is installed and Chrome was restarted.")); }
+    }, 10_000);
+    port.onMessage.addListener((message: Record<string, unknown>) => {
+      if (message.type === "READY" && typeof message.endpoint === "string" && typeof message.token === "string") {
+        nativeBridgeStatus = { connected: true, endpoint: message.endpoint, token: message.token, ...(typeof message.version === "string" ? { version: message.version } : {}) };
+        if (!settled) { settled = true; clearTimeout(timeout); resolve(nativeBridgeStatus); }
+        return;
+      }
+      if (message.type === "TOOL_CALL" && typeof message.requestId === "string" && typeof message.name === "string") {
+        void executeExternalBridgeTool(message.name, message.args, message.requestId).then(
+          (result) => port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, result }),
+          (error) => port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, error: error instanceof Error ? error.message : "External tool call failed." })
+        );
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      clearTimeout(timeout);
+      nativeBridgePort = null;
+      nativeBridgeStatus = { connected: false };
+      if (!settled) { settled = true; reject(new Error(chrome.runtime.lastError?.message || "Native bridge disconnected before it became ready.")); }
+    });
+  });
+}
+
 async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> {
   try {
     switch (request.type) {
