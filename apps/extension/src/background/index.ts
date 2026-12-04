@@ -98,7 +98,7 @@ function safeTabForModel(tab: TabSummary | null): Record<string, unknown> | null
 }
 
 function isRestrictedPageUrl(url: string): boolean {
-  return !/^https?:\\/\\//i.test(url) || /^(chrome|chrome-extension|devtools):/i.test(url);
+  return !/^https?:\/\//i.test(url) || /^(chrome|chrome-extension|devtools):/i.test(url);
 }
 
 async function waitForTabComplete(tabId: number, timeoutMs = 12_000): Promise<chrome.tabs.Tab> {
@@ -155,13 +155,13 @@ async function executeAgentBrowserAction(
     }
     case "reload-tab":
       await chrome.tabs.reload(action.tabId);
-      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId, contextChanged: action.tabId === currentTabId };
+      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId: action.tabId, contextChanged: true };
     case "go-back":
       await chrome.tabs.goBack(action.tabId);
-      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId, contextChanged: action.tabId === currentTabId };
+      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId: action.tabId, contextChanged: true };
     case "go-forward":
       await chrome.tabs.goForward(action.tabId);
-      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId, contextChanged: action.tabId === currentTabId };
+      return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId }), currentTabId: action.tabId, contextChanged: true };
     case "close-tab":
       await chrome.tabs.remove(action.tabId);
       return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId, closed: true }), currentTabId: action.tabId === currentTabId ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id ?? currentTabId : currentTabId, contextChanged: action.tabId === currentTabId };
