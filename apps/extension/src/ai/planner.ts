@@ -136,6 +136,8 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
         return { kind: "go-back", tabId: item.tabId };
       case "go-forward":
         return { kind: "go-forward", tabId: item.tabId };
+      case "close-tab":
+        return { kind: "close-tab", tabId: item.tabId };
       default:
         throw new Error("The AI returned an unsupported browser operation.");
     }
