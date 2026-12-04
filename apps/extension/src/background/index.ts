@@ -212,6 +212,27 @@ async function executeAgentBrowserAction(
     case "close-tab":
       await chrome.tabs.remove(action.tabId);
       return { summary: JSON.stringify({ operation: action.kind, tabId: action.tabId, closed: true }), currentTabId: action.tabId === currentTabId ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id ?? currentTabId : currentTabId, contextChanged: action.tabId === currentTabId };
+    case "list-downloads": {
+      const allowed = await chrome.permissions.contains({ permissions: ["downloads"] });
+      if (!allowed) throw new Error("Downloads permission is not enabled. Open OmniBrowse settings and enable Downloads first.");
+      const items = await chrome.downloads.search({ limit: 20, orderBy: ["-startTime"] });
+      const downloads = items.map((item) => {
+        let url = "Unavailable";
+        try { const parsed = new URL(item.finalUrl || item.url); url = parsed.origin + parsed.pathname; } catch { /* Omit malformed download URLs. */ }
+        return { id: item.id, filename: (item.filename || "").split(/[\\/]/).pop()?.slice(-120) || "Unknown file", url, state: item.state, bytesReceived: item.bytesReceived, totalBytes: item.totalBytes, startTime: item.startTime };
+      });
+      return { summary: JSON.stringify({ operation: action.kind, downloads }), currentTabId, contextChanged: false };
+    }
+    case "download-file": {
+      const allowed = await chrome.permissions.contains({ permissions: ["downloads"] });
+      if (!allowed) throw new Error("Downloads permission is not enabled. Open OmniBrowse settings and enable Downloads first.");
+      const parsed = new URL(normalizeWebUrl(action.url));
+      if (parsed.username || parsed.password) throw new Error("Download URLs containing credentials are not allowed.");
+      const requestedName = action.filename?.trim() || parsed.pathname.split("/").pop() || "download";
+      const filename = requestedName.replace(/[\\/:*?"<>|]/g, "_").replace(/^\.+/, "").slice(0, 180) || "download";
+      const downloadId = await chrome.downloads.download({ url: parsed.href, filename, conflictAction: "uniquify", saveAs: false });
+      return { summary: JSON.stringify({ operation: action.kind, downloadId, filename, host: parsed.host, started: true }), currentTabId, contextChanged: false };
+    }
   }
 }
 
