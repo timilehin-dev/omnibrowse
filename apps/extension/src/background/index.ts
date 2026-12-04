@@ -381,6 +381,15 @@ async function handleRequest(request: BrowserRequest): Promise<BrowserResponse> 
       }
     }
   } catch (error) {
+    if (request.type === "AI_RUN_AGENT") {
+      const current = activeAgentJournals.get(request.runId);
+      if (current) {
+        const failed = finishAgentJournal(current, "failed", error instanceof Error ? error.message.slice(0, 300) : "Agent run failed");
+        activeAgentJournals.set(request.runId, failed);
+        await saveAgentJournal(failed);
+        activeAgentJournals.delete(request.runId);
+      }
+    }
     return {
       ok: false,
       error: error instanceof Error ? error.message : "An unexpected browser operation error occurred."
