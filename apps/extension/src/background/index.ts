@@ -684,7 +684,11 @@ async function connectNativeBridge(): Promise<NativeBridgeStatus> {
       }
       if (message.type === "TOOL_CALL" && typeof message.requestId === "string" && typeof message.name === "string") {
         void executeExternalBridgeTool(message.name, message.args, message.requestId).then(
-          (result) => port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, result }),
+          (result) => {
+            const serialized = JSON.stringify(result);
+            if (serialized.length > 700_000) port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, error: "This result is too large for the Native Messaging transport. Use the OmniBrowse side panel for larger files or screenshots." });
+            else port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, result });
+          },
           (error) => port.postMessage({ type: "TOOL_RESULT", requestId: message.requestId, error: error instanceof Error ? error.message : "External tool call failed." })
         );
       }
