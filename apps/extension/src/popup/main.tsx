@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { BrowserRequest, BrowserResponse, PageSnapshot, TabSummary } from "../shared/messages";
+import type { BrowserRequest, BrowserResponse, PageSnapshot, TabSummary, WorkflowRunResult, WorkflowStep } from "../shared/messages";
 import "./style.css";
 
 async function request(message: BrowserRequest): Promise<BrowserResponse> {
@@ -14,6 +14,7 @@ function Popup() {
   const [snapshot, setSnapshot] = React.useState<PageSnapshot | null>(null);
   const [url, setUrl] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [workflowResult, setWorkflowResult] = React.useState<WorkflowRunResult | null>(null);
 
   const refresh = React.useCallback(async () => {
     setBusy(true);
@@ -78,6 +79,38 @@ function Popup() {
     await runTabCommand({ type: "BROWSER_CLOSE_TAB", tabId }, "Tab closed.");
   }
 
+  async function runWorkflowSmokeTest() {
+    if (!activeTab) return;
+    setBusy(true);
+    setWorkflowResult(null);
+    setStatus("Running live workflow test…");
+    const steps: WorkflowStep[] = [
+      { id: "read-title", label: "Extract page title", action: { kind: "extract", field: "page-title" }, saveAs: "pageTitle" },
+      { id: "read-url", label: "Extract page URL", action: { kind: "extract", field: "url" }, saveAs: "pageUrl" },
+      { id: "reuse-url", label: "Reuse URL variable in a wait condition", action: { kind: "wait", condition: "url-contains", value: "{{variables.pageUrl}}", timeoutMs: 3000 } },
+      { id: "read-page", label: "Extract page text", action: { kind: "extract", field: "page-text" }, saveAs: "pageText" }
+    ];
+    try {
+      const response = await request({
+        type: "BROWSER_RUN_WORKFLOW",
+        tabId: activeTab.id,
+        runId: `popup-smoke-${Date.now()}`,
+        steps
+      });
+      if (!response.ok) throw new Error(response.error);
+      if (Array.isArray(response.data) || !("runId" in response.data)) {
+        throw new Error("Chrome returned an unexpected workflow response.");
+      }
+      setWorkflowResult(response.data as WorkflowRunResult);
+      setStatus(response.data.status === "completed" ? "Live workflow completed successfully." : `Live workflow ${response.data.status}.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "The live workflow test failed.");
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  }
+
   return (
     <main>
       <header>
@@ -100,6 +133,32 @@ function Popup() {
           <button type="submit" disabled={busy}>Go</button>
         </form>
         {snapshot && <p className="meta">{snapshot.interactiveElements.length} interactive elements detected</p>}
+      </section>
+
+      <section className="card">
+        <div className="section-heading">
+          <span className="eyebrow">WORKFLOW SMOKE TEST</span>
+          <button onClick={() => void runWorkflowSmokeTest()} disabled={busy || !activeTab || !snapshot}>Run live test</button>
+        </div>
+        <p className="meta">Runs four real page actions on the active tab: extract title, extract URL, reuse the URL variable in a wait, then extract page text.</p>
+        {workflowResult && (
+          <div className="workflow-output">
+            <p className="status">Run: {workflowResult.status}</p>
+            <ol>
+              {workflowResult.steps.map((step) => (
+                <li key={step.stepId}>
+                  <span>{step.stepId}</span>
+                  <strong className={step.status}>{step.status}</strong>
+                  {step.error && <small>{step.error}</small>}
+                </li>
+              ))}
+            </ol>
+            <p><strong>Page title:</strong> {String(workflowResult.variables.pageTitle ?? "(not captured)")}</p>
+            <p><strong>Page URL:</strong> {String(workflowResult.variables.pageUrl ?? "(not captured)")}</p>
+            <p><strong>Page text:</strong> {typeof workflowResult.variables.pageText === "string" ? `${workflowResult.variables.pageText.length} characters captured` : "(not captured)"}</p>
+            {typeof workflowResult.variables.pageText === "string" && <pre>{workflowResult.variables.pageText.slice(0, 500)}</pre>}
+          </div>
+        )}
       </section>
 
       <section className="card">
