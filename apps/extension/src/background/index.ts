@@ -24,7 +24,7 @@ const journalRecovery = (async () => {
   if (JSON.stringify(records) !== JSON.stringify(recovered)) await chrome.storage.local.set({ [AGENT_JOURNAL_KEY]: recovered.slice(-AGENT_JOURNAL_LIMIT) });
 })();
 async function saveAgentJournal(record: AgentJournalRecord): Promise<void> {
-  journalWriteQueue = journalWriteQueue.then(async () => {
+  journalWriteQueue = journalWriteQueue.catch(() => undefined).then(async () => {
     await journalRecovery;
     const stored = await chrome.storage.local.get(AGENT_JOURNAL_KEY);
     const records = Array.isArray(stored[AGENT_JOURNAL_KEY]) ? stored[AGENT_JOURNAL_KEY] as AgentJournalRecord[] : [];
@@ -196,7 +196,13 @@ async function runConversationalAgent(
           kind: step.action.kind,
           ...("elementRef" in step.action && step.action.elementRef ? { targetRef: step.action.elementRef } : {}),
           ...(step.action.kind === "extract" ? { field: step.action.field } : {}),
-          ...(step.saveAs ? { saveAs: step.saveAs } : {})
+          ...(step.saveAs ? { saveAs: step.saveAs } : {}),
+          ...((step.action.kind === "wait" || step.action.kind === "scroll" || step.action.kind === "press" || step.action.kind === "extract" && step.action.field === "attribute") ? { details: {
+            ...(step.action.kind === "wait" ? { condition: step.action.condition, ...(step.action.timeoutMs ? { timeoutMs: step.action.timeoutMs } : {}) } : {}),
+            ...(step.action.kind === "scroll" ? { direction: step.action.direction, ...(step.action.amount ? { amount: step.action.amount } : {}) } : {}),
+            ...(step.action.kind === "press" ? { key: step.action.key } : {}),
+            ...(step.action.kind === "extract" && step.action.field === "attribute" && step.action.attributeName ? { attributeName: step.action.attributeName } : {})
+          } } : {})
         })),
         browserOperations: (plan.browserActions ?? []).map((action) => ({ kind: action.kind, ...("tabId" in action ? { tabId: action.tabId } : {}) }))
       });
