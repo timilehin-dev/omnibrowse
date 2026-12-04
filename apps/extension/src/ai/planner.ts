@@ -173,7 +173,7 @@ async function draftWorkflowOnce(
 
   const pageContext = safePageContext(snapshot, tabs);
   const recentHistory = history.slice(-12)
-    .filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string")
+    .filter((item) => (item.role === "user" || item.role === "assistant") && (typeof item.content === "string" || Array.isArray(item.content)))
     .map((item) => ({ role: item.role, content: typeof item.content === "string" ? item.content.slice(0, 3000) : item.content.slice(0, 4) }));
   const content = await client.complete([
     { role: "system", content: SYSTEM_PROMPT },
@@ -281,7 +281,7 @@ export async function draftWorkflow(
     const message = firstError instanceof Error ? firstError.message : "The generated plan was invalid.";
     const retryable = /AI response|workflow|valid action|element reference|browser operation|tab list|JSON|task name|page actions|at least one/i.test(message);
     if (!retryable) throw firstError;
-    const recentHistory = history.slice(-12).filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string").map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }));
+    const recentHistory = history.slice(-12).filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string").map((item) => ({ role: item.role, content: typeof item.content === "string" ? item.content.slice(0, 3000) : item.content.slice(0, 4) }));
     const pageContext = safePageContext(snapshot, tabs);
     try {
       invalidOutput = await client.complete([
