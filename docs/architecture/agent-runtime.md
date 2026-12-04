@@ -29,7 +29,7 @@ Agent runs are stored locally in Chrome extension storage under `omnibrowse.agen
 
 The journal writes a checkpoint before and after browser operations and page actions. It retains up to 30 runs, 100 events per run and 12 plan rounds per run. This is an audit and recovery record, not a replay engine.
 
-When the service worker starts, any run still marked as running is changed to interrupted. Its last in-flight action is marked uncertain. OmniBrowse never automatically replays that action because a click, navigation or submission may have succeeded before the worker stopped. The side panel displays interrupted runs and tells the user to inspect the browser before retrying.
+When the service worker starts, any run still marked as running is changed to interrupted. Its last in-flight action is marked uncertain. OmniBrowse never automatically replays that action because a click, navigation or submission may have succeeded before the worker stopped. The side panel displays interrupted runs and their redacted plan outlines. The user can continue from the saved checkpoint; the runtime creates a new run and re-plans against the current browser state.
 
 The provider API key is not written to the journal. The journal is local to the browser profile and should still be treated as private local data because it contains the user's task text and browsing-operation metadata.
 
@@ -39,6 +39,6 @@ The provider API key is not written to the journal. The journal is local to the 
 - Page actions execute sequentially; each step receives a durable pre-action and post-action checkpoint.
 - A click event being dispatched is not proof of a remote site transaction.
 - A worker interruption can leave an action outcome uncertain. Automatic replay is deliberately disabled to prevent duplicate submissions.
-- The journal does not yet resume a model reasoning session after a worker restart. The user reviews the interrupted task and starts a new run when the browser state is understood.
+- Recovery does not restore the exact hidden reasoning state of a provider session. It supplies the previous task, checkpoint, plan outline and recent events to a new reasoning run, which must inspect the current browser state before proceeding.
 - The current agent loop is limited to four reasoning rounds and each generated page plan is bounded to 15 steps; browser operation plans are bounded to eight operations.
-- The agent does not yet provide a dedicated Stop button for in-flight reasoning. Workflow-level cancellation is supported by the deterministic workflow API.
+- The side panel provides a Stop control. Provider reasoning is aborted and future actions stop; an already-dispatched browser action may finish before cancellation takes effect.
