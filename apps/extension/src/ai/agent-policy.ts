@@ -41,5 +41,7 @@ export function assessBrowserOperationRisk(kind: string): ActionRiskAssessment {
   if (kind === "reload-tab") return { risk: "sensitive", requiresApproval: true, reason: "Reloading can discard unsaved page state." };
   if (kind === "download-file") return { risk: "sensitive", requiresApproval: true, reason: "Downloading a file writes data to your device. Confirm the requested file before downloading." };
   if (kind === "inspect-network") return { risk: "sensitive", requiresApproval: true, reason: "Network metadata from this tab will be shared with the configured AI provider." };
+  if (kind === "workspace-write") return { risk: "destructive", requiresApproval: true, reason: "This action writes or overwrites a file in your selected workspace." };
+  if (kind === "workspace-delete") return { risk: "destructive", requiresApproval: true, reason: "This action permanently deletes a file from your selected workspace." };
   return { risk: "routine", requiresApproval: false, reason: "This browser operation is reversible or observational." };
 }
