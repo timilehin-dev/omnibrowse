@@ -1,0 +1,133 @@
+import { createServer } from "node:http";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+
+const HOST_VERSION = "0.1.0";
+const MAX_BODY = 64 * 1024;
+const REQUEST_TIMEOUT_MS = 60_000;
+const pending = new Map();
+let input = Buffer.alloc(0);
+let requestCounter = 0;
+let server;
+
+function sendNative(message) {
+  const payload = Buffer.from(JSON.stringify(message), "utf8");
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(payload.length, 0);
+  process.stdout.write(Buffer.concat([header, payload]));
+}
+
+function readNativeMessages(chunk) {
+  input = Buffer.concat([input, chunk]);
+  while (input.length >= 4) {
+    const length = input.readUInt32LE(0);
+    if (length > 1024 * 1024) {
+      process.stderr.write("OmniBrowse native host rejected an oversized message.\n");
+      process.exit(1);
+    }
+    if (input.length < length + 4) return;
+    const body = input.subarray(4, length + 4);
+    input = input.subarray(length + 4);
+    let message;
+    try { message = JSON.parse(body.toString("utf8")); } catch { continue; }
+    if (message?.type === "TOOL_RESULT" && typeof message.requestId === "string") {
+      const resolve = pending.get(message.requestId);
+      if (resolve) {
+        pending.delete(message.requestId);
+        resolve(message);
+      }
+    }
+  }
+}
+
+function json(res, status, value) {
+  const body = Buffer.from(JSON.stringify(value));
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  res.end(body);
+}
+
+function authorized(req, token, port) {
+  if (req.headers.host !== "127.0.0.1:" + port) return false;
+  if (req.headers.origin) return false;
+  const header = req.headers.authorization || "";
+  const supplied = Buffer.from(header.startsWith("Bearer ") ? header.slice(7) : "");
+  const expected = Buffer.from(token);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error("Request body exceeds 64 KB.");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+const tools = [
+  { name: "browser.list_tabs", description: "List tabs across Chrome windows.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "browser.create_tab", description: "Create a browser tab.", inputSchema: { type: "object", properties: { url: { type: "string" }, active: { type: "boolean" } }, additionalProperties: false } },
+  { name: "browser.navigate_tab", description: "Navigate a known tab to an HTTP or HTTPS URL.", inputSchema: { type: "object", required: ["tabId", "url"], properties: { tabId: { type: "integer" }, url: { type: "string" } }, additionalProperties: false } },
+  { name: "browser.activate_tab", description: "Activate and focus a known tab.", inputSchema: { type: "object", required: ["tabId"], properties: { tabId: { type: "integer" } }, additionalProperties: false } },
+  { name: "browser.get_snapshot", description: "Get a semantic page snapshot.", inputSchema: { type: "object", required: ["tabId"], properties: { tabId: { type: "integer" } }, additionalProperties: false } },
+  { name: "browser.page_action", description: "Execute one validated page action. Consequential actions pause for user approval.", inputSchema: { type: "object", required: ["tabId", "action"], properties: { tabId: { type: "integer" }, action: { type: "object" } }, additionalProperties: false } },
+  { name: "browser.capture_screenshot", description: "Capture the active tab screenshot.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "browser.list_downloads", description: "List recent Chrome downloads.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "browser.download_file", description: "Download a user-requested HTTP or HTTPS file. Requires approval.", inputSchema: { type: "object", required: ["url"], properties: { url: { type: "string" }, filename: { type: "string" } }, additionalProperties: false } },
+  { name: "browser.inspect_network", description: "Inspect a short window of network metadata. Requires approval.", inputSchema: { type: "object", properties: { durationMs: { type: "integer", minimum: 1000, maximum: 10000 } }, additionalProperties: false } }
+];
+
+function callExtension(name, args) {
+  const requestId = "native-" + (++requestCounter) + "-" + randomBytes(6).toString("hex");
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pending.delete(requestId);
+      reject(new Error("OmniBrowse did not respond within the tool timeout."));
+    }, REQUEST_TIMEOUT_MS);
+    pending.set(requestId, (message) => {
+      clearTimeout(timeout);
+      if (message.error) reject(new Error(String(message.error)));
+      else resolve(message.result);
+    });
+    sendNative({ type: "TOOL_CALL", requestId, name, args });
+  });
+}
+
+function startServer() {
+  const token = randomBytes(32).toString("base64url");
+  server = createServer(async (req, res) => {
+    const port = server.address().port;
+    if (!authorized(req, token, port)) return json(res, 401, { error: "Unauthorized local bridge request." });
+    if (req.method === "GET" && req.url === "/v1/health") return json(res, 200, { ok: true, version: HOST_VERSION });
+    if (req.method === "GET" && req.url === "/v1/tools") return json(res, 200, { tools });
+    if (req.method === "POST" && req.url === "/v1/tools/call") {
+      try {
+        const body = await readJson(req);
+        if (!body || typeof body.name !== "string" || !tools.some((tool) => tool.name === body.name)) return json(res, 400, { error: "Unknown tool name." });
+        const result = await callExtension(body.name, body.arguments && typeof body.arguments === "object" ? body.arguments : {});
+        return json(res, 200, { ok: true, result });
+      } catch (error) {
+        return json(res, 400, { ok: false, error: error instanceof Error ? error.message : "Tool call failed." });
+      }
+    }
+    return json(res, 404, { error: "Not found." });
+  });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") process.exit(1);
+    sendNative({ type: "READY", version: HOST_VERSION, endpoint: "http://127.0.0.1:" + address.port, token });
+  });
+}
+
+process.stdin.on("data", readNativeMessages);
+process.stdin.on("end", () => {
+  for (const resolve of pending.values()) resolve({ error: "Native bridge disconnected." });
+  pending.clear();
+  server?.close();
+  process.exit(0);
+});
+process.on("uncaughtException", (error) => {
+  process.stderr.write("OmniBrowse native host error: " + error.message + "\n");
+});
+startServer();
