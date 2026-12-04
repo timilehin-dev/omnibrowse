@@ -1,16 +1,7 @@
 export type AgentTaskStatus = "queued" | "running" | "awaiting-approval" | "completed" | "partial" | "failed" | "cancelled" | "interrupted";
 
-export type AgentTaskRecord = {
-  id: string;
-  task: string;
-  status: AgentTaskStatus;
-  createdAt: string;
-  updatedAt: string;
-  currentTabId: number;
-  checkpoint: number;
-  lastEvent: string;
-  warning?: string;
-};
+import type { AgentTaskSummary } from "../shared/messages";
+export type AgentTaskRecord = AgentTaskSummary;
 
 const TRANSITIONS: Record<AgentTaskStatus, AgentTaskStatus[]> = {
   queued: ["running", "cancelled"],
