@@ -237,7 +237,18 @@ function waitForCondition(action: Extract<PageAction, { kind: "wait" }>): Promis
 
 async function executeAction(action: PageAction): Promise<PageActionResult> {
   let target: Element | undefined;
-  if (action.kind === "wait") {\n    await waitForCondition(action);\n    return { kind: action.kind, ...(action.elementRef ? { targetRef: action.elementRef } : {}), dispatched: true, verified: true, verification: `Wait condition ${action.condition} was satisfied.`, urlAfter: location.href };\n  }\n  if (action.kind === "press") {
+  if (action.kind === "wait") {
+    await waitForCondition(action);
+    return {
+      kind: action.kind,
+      ...(action.elementRef ? { targetRef: action.elementRef } : {}),
+      dispatched: true,
+      verified: true,
+      verification: `Wait condition ${action.condition} was satisfied.`,
+      urlAfter: location.href
+    };
+  }
+  if (action.kind === "press") {
     if (action.elementRef !== undefined || action.elementIndex !== undefined) target = getTarget(action);
     else target = document.activeElement ?? undefined;
   } else if (action.kind !== "scroll" || action.elementRef !== undefined || action.elementIndex !== undefined) {
