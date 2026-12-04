@@ -1,6 +1,7 @@
 import type { BrowserAgentAction, PageSnapshot, TabSummary, WorkflowStep } from "../shared/messages";
 import { parseWorkflowExport, type PortableWorkflow } from "../shared/workflow-io";
 import type { ChatCompletionClient, ChatMessage } from "./openai-compatible";
+import { normalizeWorkspacePath } from "../shared/workspace-path";
 import { buildAgentCapabilityPrompt } from "./capabilities";
 
 const MAX_INSTRUCTION_LENGTH = 4000;
@@ -39,6 +40,12 @@ Browser-level operations go in browserActions:
 - {"kind":"list-downloads"}
 - {"kind":"capture-screenshot"} (only when visual inspection is useful; the configured model must support image inputs)
 - {"kind":"inspect-network","durationMs":4000} (only when the user asks for network inspection)
+- {"kind":"workspace-list","path":"reports"}
+- {"kind":"workspace-read","path":"reports/summary.txt"}
+- {"kind":"workspace-write","path":"reports/summary.txt","content":"..."} (requires user approval)
+- {"kind":"workspace-mkdir","path":"reports/2026"}
+- {"kind":"workspace-delete","path":"reports/old.txt"} (requires user approval)
+Workspace tools are restricted to the folder explicitly selected by the user. Never invent absolute paths or attempt parent-directory traversal.
 - {"kind":"download-file","url":"https://example.com/report.pdf","filename":"report.pdf"} (only when the user asks to download a file)
 Use only tab IDs in browserTabs. Close tabs only when the user explicitly asks for that specific tab to be closed. Only HTTP and HTTPS URLs are allowed.
 
@@ -121,6 +128,14 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
     if (item.kind === "list-downloads") return { kind: "list-downloads" };
     if (item.kind === "capture-screenshot") return { kind: "capture-screenshot" };
     if (item.kind === "inspect-network") return { kind: "inspect-network", ...(typeof item.durationMs === "number" ? { durationMs: Math.max(1000, Math.min(10_000, Math.round(item.durationMs))) } : {}) };
+    if (item.kind === "workspace-list") return { kind: "workspace-list", path: normalizeWorkspacePath(item.path ?? "", true) };
+    if (item.kind === "workspace-read") return { kind: "workspace-read", path: normalizeWorkspacePath(item.path) };
+    if (item.kind === "workspace-write") {
+      if (typeof item.content !== "string" || new TextEncoder().encode(item.content).byteLength > 1_000_000) throw new Error("Workspace file content must be text under 1 MB.");
+      return { kind: "workspace-write", path: normalizeWorkspacePath(item.path), content: item.content };
+    }
+    if (item.kind === "workspace-mkdir") return { kind: "workspace-mkdir", path: normalizeWorkspacePath(item.path) };
+    if (item.kind === "workspace-delete") return { kind: "workspace-delete", path: normalizeWorkspacePath(item.path) };
     if (item.kind === "download-file") {
       if (item.filename !== undefined && (typeof item.filename !== "string" || item.filename.length > 180 || /[\\/]/.test(item.filename))) throw new Error("The download filename must be a simple filename without path separators.");
       return { kind: "download-file", url: safeHttpUrl(item.url), ...(typeof item.filename === "string" ? { filename: item.filename } : {}) };
