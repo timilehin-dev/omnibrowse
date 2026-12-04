@@ -50,9 +50,9 @@ function Popup() {
   async function runTabCommand(message: BrowserRequest, successMessage: string) {
     setBusy(true);
     const result = await request(message);
+    await refresh();
     if (!result.ok) setStatus(result.error);
     else setStatus(successMessage);
-    await refresh();
   }
 
   async function navigate(event: React.FormEvent) {
