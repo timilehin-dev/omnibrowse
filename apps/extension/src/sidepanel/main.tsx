@@ -189,7 +189,8 @@ function SidePanel() {
         const journal = stored[AGENT_JOURNAL_KEY];
         if (Array.isArray(journal)) setInterruptedRuns((journal as AgentJournalRecord[]).filter((item) => item.status === "interrupted").slice(-5).reverse());
       });
-      setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : "Task partially completed. Review the results.");
+      setStatus(result.status === "completed" ? `Task completed in ${result.rounds} reasoning round(s)` : result.status === "cancelled" ? "Task cancelled." : "Task partially completed. Review the results.");
+      await refreshAgentTasks();
     } catch (error) {
       const message = error instanceof Error ? error.message : "The task could not be completed.";
       await persistMessages([...nextMessages, {
@@ -202,6 +203,7 @@ function SidePanel() {
       setActiveRunId(null);
       setPendingApproval(null);
       void refreshActiveTab();
+      void refreshAgentTasks();
     }
   }
 
