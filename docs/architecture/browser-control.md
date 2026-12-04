@@ -63,6 +63,19 @@ Cancellation is checked between steps. An action already executing is allowed to
 
 This is a deterministic execution layer, not yet a natural-language planner. Workflow definitions are currently submitted through extension runtime messaging; persistence, replay, conditional branching, retry policies and a user-facing workflow editor are future work.
 
+### Live workflow smoke test
+
+The extension popup includes a manual smoke test for the active ordinary web page. It sends a real `BROWSER_RUN_WORKFLOW` message through the background service worker and executes four sequential content-script actions:
+
+1. Extract the page title into `pageTitle`.
+2. Extract the current URL into `pageUrl`.
+3. Reuse `{{variables.pageUrl}}` in a bounded `url-contains` wait.
+4. Extract page text into `pageText`.
+
+The popup displays the run status, each step result, captured title and URL, page-text character count and a short text preview. This exercises the popup-to-background-to-content-script path in Chrome. It is a diagnostic workflow, not a guarantee that arbitrary websites will expose all page content; the text extraction remains bounded to 10,000 characters and normal page-access restrictions still apply.
+
+To run it, open a regular website in Chrome, open the OmniBrowse popup, wait until the active page is connected, then select **Run live test** in the Workflow Smoke Test section.
+
 ## Message flow
 
 ```text
