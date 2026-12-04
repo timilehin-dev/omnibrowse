@@ -118,6 +118,15 @@ export async function draftWorkflow(
     workflows: [workflowCandidate]
   });
   if (!validated) throw new Error("The AI did not produce a usable workflow.");
+
+  const availableRefs = new Set(snapshot.interactiveElements.map((element) => element.ref));
+  for (const step of validated.steps) {
+    const action = step.action as unknown as Record<string, unknown>;
+    if (action.elementRef !== undefined && (typeof action.elementRef !== "string" || !availableRefs.has(action.elementRef))) {
+      throw new Error("Step " + step.id + " uses an unknown element reference. Refresh page intelligence and try again.");
+    }
+  }
+
   return {
     ...validated,
     id: `ai-draft-${Date.now()}`,
