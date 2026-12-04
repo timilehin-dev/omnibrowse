@@ -41,6 +41,7 @@ function SidePanel() {
   const [model, setModel] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
   const [settingsSaved, setSettingsSaved] = React.useState(false);
+  const [downloadsEnabled, setDownloadsEnabled] = React.useState(false);
   const [interruptedRuns, setInterruptedRuns] = React.useState<AgentJournalRecord[]>([]);
   const [recoverableTasks, setRecoverableTasks] = React.useState<AgentTaskSummary[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
@@ -79,6 +80,7 @@ function SidePanel() {
     });
     void refreshActiveTab();
     void refreshAgentTasks();
+    void chrome.permissions.contains({ permissions: ["downloads"] }).then(setDownloadsEnabled);
     const onApproval = (message: AgentApprovalRequest) => {
       if (message?.type === "AGENT_APPROVAL_REQUIRED") setPendingApproval(message);
     };
@@ -97,6 +99,12 @@ function SidePanel() {
   }, [refreshActiveTab]);
 
   React.useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
+
+  async function enableDownloads() {
+    const granted = await chrome.permissions.request({ permissions: ["downloads"] });
+    setDownloadsEnabled(granted);
+    setStatus(granted ? "Downloads capability enabled." : "Downloads permission was not granted.");
+  }
 
   async function saveSettings() {
     await chrome.storage.local.set({ [ENDPOINT_KEY]: endpoint.trim(), [MODEL_KEY]: model.trim() });
@@ -251,6 +259,7 @@ function SidePanel() {
         <label>API endpoint<input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://openrouter.ai/api/v1" /></label>
         <label>Model ID<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provider/model-name" /></label>
         <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Provider API key" autoComplete="new-password" /></label>
+        <div className="permission-row"><span>Browser downloads</span><button type="button" onClick={() => void enableDownloads()}>{downloadsEnabled ? "Enabled" : "Enable downloads"}</button></div>
         <button className="save-settings" onClick={() => void saveSettings()}>{settingsSaved ? "Saved" : "Save provider settings"}</button>
       </section>}
 
