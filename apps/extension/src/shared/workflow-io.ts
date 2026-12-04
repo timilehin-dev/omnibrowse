@@ -76,7 +76,7 @@ export function createWorkflowExport(workflows: PortableWorkflow[]): WorkflowExp
 }
 
 export function parseWorkflowExport(input: unknown): PortableWorkflow[] {
-  if (!isRecord(input) || input.format !== "omnibrowse-workflows" || input.version !== 1 || !Array.isArray(input.workflows)) {
+  if (!isRecord(input) || input.format !== "omnibrowse-workflows" || input.version !== 1 || !Array.isArray(input.workflows) || typeof input.exportedAt !== "string" || Number.isNaN(Date.parse(input.exportedAt))) {
     throw new Error("This is not a supported OmniBrowse workflow export (expected format version 1).");
   }
   if (input.workflows.length === 0 || input.workflows.length > MAX_WORKFLOWS) throw new Error(`An import must contain between 1 and ${MAX_WORKFLOWS} workflows.`);
@@ -88,7 +88,10 @@ export function parseWorkflowExport(input: unknown): PortableWorkflow[] {
     if (typeof item.name !== "string" || !item.name.trim() || item.name.length > MAX_NAME_LENGTH) throw new Error(`Workflow ${index + 1} has an invalid name.`);
     if (typeof item.updatedAt !== "string" || Number.isNaN(Date.parse(item.updatedAt))) throw new Error(`Workflow "${item.name}" has an invalid updatedAt date.`);
     validateWorkflowSteps(item.steps);
-    for (const step of item.steps) validateAction(step);
+    for (const step of item.steps) {
+      if (step.label !== undefined && (typeof step.label !== "string" || step.label.length > 200)) throw new Error(`Workflow "${item.name}" contains an invalid step label.`);
+      validateAction(step);
+    }
     return { id: item.id, name: item.name.trim(), steps: item.steps, updatedAt: item.updatedAt };
   });
 }
