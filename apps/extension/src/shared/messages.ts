@@ -167,6 +167,7 @@ export type AgentApprovalRequest = {
 
 export type ContentRequest =
   | { type: "CONTENT_GET_SNAPSHOT" }
+  | { type: "CONTENT_GET_NETWORK_SUMMARY"; durationMs?: number }
   | { type: "CONTENT_EXECUTE_ACTION"; action: PageAction };
 
 export type BrowserResponse =
@@ -175,5 +176,6 @@ export type BrowserResponse =
 
 export type ContentResponse =
   | { ok: true; snapshot: PageSnapshot }
+  | { ok: true; networkSummary: Array<Record<string, unknown>> }
   | { ok: true; executed: true; result: PageActionResult }
   | { ok: false; error: string };
