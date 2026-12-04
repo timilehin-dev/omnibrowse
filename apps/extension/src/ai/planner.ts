@@ -1,6 +1,6 @@
 import type { BrowserAgentAction, PageSnapshot, TabSummary, WorkflowStep } from "../shared/messages";
 import { parseWorkflowExport, type PortableWorkflow } from "../shared/workflow-io";
-import type { ChatCompletionClient } from "./openai-compatible";
+import type { ChatCompletionClient, ChatMessage } from "./openai-compatible";
 import { buildAgentCapabilityPrompt } from "./capabilities";
 
 const MAX_INSTRUCTION_LENGTH = 4000;
@@ -37,6 +37,7 @@ Browser-level operations go in browserActions:
 - {"kind":"go-forward","tabId":123}
 - {"kind":"close-tab","tabId":123} (only on explicit user request)
 - {"kind":"list-downloads"}
+- {"kind":"capture-screenshot"} (only when visual inspection is useful; the configured model must support image inputs)
 - {"kind":"download-file","url":"https://example.com/report.pdf","filename":"report.pdf"} (only when the user asks to download a file)
 Use only tab IDs in browserTabs. Close tabs only when the user explicitly asks for that specific tab to be closed. Only HTTP and HTTPS URLs are allowed.
 
@@ -117,6 +118,7 @@ function validateBrowserActions(rawActions: unknown, tabs: TabSummary[]): Browse
     const item = raw as Record<string, unknown>;
     if (item.kind === "list-tabs") return { kind: "list-tabs" };
     if (item.kind === "list-downloads") return { kind: "list-downloads" };
+    if (item.kind === "capture-screenshot") return { kind: "capture-screenshot" };
     if (item.kind === "download-file") {
       if (item.filename !== undefined && (typeof item.filename !== "string" || item.filename.length > 180 || /[\\/]/.test(item.filename))) throw new Error("The download filename must be a simple filename without path separators.");
       return { kind: "download-file", url: safeHttpUrl(item.url), ...(typeof item.filename === "string" ? { filename: item.filename } : {}) };
@@ -161,7 +163,7 @@ async function draftWorkflowOnce(
   snapshot: PageSnapshot,
   client: ChatCompletionClient,
   signal?: AbortSignal,
-  history: Array<{ role: "user" | "assistant"; content: string }> = [],
+  history: ChatMessage[] = [],
   allowNoActions = false,
   tabs: TabSummary[] = []
 ): Promise<WorkflowDraft> {
@@ -172,7 +174,7 @@ async function draftWorkflowOnce(
   const pageContext = safePageContext(snapshot, tabs);
   const recentHistory = history.slice(-12)
     .filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string")
-    .map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }));
+    .map((item) => ({ role: item.role, content: typeof item.content === "string" ? item.content.slice(0, 3000) : item.content.slice(0, 4) }));
   const content = await client.complete([
     { role: "system", content: SYSTEM_PROMPT },
     ...recentHistory,
