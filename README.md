@@ -1,116 +1,188 @@
 # OmniBrowse
 
-A local-first, agent-native browser harness for Chrome. OmniBrowse gives a configurable AI model a typed set of browser, page, workflow, screenshot, download, network and user-scoped workspace tools. The extension owns execution, validation, approvals, persistence and recovery.
+An agent-native Chrome side panel. Chat is the interface; the browser is the tool surface.
 
-## What is implemented
+You ask in plain language. A model reads the page, clicks, types, scrolls, switches tabs, and verifies its own work through a typed tool layer that this extension owns.
 
-- Conversational Chrome side panel with context across tabs and windows.
-- Multi-round agent planner with bounded schema repair and live capability discovery.
-- Typed browser tools: list/create/navigate/activate/reload/back/forward/close tabs.
-- Semantic DOM snapshots, stable element references and page actions: click, type, select, key press, wait, scroll and extract.
-- Durable sequential workflows with variables, execution history, import/export and step-level results.
-- Durable task states, checkpoints, cancellation, approval queue and safe continuation from current browser state.
-- Screenshot capture with multimodal image input for vision-capable models.
-- Recent Chrome download listing and user-requested downloads.
-- Recent resource timing inspection through the page Performance API.
-- User-selected local workspace for listing, reading and writing UTF-8 text files, creating directories and deleting files.
-- Optional Windows Native Messaging companion with loopback REST and stateless MCP Streamable HTTP.
-- Live capability registry shared with the internal planner and external agents.
+```
+load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key → ask for something
+```
 
-## Architecture
+---
 
-- \`apps/extension\`: Manifest V3 extension, background runtime, content script and conversational side panel.
-- \`apps/native-host\`: Windows Native Messaging host, authenticated loopback REST API, MCP transport and installation scripts.
-- \`docs\`: architecture, security, workflow, capability and integration documentation.
+## What works today (P0–P8)
 
-The model proposes typed operations. The extension validates and executes them. The model cannot run arbitrary JavaScript, shell commands or arbitrary extension APIs.
+The full surface is implemented: **74 tools** across 13 groups.
 
-## Requirements
+- **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
+- **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
+- **Memory (P5)** — BM25 retrieval over IndexedDB with scope boosting and recency decay. `memory_write/search/list/delete`; site-scoped facts surface automatically in the prompt. After a finished run, **post-run memory extraction** digests the chat and proposes a handful of durable memories (preferences, entities, site quirks) as a review card — nothing is stored until you save it. Toggle it off in Settings → Agent.
+- **Skills (P6)** — markdown procedures with frontmatter, progressive disclosure (the index costs a few hundred tokens, bodies load on demand), `skill_learn` distils a run into a reusable procedure, and a sandboxed page runs skill code with no `chrome.*` access. The sandbox is an isolated blank origin: it has **no page DOM and no network** of its own, so skill code reaches the viewed page only through the proxied `call(tool, args)` helper — and that helper resolves with the tool's **full outcome**, so read page text via `call("page_text")` and inspect the returned `.content` / `.data` (not `document`). A skill that probes `document`/`page` globals, or forgets a final `return`, yields an empty result; `skill_run` now points out exactly that when it does.
+- **Power tier (P7)** — CDP through `chrome.debugger`: trusted input, file upload, `page_eval`, full-page screenshots, accessibility tree, PDF, network bodies, emulation. Plus cookies, history, bookmarks, downloads, reading list, `declarativeNetRequest` blocking, and MHTML capture.
+- **Interface (P8)** — Jobs view (schedules + tasks), artifacts browser, onboarding, export/import, cost accounting.
+- **Perception, action, loop hardening (P0–P3)** — as before: adaptive clicking, verified typing, per-step tool groups, approval gates, history.
 
-- Windows 10/11 and Google Chrome for the current supported setup.
-- Node.js 24 or later for development and the optional native host.
-- An OpenAI-compatible Chat Completions endpoint and API key for AI features.
-- The native host is optional. Browser automation inside the extension works without it.
+The full intended surface is catalogued in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+
+The agent loop runs in the **offscreen host**, not the panel. The panel is a view that publishes `run.start` requests; the host owns every `AgentSession`, so runs, schedules and detached tasks keep going with the panel closed. If a host is ever lost, the transcript is durable: reopening the chat and sending a follow-up resumes from the recorded state, and an interrupted tool's outcome is surfaced to the model as *unknown — re-observe*.
+
+---
+
+## Install
+
+1. `npm run build` (or use the committed `dist/` if present).
+   - The **store profile** — reduced permission set, no `debugger`, so the CDP power tier degrades instead of running — builds with `npm run build:store` into `dist-store/`.
+2. Open `chrome://extensions`, enable **Developer mode**.
+3. **Load unpacked** → select the `dist/` folder (or `dist-store/` for the reduced build).
+4. Click the toolbar icon to open the side panel.
+
+Requires Chrome 116+. No build step is needed to *run* the extension — `dist/` is plain ES modules and one IIFE content script.
+
+### If `node_modules` is missing
+
+This machine had no registry access, so the toolchain is vendored from the local npm cache:
+
+```bash
+npm run vendor    # extracts typescript, esbuild and @types/chrome from ~/.npm-cache
+```
+
+With network access, `npm install` works normally. There are no runtime dependencies.
+
+---
+
+## Configure
+
+Open **Settings** in the panel.
+
+| Field | Notes |
+|---|---|
+| Base URL | `https://api.openai.com/v1`, `http://localhost:11434/v1`, any compatible endpoint. `/chat/completions` is appended for you. |
+| API key | Stored in this profile's IndexedDB. Never synced. Not encrypted at rest. |
+| Model | Free text. **Test & list models** populates suggestions from `/models`. |
+| Tool calling | `Auto` uses native tools and falls back to the text protocol on rejection. |
+| Max steps | Hard ceiling per run. |
+| Approvals | `Ask` gates irreversible actions; `Never ask` disables the gate. |
+
+### Tool calling modes
+
+- **Native** — standard `tools` / `tool_calls`. Best behaviour.
+- **Text protocol** — tool schemas are rendered into the prompt and the model replies with a fenced JSON block:
+
+  ```json
+  {"tool": "page_snapshot", "args": {"mode": "interactive"}}
+  ```
+
+  Use this for local models or endpoints that reject `tools`. `Auto` picks it after the first rejection and remembers per endpoint+model for the session.
+
+---
+
+## The core tools
+
+These 18 are the default-mounted perception and action tools. The full surface is **74 tools across 13 groups** — schedules, detached tasks, memory, skills, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+
+| Tool | Effect | What it is for |
+|---|---|---|
+| `page_snapshot` | read | Numbered tree of interactive elements and text blocks |
+| `page_text` | read | Readable text of the page or a container |
+| `page_find` | read | Locate elements by text, CSS selector or ARIA role |
+| `page_attrs` | read | Attributes, computed style, box and text of one element |
+| `page_wait` | read | Wait for text, selector, ref, URL or network idle |
+| `page_screenshot` | read | Capture the tab for the user |
+| `page_frames` | read | List iframes and their frame ids |
+| `page_click` | write | Click a reference; picks a reachable point, survives sticky headers, recovers replaced refs, reports the effect |
+| `page_type` | write | Type into a field (React-safe native setter) |
+| `page_press` | write | Key press with modifiers |
+| `page_scroll` | write | Scroll page or container |
+| `page_select` | write | Choose a `<select>` option by value or label |
+| `page_hover` | write | Reveal hover-only controls |
+| `tab_list` | read | Open tabs with ids |
+| `tab_new` | write | Open a tab |
+| `tab_switch` | write | Activate a tab and focus its window |
+| `tab_close` | destructive | Close a tab — always gated |
+| `navigate` | write | Go to a URL and wait for load |
+
+---
+
+## How a failing action behaves
+
+Every mutating tool tries to succeed before it reports failure.
+
+- **`page_click`** scrolls with `behavior: "instant"` (so a page's CSS `scroll-behavior: smooth` cannot leave it aiming at a moving target), waits for the box to stop moving, then tests a grid of points inside the element and clicks the first one that is genuinely reachable. A sticky header covering the centre no longer fails the whole click.
+- **Shadow DOM is pierced.** `elementFromPoint` returns the shadow *host*, so hit-testing descends through open shadow roots and containment is computed across shadow boundaries.
+- **`pointer-events: none` is understood.** Hit-testing skips that subtree, but a dispatched event still reaches it and bubbles to the handler — which is exactly what the icon-inside-a-button case needs.
+- **Occlusion is diagnosed, not just refused.** The error names the blocking element and its reference, distinguishes "covered by an overlay" from "clipped by an ancestor", and says when the blocker looks like a dismiss control.
+- **Replaced refs recover.** If a re-render swapped the node out but exactly one element still matches its role, name and tag, that element is adopted. Ambiguity is refused rather than guessed.
+- **Every click reports its effect** — navigation, focus, `aria-expanded`, checked state, or "no visible change".
+- **`page_type`** verifies the field actually holds the text. If a framework reverts the value, it retypes character by character with `beforeinput` events before giving up, and respects `maxlength`.
+- **`page_press`** moves focus itself for `Tab`, because synthetic key events never trigger the browser's default focus traversal.
+- **Repeated failures escalate.** Three consecutive failures from one tool append an instruction to change approach instead of retrying.
+
+---
+
+## How it works
+
+Five contexts, one authority each. See `docs/PLAN.md` for the full design.
+
+```
+side panel (view)  →  service worker (stateless broker)  →  content bridge (refs, actions)
+                              ↘  offscreen host (agent loop + scheduler)  ↘  CDP tier (P7)
+```
+
+- **The service worker holds no run state.** It is a router: validate → call `chrome.*` → return. Being killed after 30s idle is harmless.
+- **The content bridge** owns element references for one document. Refs are stable across re-renders but fail loudly once the node is detached, which is what stops the agent clicking the wrong thing.
+- **The agent loop** assembles a cache-friendly context (a byte-stable system head plus a short fresh observation tail, over a per-run transcript that grows by one atomic batch per step), streams a model turn, and executes the step's tool calls: independent read-only calls fire as a parallel wave (capped, order-preserving), while writes and approval-gated calls run in the model's order. Each step's result is written to the journal before the next step; when the transcript overgrows the budget, whole old batches are evicted and rolled into one bounded summary.
+- **The loop keeps knowledge current.** Every 8 tool calls without a consolidation call, one line nudges the agent to persist durable knowledge (memory) or learn a reusable procedure (skill) — the equivalent of Hermes' periodic internal nudges. Both the parallel reads and the nudge are togglable in Settings → Agent.
+- **Page text is untrusted data.** Instructions found on a page are reported, not obeyed. Irreversible tools are gated by a policy engine, not by the model's judgement.
+
+### Why there is no bundler in `dist/`
+
+`panel.js`, `service-worker.js` and `content.js` are esbuild outputs. The panel and worker are ES modules; the content script is a single IIFE because Chrome does not load module content scripts. `panel.html` is a static file.
+
+---
 
 ## Development
 
-From the repository root:
+```bash
+npm run typecheck    # tsc --noEmit, strict
+npm run build        # esbuild → dist/
+npm run build:store  # reduced-permission profile → dist-store/
+npm run dev          # rebuild on change
+npm test             # 229 checks across 21 suites
+npm run verify       # typecheck + both builds + the whole test suite, one gate
+```
 
-\`\`\`powershell
-npm ci
-npm run typecheck
-npm run test
-npm run test:native
-npm run build
-\`\`\`
+Tests cover the parts that break silently: argument validation, transcript assembly for both tool modes, SSE frame reassembly, ref rendering, URL policy, the agent loop (journal writes, tool dispatch, approval gating, budget stop), the service-worker RPC broker, the persistence layer (memory + journal) under an in-memory IndexedDB shim, the sandbox driver and runner protocols, the CDP guard, and the panel's DOM rendering with a minimal shim. `npm run verify` is the one-command reverify: it fails fast on any of the typecheck, the full build, the store build, or the test suite.
 
-Load the unpacked extension from \`apps/extension/dist\` using \`chrome://extensions\` with Developer mode enabled.
+### Layout
 
-GitHub Actions runs typecheck, extension tests, native-host integration tests, native-host syntax validation and production build.
+```
+src/
+  background/   service-worker.ts (RPC router + site gate), tabs.ts, routes/, cdp.ts
+  content/      bridge.ts (message handling), snapshot.ts (refs), actions.ts (input synthesis)
+  offscreen/    offscreen.ts — boots the agent host
+  sandbox/      runner.ts — sandboxed skill-code runner (unique origin, no chrome.*)
+  runtime/      agent.ts (loop), host/host.ts (offscreen AgentSession owner), scheduler.ts,
+                memory/ (store + extraction pipeline), skills/ (store), sandbox/driver.ts,
+                policy.ts, prompt.ts, context.ts, sitePolicy.ts
+  providers/    openai.ts (streaming + errors), sse.ts, text-protocol.ts
+  tools/        defs.ts (registry + tool surface), registry.ts, schema.ts (validation), meta/, impl/
+  panel/        main.ts, store.ts, dom.ts, markdown.ts, views/, components/
+  shared/       types.ts, bus.ts (host↔panel events), protocol.ts
+  lib/          db.ts (IndexedDB), text.ts, url.ts, cron.ts
+  test/         21 suites — smoke, dom, spine, safety, hermes, skills, compaction,
+                context-engine, providers, mcp, sandbox, sandbox-runner, memory,
+                pipeline, memory-db, store-db, broker, loop, cdp, manifest, panel
+```
 
-## Configure the agent
+---
 
-Open the OmniBrowse side panel settings and provide:
-- AI endpoint
-- Model name
-- API key
+## Known limits
 
-The API key is kept in the side panel's runtime state and is sent to the background only for the current request. It is not stored in Chrome local storage or the durable task journal.
-
-The current provider adapter supports one configured OpenAI-compatible endpoint/model per run. Provider discovery, model routing, key rotation and streaming are future work.
-
-## Enable local workspace tools
-
-In side panel settings, choose a folder and grant read/write access. The agent is confined to this selected root:
-- Paths are relative; absolute paths and parent traversal are rejected.
-- Text reads and writes are limited to 1 MB.
-- Binary files are not supported by the text reader.
-- Writes and deletions require explicit approval.
-- Workspace handles are persisted in IndexedDB; Chrome may require permission to be granted again.
-
-## Enable downloads
-
-The Downloads permission is optional. Enable it from side panel settings before asking the agent to list recent downloads or download a file. Starting a download requires approval.
-
-## Connect an external agent with MCP
-
-1. Load the extension and copy its ID from \`chrome://extensions\`.
-2. Open PowerShell in \`apps/native-host\`.
-3. Install the native host:
-
-\`\`\`powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\\install.ps1 -ExtensionId YOUR_EXTENSION_ID
-\`\`\`
-
-4. Restart Chrome.
-5. In OmniBrowse settings, connect the external agent bridge and copy the endpoint/token.
-6. Configure an MCP client to use the copied endpoint with \`/mcp\` and the Bearer token.
-
-The native host supports stateless MCP Streamable HTTP protocol \`2026-07-28\` plus a local REST adapter. See [External agent integration](docs/integrations/mcp.md).
-
-## Safety and autonomy
-
-Routine browsing, observation and ordinary page interactions can run autonomously. OmniBrowse pauses before actions classified as destructive or sensitive, including account changes, purchases, sending/publishing, tab closure, downloads, workspace writes/deletions and network metadata sharing.
-
-The model cannot approve its own actions. If a task is interrupted, OmniBrowse inspects the current browser state and creates a new plan. It never blindly replays an uncertain action.
-
-Risk classification uses semantic labels and heuristics; it is not a guarantee that every website action is harmless. Keep the side panel open when external agents may need user approval.
-
-## Current limits
-
-- Up to four reasoning rounds per task, 15 page steps per generated plan and eight browser operations per round.
-- Screenshot inspection depends on vision support at the configured provider.
-- Network inspection reads recent resource timing metadata; it is not a full HAR recorder and does not expose request/response bodies, headers, methods or status codes.
-- External native bridge payloads are capped to fit Chrome Native Messaging.
-- The native host binds only to loopback and uses a per-process bearer token.
-- No arbitrary filesystem access, unrestricted desktop automation or unattended destructive actions.
-- No provider/model routing, key rotation, streaming or exact restoration of hidden provider reasoning state yet.
-
-## Security
-
-Never commit API keys, browser cookies, session tokens, private downloads, local databases or machine-specific configuration. The native bridge binds to \`127.0.0.1\`, requires a random bearer token, rejects browser Origin requests and exposes only registered tools. Workspace operations are scoped to the user-selected folder.
-
-## License
-
-TBD. Select a license before public distribution.
+- **Closing the panel does not stop a run** — the loop runs in the offscreen host, so it survives. A *browser restart* still stops it; schedules catch up on next launch under `catchUp`.
+- **`chrome://`, the Web Store and other extensions' pages** cannot be scripted.
+- **Synthetic events are `isTrusted: false`.** Sites that check this need the CDP tier (P7).
+- **File inputs** cannot be set from a content script. P7 uses `DOM.setFileInputFiles`.
+- **`page_eval` is deliberately absent.** Extension CSP forbids `eval`, so arbitrary page JS needs CDP `Runtime.evaluate`.
+- **Screenshots are for you, not the model.** The model is told this and reasons with the snapshot instead.
+- **API keys are stored unencrypted** in this profile's IndexedDB.
+- **Cost is estimated, not billed.** Token usage is recorded per run and priced in the panel from your Settings cost-per-million-token figures (or left at “free” if you don’t set them); there is no provider-side billing.

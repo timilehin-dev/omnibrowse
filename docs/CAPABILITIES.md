@@ -1,0 +1,248 @@
+# Capability inventory
+
+Everything this extension should eventually be able to do, so features are chosen deliberately rather than accumulated.
+
+**Status** — ✅ built · 🟡 partial · ⬜ planned
+**Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
+
+Today the extension exposes **68 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+
+---
+
+## 1. Perception — what the agent can know
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Structured page snapshot with stable refs | Content-script DOM walk + ARIA heuristics | `page_snapshot` | ✅ |
+| Shadow DOM traversal | Content script, open roots | `page_snapshot` | ✅ |
+| Readable text extraction | Content script, block-aware | `page_text` | ✅ |
+| Targeted search by text / selector / role | Content script | `page_find` | ✅ |
+| Element inspection: attrs, style, box, occlusion, shadow host | Content script | `page_attrs` | ✅ |
+| Viewport screenshot | `tabs.captureVisibleTab` | `page_screenshot` | ✅ |
+| Iframe enumeration | `webNavigation.getAllFrames` | `page_frames` | ✅ |
+| Full-page screenshot | CDP `Page.captureScreenshot{captureBeyondViewport}` | `page_screenshot` | ⬜ |
+| Element-clipped screenshot | CDP `Page.captureScreenshot{clip}` | — | ⬜ |
+| Authoritative accessibility tree | CDP `Accessibility.getFullAXTree` | `page_ax` | ⬜ |
+| Page metadata, OpenGraph, JSON-LD | Content script | `page_meta` | ⬜ |
+| Table → rows/columns | Content script | `page_table` | ⬜ |
+| Link inventory with text and href | Content script | `page_links` | ⬜ |
+| Form inventory: labels, types, required, validation | Content script | `form_inspect` | 🟡 |
+| Overlay / modal / cookie-banner detection | Content script heuristics | — | 🟡 |
+| Auth wall, captcha, rate-limit detection | Heuristics + text | — | ⬜ |
+| Console errors and warnings | CDP `Log.entryAdded`, `Runtime.consoleAPICalled` | `console_log` | ⬜ |
+| Network waterfall for the current page | `PerformanceResourceTiming` | `page_perf` | ⬜ |
+| Watch the DOM and report changes | Content-script `MutationObserver` | `page_watch` | ⬜ |
+| Visual diff between two screenshots | Canvas pixel compare | — | ⬜ |
+
+## 2. Action — what the agent can do
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Click, adaptive point selection, verified | Content script | `page_click` | ✅ |
+| Type with value verification and fallback | Content script | `page_type` | ✅ |
+| Key press with modifiers | Content script | `page_press` | ✅ |
+| Scroll page or container | Content script | `page_scroll` | ✅ |
+| Select an option | Content script | `page_select` | ✅ |
+| Hover | Content script | `page_hover` | ✅ |
+| Double click, right click | Content script | `page_click` | ✅ |
+| Drag and drop | CDP `Input.dispatchDragEvent` | `page_drag` | ⬜ |
+| File upload | CDP `DOM.setFileInputFiles` | `page_upload` | ⬜ |
+| Touch and gesture | CDP `Input.dispatchTouchEvent` | `page_touch` | ⬜ |
+| Trusted input (`isTrusted: true`) | CDP `Input.dispatch*` | `page_click` | ⬜ |
+| Evaluate JavaScript in the page | CDP `Runtime.evaluate` | `page_eval` | ⬜ |
+| Persistent script injection | `scripting.registerContentScripts` | `page_inject` | ⬜ |
+| Inject CSS (hide overlays, freeze animation) | `scripting.insertCSS` | `page_css` | ⬜ |
+| Fill an entire form from a map | Composite over `page_type`/`page_select` | `form_fill` | ⬜ |
+| Paste into a field | Clipboard + `beforeinput` | — | ⬜ |
+| Navigate | `tabs.update` | `navigate` | ✅ |
+| Back / forward | `tabs.goBack` / `goForward` | `navigate` | ⬜ |
+| Reload | `tabs.reload` | `tab_*` | ✅ |
+| Zoom | `tabs.setZoom` | `page_zoom` | ⬜ |
+| Print page to PDF | CDP `Page.printToPDF` | `page_pdf` | ⬜ |
+| Wait for text / selector / ref / URL / idle | Content script polling | `page_wait` | ✅ |
+
+## 3. Tabs, windows, sessions
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| List, create, close, activate, reload, navigate | `tabs` | `tab_list` / `tab_new` / `tab_close` / `tab_switch` / `navigate` | ✅ |
+| Pin, mute, duplicate, move, discard | `tabs.update` / `move` / `discard` | `tab_update` | ⬜ |
+| Tab groups | `tabGroups` | `tab_group` | ⬜ |
+| Windows: create, close, focus, resize | `windows` | `window_*` | ⬜ |
+| Recently closed, restore | `sessions` | `tab_recently_closed` | ⬜ |
+| Find a tab by URL, title or content | `tabs.query` + content search | `tab_find` | ⬜ |
+| React to tab activation and navigation | `tabs.onActivated`, `webNavigation` | — | ⬜ |
+| Read the tab's favicon, audio state, discard state | `tabs.Tab` fields | `tab_list` | 🟡 |
+
+## 4. History, bookmarks, reading list
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Search browsing history | `history.search` | `history_search` | ⬜ |
+| Delete history entries | `history.deleteUrl` | `history_delete` | ⬜ |
+| Bookmarks: list, add, move, remove | `bookmarks` | `bookmark_*` | ⬜ |
+| Reading list | `readingList` (Chrome 120+) | `reading_list` | ⬜ |
+
+## 5. Network
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Observe requests and responses (metadata) | `webRequest` (observational only in MV3) | `net_log` | ⬜ |
+| Read response bodies | CDP `Network.getResponseBody` | `net_body` | ⬜ |
+| Block, redirect or mock a URL | `declarativeNetRequest` | `net_block` | ⬜ |
+| Throttle or go offline | CDP `Network.emulateNetworkConditions` | `net_throttle` | ⬜ |
+| Export a HAR | CDP `Network` events | `net_har` | ⬜ |
+| Detect failed requests | `webRequest.onErrorOccurred` | `net_log` | ⬜ |
+| Wait for a specific request to finish | `webRequest` + promise | `net_wait` | ⬜ |
+
+## 6. Storage, cookies, identity
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Read, set, delete cookies | `cookies` | `cookie_*` | ⬜ |
+| localStorage / sessionStorage | Content script | `storage_local` | ⬜ |
+| IndexedDB read | Content script | `storage_idb` | ⬜ |
+| Clear site data | `browsingData` | `site_clear` | ⬜ |
+| "Am I logged in?" | Cookies + page heuristics | — | ⬜ |
+| OAuth for third-party APIs | `identity.launchWebAuthFlow` | `oauth_connect` | ⬜ |
+
+## 7. Data in and out
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| List, start, cancel downloads | `downloads` | `download_*` | ⬜ |
+| Save page as MHTML | `pageCapture.saveAsMHTML` | `page_save` | ⬜ |
+| Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | ⬜ |
+| Local workspace files | File System Access API in the panel | `workspace_*` | ⬜ |
+| Attach a file to the conversation | File input + IndexedDB | — | ⬜ |
+| Artifact store for oversized tool output | IndexedDB | `artifact_get` | 🟡 |
+| Export transcript or artifacts | Blob download | `export` | ⬜ |
+
+## 8. Time and autonomy
+
+This is the group that turns a chat panel into an agent.
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| One-off scheduled task | `alarms.create({when})` | `schedule_create` | ⬜ |
+| Recurring cron schedule | `alarms` + own 5-field cron engine | `schedule_create` | ⬜ |
+| Fixed interval | `alarms.create({periodInMinutes})` | `schedule_create` | ⬜ |
+| Catch up on runs missed while the browser was closed | `onStartup` + last-run comparison | — | ⬜ |
+| Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ⬜ |
+| Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ⬜ |
+| Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ⬜ |
+| Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ⬜ |
+| Watch a page and act on change | Content observer + alarms | `page_watch` | ⬜ |
+| Conditional trigger: wait for a selector, then act | Content script + job | `trigger_*` | ⬜ |
+| Desktop notification on completion | `notifications` | `notify` | ⬜ |
+
+## 9. Memory
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Write and search long-term facts | IndexedDB + BM25 | `memory_write` / `memory_search` | ⬜ |
+| Site-scoped memory | Scope key = hostname | `memory_write` | ⬜ |
+| Automatic extraction after a run | Cheap model call + review card | — | ⬜ |
+| Consolidation and decay | Scheduled maintenance job | — | ⬜ |
+| Semantic retrieval | `/embeddings` + cosine | `memory_search` | ⬜ |
+| Review and delete memories | Chat cards | `memory_list` | ⬜ |
+
+## 10. Skills
+
+| Capability | Mechanism | Tool | Status |
+|---|---|---|---|
+| Save a named procedure | Markdown + frontmatter | `skill_save` | ⬜ |
+| Load a procedure into context | Progressive disclosure | `skill_get` | ⬜ |
+| Distil a skill from a successful run | Trace summarisation | `skill_learn` | ⬜ |
+| Parameterised skills | Frontmatter `params` | `skill_run` | ⬜ |
+| Sandboxed skill code | `sandbox` page + proxied tools | — | ⬜ |
+| Versioning and success statistics | IndexedDB | — | ⬜ |
+
+## 11. Model layer
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| OpenAI-compatible chat completions with streaming | `fetch` + SSE | ✅ |
+| Native tool calling | `tools` / `tool_calls` | ✅ |
+| Text-protocol fallback for models without tools | Prompt + fenced JSON | ✅ |
+| Automatic capability detection | Lazy fallback on rejection | 🟡 |
+| Multiple provider profiles | Settings | ⬜ |
+| Model routing: cheap model for extraction, strong model for planning | Per-task model id | ⬜ |
+| Vision input for screenshots | `image_url` content parts | ⬜ |
+| Embeddings | `/embeddings` | ⬜ |
+| Reasoning-model adaptation (no `system`, no `tools`) | Request reshaping | 🟡 |
+| Token and cost accounting | Usage + price table | 🟡 |
+| Prompt caching | Provider-specific headers | ⬜ |
+| Structured output / JSON mode | `response_format` | ⬜ |
+
+## 12. Interface
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Chat with streaming, markdown, code | Panel | ✅ |
+| Tool calls grouped per step, folded when done | Panel | ✅ |
+| Approval cards | Panel | ✅ |
+| History: browse, search, rename, pin, delete | Panel + IndexedDB | ✅ |
+| Settings | Panel | ✅ |
+| Artifact viewer | Panel | ⬜ |
+| Job and schedule cards | Panel | ⬜ |
+| Memory and skill inspector | Panel | ⬜ |
+| Onboarding and permission education | Panel | ⬜ |
+| Keyboard shortcuts | `commands` | ⬜ |
+| Omnibox entry point | `omnibox` | ⬜ |
+| Context-menu entry | `contextMenus` | 🟡 |
+
+## 13. Safety and governance
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Approval gate for irreversible actions | Policy engine | ✅ |
+| Per-site allow / ask / block | Site policy store + service-worker gate before every capability | ✅ |
+| Exfiltration guard for page-derived data | Outbound-channel gating for unattended runs (heuristic — no string provenance tracking) | 🟡 |
+| Prompt-injection delimiting | System prompt + data framing | 🟡 |
+| Secret redaction in logs and artifacts | Pattern scrubber | ⬜ |
+| Kill switch | Stop button | ✅ |
+| Step budget | Loop guard | ✅ |
+| Cost budget | Token pricing | ⬜ |
+| Audit log of every action | Journal | 🟡 |
+| Circuit breaker for failing schedules | Consecutive-failure limit → auto-pause + notification | ✅ |
+
+## 14. Operations
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Build, typecheck, test | esbuild + tsc + Node suites | ✅ |
+| Watch mode | esbuild context | ✅ |
+| Crash-safe resume | Journal + "outcome unknown" | 🟡 |
+| Schema migrations | IndexedDB versioning | ⬜ |
+| Import / export all data | JSON blob | ⬜ |
+| Opt-in telemetry | — | ⬜ |
+| Store build with reduced permissions | Second manifest | ⬜ |
+
+---
+
+## 15. Deliberately out of scope
+
+Not "not yet" — these cannot be done, or should not be.
+
+| Thing | Why not |
+|---|---|
+| `chrome://` pages, the Web Store, other extensions' pages | Chrome blocks scripting on them. No workaround. |
+| DRM / EME video | Protected content cannot be captured. |
+| OS-native dialogs, permission bubbles | Require a human. |
+| CAPTCHA and 2FA | Must hand off to the user; automating them is hostile and brittle. |
+| Incognito windows | Requires the user to enable "Allow in Incognito" manually. |
+| Browser chrome (address bar, bookmarks bar) | Not scriptable. `commands` and `omnibox` are the only entry points. |
+| Closed shadow roots | Partially reachable via CDP `DOM.*`, never via content script. |
+| Running while Chrome is closed | No daemon. Schedules catch up on next launch. |
+| Bypassing Chrome's own permission model | By design. |
+
+---
+
+## 16. What this implies for the build order
+
+- **P4 (async substrate)** delivers the entire §8 block — schedules, detached runs, task trees, notifications. It is the largest gap between "clever panel" and "agent".
+- **P5 (memory)** and **P6 (skills)** are §9 and §10. Both depend on P4's journal to have something worth remembering.
+- **P7 (CDP tier)** unlocks eight ⬜ rows in §1 and §2 at once — trusted input, uploads, drag, bodies, AX tree, full-page capture, PDF, `page_eval`. It also pushes the tool count past 40, at which point grouped tool disclosure stops being optional.
+- **§3–§7** are mostly mechanical breadth: each row is a thin wrapper over a well-documented API. Best done in one pass after P7, when the registry and approval model are stable.
+- **§13** should not wait. Site policy and the exfiltration guard are cheap now and expensive to retrofit once schedules can act unattended.

@@ -1,0 +1,689 @@
+import { AgentSession, type AgentEvents } from "../agent";
+import { busEvent, busRequest, isBusEnvelope, publish, type BusRequest } from "../../shared/bus";
+import { chatStore, db, runStore, settingsStore } from "../../lib/db";
+import {
+  DEFAULT_SETTINGS,
+  type ApprovalRequest,
+  type Chat,
+  type Job,
+  type MemoryReview,
+  type Run,
+  type RunStatus,
+  type Settings,
+  type Task,
+  type TaskStatus
+} from "../../shared/types";
+import { RPC_MARK } from "../../shared/protocol";
+import type { HostBridge, ToolContext } from "../../tools/defs";
+import { sandboxDriver } from "../sandbox/driver";
+import { syncMcpTools } from "../mcp/manager";
+import { streamCompletion } from "../../providers/openai";
+import {
+  buildDigest,
+  extractReview,
+  extractionUserPrompt,
+  EXTRACTION_SYSTEM_PROMPT,
+  loadPendingReviews,
+  saveCandidates,
+  savePendingReviews
+} from "../memory/extraction";
+import {
+  buildSkillDigest,
+  extractSkillReview,
+  loadPendingSkillReviews,
+  savePendingSkillReviews,
+  saveSkillCandidates,
+  skillExtractionUserPrompt,
+  SKILL_EXTRACTION_SYSTEM_PROMPT
+} from "../skills/extraction";
+
+/**
+ * The agent host. Lives in the offscreen document so runs survive the side
+ * panel closing. It owns every AgentSession, relays events onto the bus, and
+ * is the only place that can spawn runs from inside a run (via HostBridge),
+ * because chrome.runtime.sendMessage never delivers back to its sender.
+ */
+
+const DETACHED_LIMIT = 2;
+const APPROVAL_TIMEOUT_MS = 90_000;
+const EXTRACTION_TIMEOUT_MS = 60_000;
+
+type RunSource = "panel" | "schedule" | "task";
+
+type PendingApproval = { resolve: (approved: boolean) => void };
+
+const sessions = new Map<string, AgentSession>();
+const pendingApprovals = new Map<string, PendingApproval>();
+const detached = new Set<string>();
+
+let settings: Settings = DEFAULT_SETTINGS;
+let started = false;
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+/* ------------------------------------------------------------------ */
+/* Plumbing                                                            */
+/* ------------------------------------------------------------------ */
+
+function rpc<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage({ [RPC_MARK]: true, method, params }, (response: unknown) => {
+        const lastError = chrome.runtime.lastError;
+        if (lastError) {
+          reject(new Error(lastError.message ?? "The service worker is unavailable. Reload the extension."));
+          return;
+        }
+        const parsed = response as { ok?: boolean; data?: unknown; error?: string } | undefined;
+        if (!parsed) {
+          reject(new Error(`No response from the service worker for ${method}.`));
+          return;
+        }
+        if (!parsed.ok) {
+          reject(new Error(parsed.error ?? `${method} failed.`));
+          return;
+        }
+        resolve(parsed.data as T);
+      });
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+async function refreshSettings(): Promise<void> {
+  try {
+    const stored = await settingsStore.load();
+    settings = { ...DEFAULT_SETTINGS, ...stored };
+  } catch (error) {
+    console.warn("[host] could not load settings", error);
+    settings = DEFAULT_SETTINGS;
+  }
+}
+
+async function panelPresent(): Promise<boolean> {
+  try {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.SIDE_PANEL] });
+    return contexts.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function eventsFor(chatId: string, track: (run: Run) => void): AgentEvents {
+  return {
+    onDraft: (message) => {
+      void publish(busEvent({ type: "message", message }));
+    },
+    onDelta: (messageId, chunk) => {
+      void publish(busEvent({ type: "delta", messageId, chunk }));
+    },
+    onMessage: (message) => {
+      void publish(busEvent({ type: "message", message }));
+    },
+    onToolUpdate: (messageId, part) => {
+      void publish(busEvent({ type: "tool", messageId, part }));
+    },
+    onStatus: (status) => {
+      void publish(busEvent({ type: "status", chatId, status }));
+    },
+    onRun: (run) => {
+      track(run);
+      void publish(busEvent({ type: "run", run }));
+    },
+    onNotice: (text) => {
+      void publish(busEvent({ type: "notice", text }));
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Approvals                                                           */
+/* ------------------------------------------------------------------ */
+
+function waitForApproval(request: ApprovalRequest): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingApprovals.delete(request.id);
+      void publish(busEvent({ type: "approval.cleared", requestId: request.id }));
+      resolve(false);
+    }, APPROVAL_TIMEOUT_MS);
+
+    pendingApprovals.set(request.id, {
+      resolve: (approved) => {
+        clearTimeout(timer);
+        pendingApprovals.delete(request.id);
+        resolve(approved);
+      }
+    });
+  });
+}
+
+async function requestApproval(request: ApprovalRequest, source: RunSource): Promise<boolean> {
+  if (settings.autonomy === "full") return true;
+
+  const attended = source === "panel" ? true : await panelPresent();
+
+  if (settings.autonomy === "strict" && !attended) {
+    await publish(
+      busEvent({
+        type: "notice",
+        text: `Denied ${request.tool}: autonomy is strict and no side panel is open to approve it. Open the panel, or switch autonomy to standard in Settings.`
+      })
+    );
+    return false;
+  }
+
+  await publish(busEvent({ type: "approval", request }));
+  return waitForApproval(request);
+}
+
+/* ------------------------------------------------------------------ */
+/* Run lifecycle                                                       */
+/* ------------------------------------------------------------------ */
+
+async function recordJobResult(jobId: string, status: RunStatus): Promise<void> {
+  try {
+    // Job state and the circuit breaker live in the service worker, which owns
+    // the alarms. The host only reports the outcome.
+    await rpc("job.recordResult", { jobId, status });
+  } catch (error) {
+    console.warn("[host] could not record job result", jobId, error);
+  }
+}
+
+async function notifyFinished(source: RunSource, text: string, status: RunStatus, error?: string): Promise<void> {
+  if (source === "panel") return;
+  const label =
+    status === "done" ? "Completed" : status === "cancelled" ? "Cancelled" : status === "budget" ? "Stopped at the step limit" : "Failed";
+  const detail = error ? ` — ${error}` : "";
+  try {
+    await rpc("notify.show", {
+      title: source === "schedule" ? "Scheduled run finished" : "Background task finished",
+      message: `${label}: ${text.slice(0, 120)}${detail}`
+    });
+  } catch {
+    // Notifications are best-effort; a missing icon or permission is not fatal.
+  }
+}
+
+type StartRunInput = {
+  chatId: string;
+  text: string;
+  source?: RunSource;
+  jobId?: string;
+  taskId?: string;
+};
+
+type StartRunResult = { run: Run | null; error?: string };
+
+/**
+ * Registers MCP server tools when the configured servers change. Fire-and-forget:
+ * a slow server must not delay a run, and its tools simply appear from the next
+ * step onwards.
+ */
+let mcpSyncKey = "";
+function syncMcp(current: Settings): void {
+  const key = JSON.stringify(current.mcpServers ?? []);
+  if (key === mcpSyncKey) return;
+  mcpSyncKey = key;
+  void syncMcpTools(current.mcpServers ?? [])
+    .then((result) => {
+      if (result.errors.length > 0) {
+        void publish(busEvent({ type: "notice", text: `Some MCP servers failed to connect: ${result.errors.join("; ")}` }));
+      }
+    })
+    .catch((error) => {
+      console.warn("[host] mcp sync failed", error);
+    });
+}
+
+async function startRun(input: StartRunInput): Promise<StartRunResult> {
+  const chatId = input.chatId;
+  const source: RunSource = input.source ?? "panel";
+
+  if (sessions.has(chatId)) {
+    await publish(
+      busEvent({ type: "notice", text: "A run is already in progress in this chat. Wait for it to finish, or stop it first." })
+    );
+    return { run: null, error: "run already in progress" };
+  }
+
+  await refreshSettings();
+  syncMcp(settings);
+
+  let lastRun: Run | undefined;
+  let startError = "";
+
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: eventsFor(chatId, (run) => {
+      if (input.taskId && run.taskId === undefined) {
+        run.taskId = input.taskId;
+        void runStore.save(run);
+      }
+      lastRun = run;
+    }),
+    requestApproval: (request) => requestApproval(request, source),
+    host: bridge,
+    source
+  });
+
+  sessions.set(chatId, session);
+
+  // Bind the sandbox driver to this run's context so skill code can call
+  // tools through the same policy and approval gates.
+  sandboxDriver.bindContext(buildSandboxContext(chatId, source));
+
+  try {
+    await session.send(chatId, input.text);
+  } catch (error) {
+    // Pre-flight failures (no API key, bad settings) never reach the loop, so
+    // no status event is emitted. Surface them and release the panel.
+    startError = error instanceof Error ? error.message : String(error);
+    console.warn("[host] run could not start", error);
+    await publish(busEvent({ type: "notice", text: startError }));
+    await publish(busEvent({ type: "status", chatId, status: "idle" }));
+  } finally {
+    sessions.delete(chatId);
+  }
+
+  const run = lastRun ?? null;
+  const status: RunStatus = run?.status ?? "error";
+  const error = run?.error ?? (startError || undefined);
+
+  await publish(busEvent({ type: "chat", chatId }));
+
+  if (source === "schedule" && input.jobId) await recordJobResult(input.jobId, status);
+  await notifyFinished(source, input.text, status, error);
+
+  // Best-effort, non-blocking: suggest durable memories from the finished run.
+  if (run) void maybeExtractMemory(run, status);
+  // And, for runs that were long or recovered from a mistake, a reusable skill.
+  if (run) void maybeExtractSkill(run, status);
+
+  return { run, error };
+}
+
+/* ------------------------------------------------------------------ */
+/* Detached tasks                                                      */
+/* ------------------------------------------------------------------ */
+
+async function lastAssistantText(chatId: string): Promise<string | undefined> {
+  const messages = await chatStore.messages(chatId);
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || message.role !== "assistant") continue;
+    const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n").trim();
+    if (text) return text.slice(0, 4000);
+  }
+  return undefined;
+}
+
+function taskStatusFor(status: RunStatus): TaskStatus {
+  if (status === "done") return "done";
+  if (status === "cancelled") return "cancelled";
+  return "error";
+}
+
+async function runDetachedTask(task: Task): Promise<void> {
+  try {
+    task.status = "running";
+    task.startedAt = Date.now();
+    await db.put("tasks", task);
+    await publish(busEvent({ type: "task", task }));
+
+    const started = await startRun({ chatId: task.chatId, text: task.goal, source: "task", taskId: task.id });
+
+    const fresh = await db.get<Task>("tasks", task.id);
+    if (!fresh) return;
+    // cancelTask may have finalised the row while the run was unwinding.
+    if (fresh.status === "cancelled") return;
+
+    const status: RunStatus = started.run?.status ?? "error";
+    fresh.status = taskStatusFor(status);
+    fresh.endedAt = Date.now();
+    fresh.error =
+      status === "error" || status === "budget"
+        ? started.error ?? `Run ended with status ${status}.`
+        : undefined;
+    fresh.result = status === "done" ? await lastAssistantText(fresh.chatId) : undefined;
+
+    await db.put("tasks", fresh);
+    await publish(busEvent({ type: "task", task: fresh }));
+  } catch (error) {
+    console.warn("[host] detached task failed", task.id, error);
+    const message = error instanceof Error ? error.message : String(error);
+    task.status = "error";
+    task.endedAt = Date.now();
+    task.error = message;
+    await db.put("tasks", task);
+    await publish(busEvent({ type: "task", task }));
+  }
+}
+
+/**
+ * Build a minimal ToolContext for the sandbox driver so that code skills
+ * can call the same tools the agent loop uses, with the same policy gates.
+ */
+function buildSandboxContext(chatId: string, source: RunSource): ToolContext {
+  const run = {
+    id: `sandbox-${chatId}-${Date.now().toString(36)}`,
+    chatId,
+    source
+  } as ToolContext["run"];
+
+  return {
+    rpc,
+    settings,
+    signal: new AbortController().signal,
+    run,
+    toolbox: {
+      load: () => {},
+      mounted: () => ["page", "tabs", "skill"],
+      catalog: () => [],
+      search: () => []
+    }
+  };
+}
+
+const bridge: HostBridge = {
+  async runCode(code, params) {
+    return sandboxDriver.runCode(code, params);
+  },
+
+  async startTask({ goal, parentTaskId }) {
+    if (detached.size >= DETACHED_LIMIT) {
+      throw new Error(
+        `Too many detached tasks are already running (limit ${DETACHED_LIMIT}). Wait for one to finish, or cancel one with task_cancel.`
+      );
+    }
+
+    const now = Date.now();
+    const chat: Chat = {
+      id: newId(),
+      title: goal.slice(0, 60) || "Background task",
+      createdAt: now,
+      updatedAt: now,
+      pinned: false,
+      archived: false,
+      messageCount: 0,
+      model: settings.model
+    };
+    await chatStore.save(chat);
+
+    const parent = parentTaskId ? await db.get<Task>("tasks", parentTaskId) : undefined;
+    const task: Task = {
+      id: newId(),
+      chatId: chat.id,
+      parentTaskId,
+      goal,
+      status: "queued",
+      createdAt: now,
+      depth: parent ? parent.depth + 1 : 0
+    };
+    await db.put("tasks", task);
+    await publish(busEvent({ type: "task", task }));
+
+    detached.add(task.id);
+    void runDetachedTask(task).finally(() => {
+      detached.delete(task.id);
+    });
+
+    return { taskId: task.id, chatId: chat.id };
+  },
+
+  async cancelTask(taskId) {
+    const task = await db.get<Task>("tasks", taskId);
+    if (!task) return;
+
+    sessions.get(task.chatId)?.cancel();
+
+    if (task.status === "queued" || task.status === "running") {
+      task.status = "cancelled";
+      task.endedAt = Date.now();
+      await db.put("tasks", task);
+      await publish(busEvent({ type: "task", task }));
+    }
+  },
+
+  async getTask(taskId) {
+    const task = await db.get<Task>("tasks", taskId);
+    if (!task) return undefined;
+    return { id: task.id, status: task.status, result: task.result, error: task.error };
+  }
+};
+
+/* ------------------------------------------------------------------ */
+/* Memory extraction                                                   */
+/* ------------------------------------------------------------------ */
+
+async function maybeExtractMemory(run: Run, status: RunStatus): Promise<void> {
+  const messages = await chatStore.messages(run.chatId);
+  const digest = buildDigest(messages, run);
+
+  const provider = async (summary: string): Promise<string> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
+    try {
+      const turn = await streamCompletion({
+        config: {
+          baseUrl: settings.baseUrl,
+          apiKey: settings.apiKey,
+          model: settings.model,
+          temperature: 0,
+          maxTokens: 512
+        },
+        messages: [
+          { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
+          { role: "user", content: extractionUserPrompt(summary) }
+        ],
+        signal: controller.signal
+      });
+      return turn.text;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const result = await extractReview({
+    run,
+    settings,
+    status,
+    digest,
+    provider,
+    publish: async (review) => {
+      await publish(busEvent({ type: "memory", review }));
+    }
+  });
+  if (!result.saved && result.reason === "provider-error") {
+    console.warn("[host] memory extraction failed");
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Skill proposal                                                      */
+/* ------------------------------------------------------------------ */
+
+async function maybeExtractSkill(run: Run, status: RunStatus): Promise<void> {
+  const messages = await chatStore.messages(run.chatId);
+  const digest = buildSkillDigest(messages, run);
+
+  const provider = async (summary: string): Promise<string> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
+    try {
+      const turn = await streamCompletion({
+        config: {
+          baseUrl: settings.baseUrl,
+          apiKey: settings.apiKey,
+          model: settings.model,
+          temperature: 0,
+          maxTokens: 700
+        },
+        messages: [
+          { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
+          { role: "user", content: skillExtractionUserPrompt(summary) }
+        ],
+        signal: controller.signal
+      });
+      return turn.text;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const result = await extractSkillReview({
+    run,
+    messages,
+    settings,
+    status,
+    digest,
+    provider,
+    publish: async (review) => {
+      await publish(busEvent({ type: "skill", review }));
+    }
+  });
+  if (!result.saved && result.reason === "provider-error") {
+    console.warn("[host] skill extraction failed");
+  }
+}
+
+async function saveSkillReview(reviewId: string, selected: string[]): Promise<void> {
+  const pending = await loadPendingSkillReviews();
+  const index = pending.findIndex((review) => review.id === reviewId);
+  if (index === -1) return;
+  const [review] = pending.splice(index, 1);
+  await savePendingSkillReviews(pending);
+  try {
+    const saved = review ? await saveSkillCandidates(review, selected) : 0;
+    if (saved > 0) {
+      await publish(
+        busEvent({
+          type: "notice",
+          text: `Saved ${saved} skill${saved === 1 ? "" : "s"} from that run.`
+        })
+      );
+    }
+  } catch (error) {
+    console.warn("[host] failed to save skills", error);
+  }
+}
+
+async function dismissSkillReview(reviewId: string): Promise<void> {
+  const pending = await loadPendingSkillReviews();
+  const remaining = pending.filter((review) => review.id !== reviewId);
+  if (remaining.length !== pending.length) await savePendingSkillReviews(remaining);
+}
+
+async function saveMemoryReview(reviewId: string, selected: string[]): Promise<void> {
+  const pending = await loadPendingReviews();
+  const index = pending.findIndex((review) => review.id === reviewId);
+  if (index === -1) return;
+  const [review] = pending.splice(index, 1);
+  await savePendingReviews(pending);
+  try {
+    const saved = await saveCandidates(review, selected);
+    if (saved.length > 0) {
+      await publish(
+        busEvent({
+          type: "notice",
+          text: `Saved ${saved.length} memory${saved.length === 1 ? "" : "s"} from that run.`
+        })
+      );
+    }
+  } catch (error) {
+    console.warn("[host] failed to save memories", error);
+  }
+}
+
+async function dismissMemoryReview(reviewId: string): Promise<void> {
+  const pending = await loadPendingReviews();
+  const remaining = pending.filter((review) => review.id !== reviewId);
+  if (remaining.length !== pending.length) await savePendingReviews(remaining);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bus requests                                                        */
+/* ------------------------------------------------------------------ */
+
+async function handleRequest(request: BusRequest): Promise<void> {
+  switch (request.kind) {
+    case "run.start": {
+      await startRun({
+        chatId: request.chatId,
+        text: request.text,
+        source: request.source ?? "panel",
+        jobId: request.jobId
+      });
+      return;
+    }
+
+    case "run.cancel": {
+      sessions.get(request.chatId)?.cancel();
+      return;
+    }
+
+    case "approval.respond": {
+      const pending = pendingApprovals.get(request.requestId);
+      if (pending) pending.resolve(request.approved);
+      return;
+    }
+
+    case "memory.save": {
+      await saveMemoryReview(request.reviewId, request.selected);
+      return;
+    }
+
+    case "memory.dismiss": {
+      await dismissMemoryReview(request.reviewId);
+      return;
+    }
+
+    case "skill.save": {
+      await saveSkillReview(request.reviewId, request.selected);
+      return;
+    }
+
+    case "skill.dismiss": {
+      await dismissSkillReview(request.reviewId);
+      return;
+    }
+
+    case "host.ready": {
+      // The panel announces itself; nothing to do but stay quiet.
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
+function onBusMessage(message: unknown): boolean {
+  if (!isBusEnvelope(message) || message.dir !== "request") return false;
+  void handleRequest(message).catch((error: unknown) => {
+    console.warn("[host] request failed", error);
+  });
+  return false;
+}
+
+export async function startHost(): Promise<void> {
+  if (started) return;
+  started = true;
+
+  chrome.runtime.onMessage.addListener(onBusMessage);
+  await refreshSettings();
+  void syncMcp(settings);
+
+  // Tell the panel a host is alive so it can stop showing a loading state.
+  await publish(busRequest({ kind: "host.ready" }));
+
+  // Re-surface any memory review that was still pending when the host died.
+  for (const review of await loadPendingReviews()) {
+    await publish(busEvent({ type: "memory", review }));
+  }
+}

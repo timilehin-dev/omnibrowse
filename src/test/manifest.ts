@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
+
+let passed = 0;
+async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    console.error(`FAIL  ${name}`);
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+function listFiles(root: string, ext: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(root)) {
+    const path = `${root}/${entry}`;
+    if (statSync(path).isDirectory()) out.push(...listFiles(path, ext));
+    else if (entry.endsWith(ext)) out.push(path);
+  }
+  return out;
+}
+
+const manifest = JSON.parse(readFileSync("src/manifest.json", "utf8")) as { permissions: string[] };
+const src = listFiles("src", ".ts")
+  .map((path) => readFileSync(path, "utf8"))
+  .join("\n");
+
+console.log("\nmanifest audit");
+
+// The four permissions that had no chrome.<ns> usage anywhere in src. They must
+// stay out of the full manifest so a future feature cannot silently reintroduce
+// a dead permission (which the Web Store review also rejects).
+await check("no dead permissions remain in the full manifest", () => {
+  for (const dead of ["sessions", "tabGroups", "webRequest", "identity"]) {
+    assert.equal(manifest.permissions.includes(dead), false, `${dead} should not be in the manifest`);
+  }
+});
+
+// Every permission that has a direct chrome namespace token must be referenced
+// in the source. This is the guard that makes the audit mean something.
+await check("every namespace-backed permission is used in src/", () => {
+  const tokens: Record<string, string> = {
+    tabs: "chrome.tabs",
+    scripting: "chrome.scripting",
+    storage: "chrome.storage",
+    webNavigation: "chrome.webNavigation",
+    alarms: "chrome.alarms",
+    notifications: "chrome.notifications",
+    contextMenus: "chrome.contextMenus",
+    cookies: "chrome.cookies",
+    history: "chrome.history",
+    bookmarks: "chrome.bookmarks",
+    downloads: "chrome.downloads",
+    debugger: "chrome.debugger",
+    offscreen: "chrome.offscreen",
+    sidePanel: "chrome.sidePanel",
+    browsingData: "chrome.browsingData",
+    pageCapture: "chrome.pageCapture",
+    readingList: "readingList",
+    declarativeNetRequestWithHostAccess: "chrome.declarativeNetRequest"
+  };
+
+  // Special permissions with no chrome.<ns> API to reference: keep them here
+  // and assert them by name so an accidental removal still fails the build.
+  const special = ["activeTab", "unlimitedStorage", "clipboardRead", "clipboardWrite"];
+  for (const permission of special) {
+    assert.ok(manifest.permissions.includes(permission), `${permission} was accidentally dropped`);
+  }
+
+  for (const permission of manifest.permissions) {
+    if (permission in tokens) {
+      assert.ok(src.includes(tokens[permission]), `${permission} (${tokens[permission]}) is not referenced in src/`);
+    }
+  }
+});
+
+// The reduced store manifest is a strict subset: it may drop permissions but
+// must never add one that the full manifest does not have.
+await check("the store manifest is a subset of the full manifest", () => {
+  const store = JSON.parse(readFileSync("src/manifest.store.json", "utf8")) as { permissions: string[] };
+  for (const permission of store.permissions) {
+    assert.ok(manifest.permissions.includes(permission), `store permission "${permission}" missing from the full manifest`);
+  }
+  assert.ok(!store.permissions.includes("debugger"), "store build must not request the debugger");
+});
+
+console.log(`\n${passed} manifest checks passed${process.exitCode ? " (with failures)" : ""}\n`);

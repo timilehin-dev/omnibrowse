@@ -1,0 +1,20 @@
+import * as esbuild from "esbuild";
+import { rm } from "node:fs/promises";
+
+await rm(".tmp", { recursive: true, force: true });
+
+const suites = ["src/test/smoke.ts", "src/test/dom.ts", "src/test/spine.ts", "src/test/safety.ts", "src/test/hermes.ts", "src/test/skills.ts", "src/test/compaction.ts", "src/test/context-engine.ts", "src/test/providers.ts", "src/test/mcp.ts", "src/test/sandbox.ts", "src/test/sandbox-runner.ts", "src/test/memory.ts", "src/test/pipeline.ts", "src/test/memory-db.ts", "src/test/store-db.ts", "src/test/broker.ts", "src/test/loop.ts", "src/test/cdp.ts", "src/test/manifest.ts", "src/test/panel.ts"];
+
+for (const suite of suites) {
+  const outfile = `.tmp/${suite.split("/").pop()?.replace(".ts", ".mjs")}`;
+  await esbuild.build({
+    entryPoints: [suite],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node20",
+    logLevel: "warning"
+  });
+  await import(`../${outfile}`);
+}

@@ -1,0 +1,770 @@
+import type { AgentStatus, Message, ModelTurn, Part, Run, RunSource, Settings, TabInfo, ToolPart } from "../shared/types";
+import { chatStore, runStore } from "../lib/db";
+import { estimateTokens } from "../lib/text";
+import { describeError } from "../shared/protocol";
+import { ProviderError, streamCompletion, type OpenAIMessage } from "../providers/openai";
+import { streamWithFallback } from "../providers/fallback";
+import { parseTextProtocol, textProtocolInstructions } from "../providers/text-protocol";
+import {
+  catalog,
+  DEFAULT_GROUPS,
+  executeTool,
+  searchTools,
+  toolCatalogPrompt,
+  toOpenAITools,
+  toolPromptIndex,
+  toolEffects
+} from "../tools/registry";
+import type { ToolGroup, ToolboxAccess } from "../tools/defs";
+import { buildTranscript, summarizeForTitle, trimHistory } from "./context";
+import {
+  summariseRollingSummary,
+  summarizeDropped,
+  summarizeWire,
+  summaryMessage,
+  SUMMARY_SYSTEM_PROMPT,
+  summaryUserPrompt
+} from "./compaction";
+import { buildFreshContext, buildStablePrompt } from "./prompt";
+import { requiresApproval, type ApprovalRequest } from "./policy";
+import { memoryContext } from "./memory/store";
+import { documentsBlock } from "./memory/documents";
+import { skillIndex } from "./skills/store";
+import { getPolicyForHost, resolveTargetHost } from "./sitePolicy";
+import { hostOf } from "../lib/url";
+import { RunContext } from "./run-context";
+
+export type { AgentStatus } from "../shared/types";
+
+export type AgentEvents = {
+  onDraft: (message: Message) => void;
+  onDelta: (messageId: string, chunk: string) => void;
+  onMessage: (message: Message) => void;
+  onToolUpdate: (messageId: string, part: ToolPart) => void;
+  onStatus: (status: AgentStatus) => void;
+  onRun: (run: Run) => void;
+  onNotice: (text: string) => void;
+};
+
+export type AgentDeps = {
+  getSettings: () => Settings;
+  rpc: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+  events: AgentEvents;
+  requestApproval: (request: ApprovalRequest) => Promise<boolean>;
+  host?: import("../tools/defs").HostBridge;
+  /** How this run was started. Unattended runs get the stricter safety rules. */
+  source?: RunSource;
+};
+
+const TOOL_SUPPORT_CACHE = new Map<string, boolean>();
+
+/** Context budget shared by trimHistory (seed) and the rolling compaction. */
+const CONTEXT_BUDGET = 40_000;
+/** Concurrency cap for a wave of independent read-only calls. */
+const PARALLEL_WAVE = 4;
+/** How many tool calls the model may go quiet on knowledge before a nudge. */
+const NUDGE_EVERY = 8;
+/** Tools that count as the model doing its own consolidation work. */
+const KNOWLEDGE_TOOLS = new Set(["memory_document", "memory_write", "conversation_search", "skill_learn", "skill_save"]);
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("Cancelled by the user."));
+      return;
+    }
+    const onAbort = () => reject(new Error("Cancelled by the user."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  });
+}
+
+function toolParts(parts: Part[]): ToolPart[] {
+  return parts.filter((part): part is ToolPart => part.type === "tool");
+}
+
+type ToolCtx = import("../tools/defs").ToolContext;
+
+/**
+ * Split a step's tool parts into execution segments, preserving the model's
+ * call order at segment granularity.
+ *
+ * Consecutive parts that are independent read-only calls (read effect, no
+ * approval needed, allow-policy site) group into a parallel wave. Any other
+ * part runs alone and in order, because its result can change the world the
+ * next call observes, so it must not race. A pending read wave always runs
+ * *before* the ordered part that follows it in the model's sequence — never
+ * after, which would reorder the model's intentions.
+ */
+export type CallSegment =
+  | { kind: "wave"; parts: ToolPart[] }
+  | { kind: "ordered"; part: ToolPart };
+
+function splitCalls(
+  parts: ToolPart[],
+  settings: Settings,
+  unattended: boolean,
+  sitePolicies: Map<string, "allow" | "ask" | "block">
+): CallSegment[] {
+  const segments: CallSegment[] = [];
+  let wave: ToolPart[] = [];
+
+  const flushWave = () => {
+    if (wave.length === 0) return;
+    if (wave.length > 1) segments.push({ kind: "wave", parts: wave });
+    else for (const pending of wave) segments.push({ kind: "ordered", part: pending });
+    wave = [];
+  };
+
+  for (const part of parts) {
+    const { effects } = toolEffects(part.name);
+    const gate = requiresApproval(part.name, settings, { unattended });
+    const policy = sitePolicies.get(part.callId) ?? "allow";
+    const parallelizable =
+      settings.parallelToolCalls !== false &&
+      effects === "read" &&
+      gate.required === false &&
+      policy === "allow";
+
+    if (parallelizable) {
+      wave.push(part);
+      if (wave.length >= PARALLEL_WAVE) flushWave();
+      continue;
+    }
+
+    // The pending reads run first — as a parallel wave — then this ordered call.
+    flushWave();
+    segments.push({ kind: "ordered", part });
+  }
+  flushWave();
+  return segments;
+}
+
+export class AgentSession {
+  private controller: AbortController | null = null;
+  private running = false;
+
+  constructor(private readonly deps: AgentDeps) {}
+
+  get isRunning(): boolean {
+    return this.running;
+  }
+
+  cancel(): void {
+    this.controller?.abort(new Error("Cancelled by the user."));
+  }
+
+  private modeFor(settings: Settings): "native" | "text" {
+    if (settings.toolMode === "native") return "native";
+    if (settings.toolMode === "text") return "text";
+    const key = `${settings.baseUrl}::${settings.model}`;
+    return TOOL_SUPPORT_CACHE.get(key) === false ? "text" : "native";
+  }
+
+  private async activeTab(): Promise<TabInfo | null> {
+    try {
+      const info = await this.deps.rpc<Record<string, unknown>>("page.info", {});
+      return {
+        id: Number(info.tabId ?? -1),
+        windowId: Number(info.windowId ?? -1),
+        title: String(info.title ?? ""),
+        url: String(info.url ?? ""),
+        active: Boolean(info.active),
+        pinned: false,
+        status: String(info.status ?? ""),
+        audible: false,
+        discarded: false,
+        index: 0
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async send(chatId: string, text: string): Promise<void> {
+    if (this.running) throw new Error("A run is already in progress. Stop it first.");
+    const settings = this.deps.getSettings();
+    if (!settings.apiKey.trim()) throw new Error("Add an API key in Settings before sending a message.");
+
+    this.running = true;
+    this.controller = new AbortController();
+
+    const run: Run = {
+      id: newId(),
+      chatId,
+      goal: text.slice(0, 200),
+      status: "running",
+      model: settings.model,
+      startedAt: Date.now(),
+      steps: 0,
+      toolCalls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      source: this.deps.source ?? "panel"
+    };
+
+    try {
+      const seq = await chatStore.nextSeq(chatId);
+      const userMessage: Message = {
+        id: newId(),
+        chatId,
+        seq,
+        role: "user",
+        parts: [{ type: "text", text }],
+        createdAt: Date.now(),
+        runId: run.id
+      };
+      await chatStore.append(userMessage);
+      this.deps.events.onMessage(userMessage);
+
+      const chat = await chatStore.get(chatId);
+      if (chat && chat.messageCount <= 1) {
+        chat.title = summarizeForTitle(text);
+        await chatStore.save(chat);
+      }
+
+      await runStore.save(run);
+      this.deps.events.onRun(run);
+      await this.loop(chatId, run, settings);
+    } catch (error) {
+      const message = describeError(error);
+      const aborted = this.controller?.signal.aborted ?? false;
+      run.status = aborted ? "cancelled" : "error";
+      run.error = message;
+      run.endedAt = Date.now();
+      await runStore.save(run);
+      this.deps.events.onRun(run);
+      if (!aborted) this.deps.events.onNotice(`Run failed: ${message}`);
+      else this.deps.events.onNotice("Run cancelled.");
+    } finally {
+      this.running = false;
+      this.controller = null;
+      this.deps.events.onStatus("idle");
+    }
+  }
+
+  private async loop(chatId: string, run: Run, settings: Settings): Promise<void> {
+    const signal = this.controller!.signal;
+    let mode = this.modeFor(settings);
+    let step = 0;
+    const repeats = new Map<string, number>();
+    const failures = new Map<string, number>();
+    const mounted = new Set<ToolGroup>(DEFAULT_GROUPS);
+    const toolbox: ToolboxAccess = {
+      load: (group) => {
+        mounted.add(group);
+      },
+      mounted: () => [...mounted],
+      catalog: () => catalog(mounted),
+      search: (query) => searchTools(query)
+    };
+
+    // --- Context engine -------------------------------------------------
+    // The wire transcript is seeded once from the persisted history and grows
+    // by one atomic batch per step. When it overgrows the budget, whole old
+    // batches are evicted and rolled into a single bounded summary.
+    const initialHistory = await chatStore.messages(chatId);
+    const trimmed = trimHistory(initialHistory, CONTEXT_BUDGET);
+    let context = new RunContext(CONTEXT_BUDGET);
+    context.seed(buildTranscript(trimmed.messages, mode));
+
+    // Seed-time trims: summarise the initial drops so a long chat does not
+    // start dumber than it could. The rolling summary carries them forward
+    // through the run and is re-condensed rather than stacked.
+    let summary: string | null = null;
+    if (trimmed.dropped.length > 0) {
+      const result = await summarizeDropped(trimmed.dropped, async (digest) => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 30_000);
+        try {
+          const turn = await streamCompletion({
+            config: {
+              baseUrl: settings.baseUrl,
+              apiKey: settings.apiKey,
+              model: settings.model,
+              temperature: 0,
+              maxTokens: 400
+            },
+            messages: [
+              { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+              { role: "user", content: summaryUserPrompt(digest) }
+            ],
+            signal: controller.signal
+          });
+          return turn.text;
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }).catch(() => ({ ok: false as const, reason: "provider-error" as const }));
+      if (result.ok) summary = result.summary;
+    }
+
+    // --- Knowledge nudge ------------------------------------------------
+    let callsSinceKnowledge = 0;
+    let nudge = "";
+
+    // --- Cache-friendly head inputs ---
+    // Standing documents are fetched once per run, not per step: they only
+    // change when the agent writes them (memory_document), and a slightly
+    // stale head for the rest of the run is cheaper than three IndexedDB
+    // reads on every step. The stable head is then built lazily and cached,
+    // rebuilt only when the mode or the mounted groups change.
+    const documents = await documentsBlock().catch(() => ({ soul: "", memory: "", user: "" }));
+    let stableHead: string | null = null;
+    let stableHeadKey = "";
+    const buildStableHead = (): string => {
+      const key = `${mode}::${[...mounted].sort().join(",")}`;
+      if (stableHead === null || key !== stableHeadKey) {
+        stableHead = buildStablePrompt({
+          toolCatalog: toolCatalogPrompt(mounted),
+          soul: documents.soul,
+          userProfile: documents.user,
+          notes: documents.memory,
+          textProtocol: mode === "text" ? textProtocolInstructions(toolPromptIndex(mounted)) : ""
+        });
+        stableHeadKey = key;
+      }
+      return stableHead;
+    };
+
+    while (step < settings.maxSteps) {
+      if (signal.aborted) throw new Error("Cancelled by the user.");
+      step += 1;
+      run.steps = step;
+      this.deps.events.onStatus("thinking");
+
+      const tab = await this.activeTab();
+
+      // Fresh observations per step: goal-relevant memory recall and the
+      // skill index. Standing documents come from the run-level cache above.
+      const [memoryBlock, skillBlock] = await Promise.all([
+        memoryContext(run.goal, tab ? hostOf(tab.url) : "", 4000).catch(() => ""),
+        skillIndex(run.goal, 6, [...mounted]).catch(() => "")
+      ]);
+
+      // Build the request. Called once per attempt so a native→text fallback
+      // rebuilds the wire shape after the mode switch.
+      const makeMessages = (): OpenAIMessage[] => {
+        // --- Cache-friendly prompt: a byte-stable cached head, a fresh short tail --
+        const stable = buildStableHead();
+        const fresh = buildFreshContext({
+          activeTab: tab,
+          memory: memoryBlock,
+          skills: skillBlock
+        });
+
+        const out: OpenAIMessage[] = [
+          { role: "system", content: stable },
+          { role: "system", content: fresh }
+        ];
+        if (summary) {
+          out.push({ role: "system", content: summaryMessage(summary) });
+        } else if (trimmed.trimmed) {
+          out.push({
+            role: "system",
+            content: "Earlier turns were trimmed to fit the context window. Rely on the page itself for current state."
+          });
+        }
+        out.push(...context.messages());
+        if (nudge) {
+          out.push({ role: "system", content: nudge });
+          // The nudge fires once, on the next model call; the meter restarts
+          // so it can re-arm after another quiet stretch.
+          nudge = "";
+          callsSinceKnowledge = 0;
+        }
+        return out;
+      };
+
+      const draft: Message = {
+        id: newId(),
+        chatId,
+        seq: await chatStore.nextSeq(chatId),
+        role: "assistant",
+        parts: [{ type: "text", text: "" }],
+        createdAt: Date.now(),
+        runId: run.id,
+        model: settings.model
+      };
+      this.deps.events.onDraft(draft);
+
+      let buffer = "";
+      let turn: ModelTurn | null = null;
+      let lastError: unknown = null;
+      let messages = makeMessages();
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          turn = await streamWithFallback({
+            configs: [
+              {
+                baseUrl: settings.baseUrl,
+                apiKey: settings.apiKey,
+                model: settings.model,
+                temperature: settings.temperature,
+                maxTokens: settings.maxTokens
+              },
+              ...settings.fallbacks.map((fallback) => ({
+                baseUrl: fallback.baseUrl,
+                apiKey: fallback.apiKey || settings.apiKey,
+                model: fallback.model,
+                temperature: settings.temperature,
+                maxTokens: settings.maxTokens
+              }))
+            ],
+            messages,
+            tools: mode === "native" ? toOpenAITools(mounted) : undefined,
+            signal,
+            onText: (chunk) => {
+              buffer += chunk;
+              this.deps.events.onDelta(draft.id, chunk);
+            },
+            onNotice: (text) => this.deps.events.onNotice(text)
+          });
+          break;
+        } catch (error) {
+          lastError = error;
+          const canFallback =
+            attempt === 0 &&
+            mode === "native" &&
+            settings.toolMode === "auto" &&
+            error instanceof ProviderError &&
+            error.looksLikeToolRejection;
+          if (!canFallback) throw error;
+
+          mode = "text";
+          TOOL_SUPPORT_CACHE.set(`${settings.baseUrl}::${settings.model}`, false);
+          buffer = "";
+          draft.parts = [{ type: "text", text: "" }];
+          this.deps.events.onDraft(draft);
+          this.deps.events.onNotice("This endpoint rejected native tool calls. Switched to the text protocol for this model.");
+          // The wire shape changes between modes: rebuild from the journal. The
+          // rolling summary survives as plain text; unsummarised evictions are
+          // dropped — the rebuilt seed either re-includes them or re-trims them.
+          const rebuilt = trimHistory(await chatStore.messages(chatId), CONTEXT_BUDGET);
+          context = new RunContext(CONTEXT_BUDGET);
+          context.seed(buildTranscript(rebuilt.messages, mode));
+          nudge = "";
+          messages = makeMessages();
+        }
+      }
+
+      if (!turn) throw lastError instanceof Error ? lastError : new Error("The model returned nothing.");
+
+      if (turn.usage) {
+        run.promptTokens += turn.usage.prompt;
+        run.completionTokens += turn.usage.completion;
+      } else {
+        run.promptTokens += messages.reduce((sum, m) => sum + estimateTokens(String(m.content ?? "")) + 10, 0);
+        run.completionTokens += estimateTokens(turn.text);
+      }
+
+      const parsed = mode === "text" ? parseTextProtocol(turn.text) : { text: turn.text, calls: turn.toolCalls };
+      const storedText = mode === "text" ? turn.text : parsed.text;
+      const calls = parsed.calls;
+
+      const parts: Part[] = [];
+      if (storedText.trim()) parts.push({ type: "text", text: storedText });
+      for (const call of calls) {
+        parts.push({
+          type: "tool",
+          callId: call.id,
+          name: call.name,
+          args: call.args,
+          status: "running",
+          approval: "not-required",
+          startedAt: Date.now()
+        });
+      }
+      if (parts.length === 0) parts.push({ type: "text", text: "(the model returned an empty reply)" });
+
+      draft.parts = parts;
+      await chatStore.append(draft);
+      this.deps.events.onMessage(draft);
+      await runStore.save(run);
+      this.deps.events.onRun(run);
+
+      if (calls.length === 0) {
+        run.status = "done";
+        run.endedAt = Date.now();
+        await runStore.save(run);
+        this.deps.events.onRun(run);
+        return;
+      }
+
+      // --- Execute the step's calls --------------------------------------
+      const toolCtx: ToolCtx = {
+        rpc: this.deps.rpc,
+        settings,
+        signal,
+        run: { id: run.id, chatId, taskId: run.taskId, source: run.source },
+        toolbox,
+        host: this.deps.host
+      };
+
+      const targetHost = tab ? hostOf(tab.url) : "";
+      const sitePolicies = new Map<string, "allow" | "ask" | "block">();
+      const siteHosts = new Map<string, string>();
+      const partsToRun = toolParts(draft.parts);
+      for (const part of partsToRun) {
+        const host = await resolveTargetHost(part.name, part.args, toolCtx, targetHost);
+        const policy = host ? await getPolicyForHost(host) : "allow";
+        siteHosts.set(part.callId, host ?? "");
+        sitePolicies.set(part.callId, policy);
+      }
+
+      const segments = splitCalls(partsToRun, settings, run.source !== "panel", sitePolicies);
+
+      const runPart = async (part: ToolPart): Promise<void> => {
+        if (signal.aborted) throw new Error("Cancelled by the user.");
+
+        const host = siteHosts.get(part.callId) ?? "";
+        const sitePolicy = sitePolicies.get(part.callId) ?? "allow";
+
+        if (sitePolicy === "block") {
+          part.status = "error";
+          part.finishedAt = Date.now();
+          part.outcome = {
+            ok: false,
+            summary: "blocked by site policy",
+            content: `Site policy blocks automation on ${host}. Nothing ran. Change it with the site_policy tool, or tell the user why you need access.`
+          };
+          this.deps.events.onToolUpdate(draft.id, part);
+          await chatStore.update(draft);
+          return;
+        }
+
+        const gate = requiresApproval(part.name, settings, { unattended: run.source !== "panel" });
+        const needsApproval = gate.required || sitePolicy === "ask";
+        const reason =
+          sitePolicy === "ask" && !gate.required
+            ? `Site policy asks before automation on ${host}`
+            : gate.reason;
+
+        if (needsApproval) {
+          part.approval = "pending";
+          this.deps.events.onToolUpdate(draft.id, part);
+          this.deps.events.onStatus("waiting-approval");
+          const approved = await raceAbort(
+            this.deps.requestApproval({
+              id: part.callId,
+              tool: part.name,
+              args: part.args,
+              reason
+            }),
+            signal
+          );
+          part.approval = approved ? "approved" : "denied";
+          if (!approved) {
+            part.status = "denied";
+            part.finishedAt = Date.now();
+            part.outcome = {
+              ok: false,
+              summary: "denied by user",
+              content: "The user denied this action. Do not retry it. Ask what they would prefer, or continue with a different approach."
+            };
+            this.deps.events.onToolUpdate(draft.id, part);
+            await chatStore.update(draft);
+            return;
+          }
+        }
+
+        const key = `${part.name}:${JSON.stringify(part.args)}`;
+        const seen = (repeats.get(key) ?? 0) + 1;
+        repeats.set(key, seen);
+        if (seen >= 3) {
+          part.status = "error";
+          part.finishedAt = Date.now();
+          part.outcome = {
+            ok: false,
+            summary: "repeated call",
+            content:
+              "You have issued this exact call three times. It is not producing progress. Change approach, or report what is blocking you instead of retrying."
+          };
+          this.deps.events.onToolUpdate(draft.id, part);
+          await chatStore.update(draft);
+          return;
+        }
+
+        this.deps.events.onStatus("acting");
+        const outcome = await executeTool(part.name, part.args, toolCtx);
+
+        const streak = outcome.ok ? 0 : (failures.get(part.name) ?? 0) + 1;
+        failures.set(part.name, streak);
+        if (!outcome.ok && streak >= 3) {
+          outcome.content = `${outcome.content ?? outcome.summary}\n\n${part.name} has failed ${streak} times in a row. Stop retrying it. Re-observe with page_snapshot, try a different approach, or tell the user what is blocking you.`;
+        }
+
+        part.status = outcome.ok ? "ok" : "error";
+        part.outcome = outcome;
+        part.finishedAt = Date.now();
+        run.toolCalls += 1;
+
+        // Knowledge nudge bookkeeping: consolidation calls reset the meter;
+        // quiet stretches eventually trigger one reminder line.
+        if (KNOWLEDGE_TOOLS.has(part.name)) callsSinceKnowledge = 0;
+        else {
+          callsSinceKnowledge += 1;
+          if (settings.knowledgeNudge !== false && callsSinceKnowledge >= NUDGE_EVERY && !nudge) {
+            nudge =
+              "Consolidation reminder: you have made several tool calls without persisting anything. If this run taught you something durable, record it now with memory_document or a site-scoped memory_write; if it was a reusable procedure, learn it with skill_learn.";
+          }
+        }
+
+        this.deps.events.onToolUpdate(draft.id, part);
+        await chatStore.update(draft);
+        await runStore.save(run);
+      };
+
+      // Execution: each segment runs in the model's order. A parallel read wave
+      // fires its members at once (capped at PARALLEL_WAVE by splitCalls);
+      // a failing member degrades to a per-part error and the wave continues.
+      // An ordered part runs alone, never racing anything.
+      for (const segment of segments) {
+        if (signal.aborted) throw new Error("Cancelled by the user.");
+        if (segment.kind === "wave") {
+          const results = await Promise.allSettled(
+            segment.parts.map((part) =>
+              runPart(part).catch((error) => {
+                part.status = "error";
+                part.finishedAt = Date.now();
+                part.outcome = {
+                  ok: false,
+                  summary: "failed",
+                  content: `${part.name} failed: ${describeError(error)}`
+                };
+                return part;
+              })
+            )
+          );
+          void results;
+        } else {
+          await runPart(segment.part);
+        }
+      }
+
+      // --- Roll the finished step into the wire context ------------------
+      const wire: OpenAIMessage[] =
+        mode === "text"
+          ? [
+              { role: "assistant", content: storedText || null },
+              ...calls.map((call) => {
+                const part = partsToRun.find((p) => p.callId === call.id);
+                const content = part?.outcome ? part.outcome.content ?? part.outcome.summary : "No result recorded.";
+                return { role: "user" as const, content: `TOOL RESULT ${call.name} (${part?.status ?? "ok"}):\n${content}` };
+              })
+            ]
+          : [
+              {
+                role: "assistant",
+                content: storedText || null,
+                tool_calls: calls.map((call) => ({
+                  id: call.id,
+                  type: "function",
+                  function: { name: call.name, arguments: JSON.stringify(call.args) }
+                }))
+              },
+              ...calls.map((call) => {
+                const part = partsToRun.find((p) => p.callId === call.id);
+                const content = part?.outcome ? part.outcome.content ?? part.outcome.summary : "No result recorded.";
+                return { role: "tool" as const, tool_call_id: call.id, content };
+              })
+            ];
+      context.commit(wire);
+
+      // Compaction ladder, in order of cost:
+      //  1. prune large tool results in old batches (free, no model call,
+      //     keeps more context for the live work);
+      //  2. only if still over budget, evict whole old batches and roll them
+      //     into the rolling summary. If the summary fails the old batches
+      //     stay — nothing is lost, and the pass retries on the next step.
+      if (context.overBudget()) {
+        context.pruneResults();
+      }
+      if (context.overBudget()) {
+        const plan = context.planEviction();
+        if (plan) {
+          const result = await summarizeWire(plan.messages, async (digest) => {
+            const controller = new AbortController();
+            const timer = window.setTimeout(() => controller.abort(), 30_000);
+            try {
+              const turn = await streamCompletion({
+                config: {
+                  baseUrl: settings.baseUrl,
+                  apiKey: settings.apiKey,
+                  model: settings.model,
+                  temperature: 0,
+                  maxTokens: 400
+                },
+                messages: [
+                  { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+                  { role: "user", content: summaryUserPrompt(digest) }
+                ],
+                signal: controller.signal
+              });
+              return turn.text;
+            } finally {
+              window.clearTimeout(timer);
+            }
+          }).catch(() => ({ ok: false as const, reason: "provider-error" as const }));
+
+          if (result.ok) {
+            const merged: string = summary ? `${summary}\n\n${result.summary}` : result.summary;
+            // Keep the rolling summary bounded: condense it rather than stack.
+            if (merged.length > 3_600) {
+              const condensed = await summariseRollingSummary(merged, async (digest) => {
+                const controller = new AbortController();
+                const timer = window.setTimeout(() => controller.abort(), 30_000);
+                try {
+                  const turn = await streamCompletion({
+                    config: {
+                      baseUrl: settings.baseUrl,
+                      apiKey: settings.apiKey,
+                      model: settings.model,
+                      temperature: 0,
+                      maxTokens: 400
+                    },
+                    messages: [
+                      { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+                      { role: "user", content: digest }
+                    ],
+                    signal: controller.signal
+                  });
+                  return turn.text;
+                } finally {
+                  window.clearTimeout(timer);
+                }
+              });
+              summary = condensed ?? merged;
+            } else {
+              summary = merged;
+            }
+            context.evict(plan.evict);
+          }
+        }
+      }
+    }
+
+    run.status = "budget";
+    run.endedAt = Date.now();
+    run.error = `Stopped after ${settings.maxSteps} steps.`;
+    await runStore.save(run);
+    this.deps.events.onRun(run);
+    this.deps.events.onNotice(
+      `Stopped after ${settings.maxSteps} steps. Raise the step limit in Settings, or ask for a narrower task.`
+    );
+  }
+}

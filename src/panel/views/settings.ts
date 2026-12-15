@@ -1,0 +1,395 @@
+import type { Settings, SitePolicy } from "../../shared/types";
+import { actions, store } from "../store";
+import { clear, h } from "../dom";
+import { rpc } from "../rpc";
+import { listModels } from "../../providers/openai";
+import { formatFallbacks, parseFallbacks, formatMcpServers, parseMcpServers } from "../../lib/providers-text";
+
+function policySelect(label: string): HTMLSelectElement {
+  const select = h("select", { "aria-label": label });
+  for (const value of ["allow", "ask", "block"]) {
+    select.append(h("option", { value, text: value }));
+  }
+  return select;
+}
+
+class SitePoliciesSection {
+  readonly root: HTMLElement;
+  private readonly list: HTMLElement;
+  private readonly hostInput: HTMLInputElement;
+  private readonly policySelect: HTMLSelectElement;
+  private signature = "";
+
+  constructor() {
+    this.list = h("div", { class: "site-list" });
+    this.hostInput = h("input", { placeholder: "example.com", "aria-label": "Site host" });
+    this.policySelect = policySelect("Policy for the new host");
+    this.policySelect.value = "ask";
+
+    const add = h("button", {
+      class: "btn",
+      type: "button",
+      text: "Add",
+      onclick: () => {
+        const host = this.hostInput.value.trim();
+        if (!host) return;
+        void rpc("site.policy.set", { host, policy: this.policySelect.value }).then(() => {
+          this.hostInput.value = "";
+          this.signature = "";
+          return this.refresh();
+        });
+      }
+    });
+
+    this.root = h(
+      "div",
+      { class: "field" },
+      h("label", { text: "Site policies" }),
+      h("span", {
+        class: "help",
+        text: "block refuses all automation before any page tool runs. ask requires approval; unattended runs are denied when nobody answers."
+      }),
+      this.list,
+      h("div", { class: "row" }, this.hostInput, this.policySelect, add)
+    );
+  }
+
+  async refresh(): Promise<void> {
+    const { policies } = await rpc<{ policies: SitePolicy[] }>("site.policy.list");
+    const signature = policies.map((row) => `${row.host}:${row.policy}`).join("|");
+    if (signature === this.signature) return;
+    this.signature = signature;
+    clear(this.list);
+
+    for (const row of policies) {
+      const select = policySelect(`Policy for ${row.host}`);
+      select.value = row.policy;
+      select.addEventListener("change", () => {
+        void rpc("site.policy.set", { host: row.host, policy: select.value }).then(() => {
+          this.signature = "";
+          return this.refresh();
+        });
+      });
+      const remove = h("button", {
+        class: "icon-btn",
+        type: "button",
+        title: "Remove policy",
+        text: "Remove",
+        onclick: () => {
+          void rpc("site.policy.delete", { host: row.host }).then(() => {
+            this.signature = "";
+            return this.refresh();
+          });
+        }
+      });
+      this.list.append(h("div", { class: "site-row" }, h("span", { class: "site-host", text: row.host }), select, remove));
+    }
+  }
+}
+
+export class SettingsView {
+  readonly root: HTMLElement;
+  private draft: Settings;
+  private readonly note: HTMLElement;
+  private readonly modelList: HTMLDataListElement;
+  private readonly sites = new SitePoliciesSection();
+  private lastRefresh = 0;
+  private probeButton: HTMLButtonElement | null = null;
+
+  constructor() {
+    this.draft = { ...store.get().settings };
+    this.note = h("span", { class: "save-note" });
+    this.modelList = h("datalist", { id: "model-list" });
+
+    const baseUrl = this.input("https://api.openai.com/v1", this.draft.baseUrl, (value) => (this.draft.baseUrl = value));
+    const apiKey = this.input("sk-…", this.draft.apiKey, (value) => (this.draft.apiKey = value), "password");
+    const model = this.input("gpt-4o-mini", this.draft.model, (value) => (this.draft.model = value));
+    model.setAttribute("list", "model-list");
+
+    this.probeButton = h("button", {
+      class: "btn",
+      type: "button",
+      text: "Test & list models",
+      onclick: () => void this.probe()
+    });
+
+    const temperature = this.number("temperature", this.draft.temperature, 0, 2, 0.1, (value) => {
+      this.draft.temperature = value;
+    });
+    const maxTokens = this.number("maxTokens", this.draft.maxTokens, 256, 32768, 256, (value) => {
+      this.draft.maxTokens = value;
+    });
+    const maxSteps = this.number("maxSteps", this.draft.maxSteps, 1, 200, 1, (value) => {
+      this.draft.maxSteps = value;
+    });
+
+    const toolMode = this.select(
+      "toolMode",
+      [
+        ["auto", "Auto — native tools, fall back to text protocol"],
+        ["native", "Native only — OpenAI-style tool calls"],
+        ["text", "Text protocol — for models without tool support"]
+      ],
+      this.draft.toolMode,
+      (value) => {
+        this.draft.toolMode = value as Settings["toolMode"];
+      }
+    );
+
+    const approvalMode = this.select(
+      "approvalMode",
+      [
+        ["ask", "Ask before irreversible actions"],
+        ["allow-all", "Never ask"]
+      ],
+      this.draft.approvalMode,
+      (value) => {
+        this.draft.approvalMode = value as Settings["approvalMode"];
+      }
+    );
+
+    const autonomy = this.select(
+      "autonomy",
+      [
+        ["strict", "Strict — unattended runs never do anything destructive"],
+        ["standard", "Standard — unattended destructive actions time out and are denied"],
+        ["full", "Full — unattended runs may do anything"]
+      ],
+      this.draft.autonomy,
+      (value) => {
+        this.draft.autonomy = value as Settings["autonomy"];
+      }
+    );
+
+    const memoryExtraction = h("input", {
+      type: "checkbox",
+      id: "memoryExtraction",
+      checked: this.draft.memoryExtraction !== false
+    });
+    memoryExtraction.addEventListener("change", () => {
+      this.draft.memoryExtraction = memoryExtraction.checked;
+    });
+
+    const skillProposal = h("input", {
+      type: "checkbox",
+      id: "skillProposal",
+      checked: this.draft.skillProposal !== false
+    });
+    skillProposal.addEventListener("change", () => {
+      this.draft.skillProposal = skillProposal.checked;
+    });
+
+    const parallelToolCalls = h("input", {
+      type: "checkbox",
+      id: "parallelToolCalls",
+      checked: this.draft.parallelToolCalls !== false
+    });
+    parallelToolCalls.addEventListener("change", () => {
+      this.draft.parallelToolCalls = parallelToolCalls.checked;
+    });
+
+    const knowledgeNudge = h("input", {
+      type: "checkbox",
+      id: "knowledgeNudge",
+      checked: this.draft.knowledgeNudge !== false
+    });
+    knowledgeNudge.addEventListener("change", () => {
+      this.draft.knowledgeNudge = knowledgeNudge.checked;
+    });
+
+    const fallbacksInput = h("textarea", {
+      rows: 3,
+      id: "fallbacks",
+      "aria-label": "Fallback providers",
+      placeholder: "https://api.deepseek.com/v1 | deepseek-chat | sk-key"
+    });
+    fallbacksInput.value = formatFallbacks(this.draft.fallbacks);
+    fallbacksInput.addEventListener("change", () => {
+      this.draft.fallbacks = parseFallbacks(fallbacksInput.value, this.draft.apiKey);
+    });
+
+    const mcpInput = h("textarea", {
+      rows: 3,
+      id: "mcpServers",
+      "aria-label": "MCP servers",
+      placeholder: "my-server | https://mcp.example.com/mcp | Authorization:Bearer xyz"
+    });
+    mcpInput.value = formatMcpServers(this.draft.mcpServers);
+    mcpInput.addEventListener("change", () => {
+      this.draft.mcpServers = parseMcpServers(mcpInput.value);
+    });
+
+    const costIn = this.number("costPerMTokIn", this.draft.costPerMTokIn, 0, 1000, 0.01, (value) => {
+      this.draft.costPerMTokIn = value;
+    });
+    const costOut = this.number("costPerMTokOut", this.draft.costPerMTokOut, 0, 1000, 0.01, (value) => {
+      this.draft.costPerMTokOut = value;
+    });
+
+    this.root = h(
+      "div",
+      { class: "view-root" },
+      h(
+        "div",
+        { class: "scroller" },
+        h(
+          "div",
+          { class: "form" },
+          h("div", { class: "section-title", text: "Model endpoint" }),
+          this.field("Base URL", baseUrl, "Any OpenAI-compatible endpoint. /chat/completions is appended automatically."),
+          this.field("API key", apiKey, "Stored locally in this browser profile. Never synced."),
+          this.field("Model", model, "", this.probeButton),
+          this.modelList,
+          h(
+            "div",
+            { class: "field-row" },
+            this.field("Temperature", temperature),
+            this.field("Max output tokens", maxTokens)
+          ),
+
+          h("div", { class: "section-title", text: "Agent" }),
+          this.field("Tool calling", toolMode),
+          h("div", { class: "field-row" }, this.field("Max steps per run", maxSteps), this.field("Approvals", approvalMode)),
+          this.field(
+            "Unattended autonomy",
+            autonomy,
+            "Applies to scheduled jobs and detached tasks, which run without the panel open."
+          ),
+          this.field(
+            "Suggest memories after runs",
+            h("label", { class: "check-label" }, memoryExtraction, h("span", { text: "Ask before saving durable memories a run learned" })),
+            "After a finished run, OmniBrowse proposes a few memories to remember. You save or dismiss each — nothing is stored automatically."
+          ),
+          this.field(
+            "Suggest skills after complex runs",
+            h("label", { class: "check-label" }, skillProposal, h("span", { text: "Ask before saving a reusable procedure from a long or corrected run" })),
+            "When a run takes five or more tool calls, recovers from an error, or follows a user correction, OmniBrowse offers to save it as a skill. Nothing is saved until you confirm."
+          ),
+          this.field(
+            "Run independent reads in parallel",
+            h("label", { class: "check-label" }, parallelToolCalls, h("span", { text: "Independent read-only tool calls in one step run as a concurrent wave" })),
+            "A step that issues several independent read-only calls runs them concurrently (4 at a time) instead of one by one. Writes and approval-gated calls stay strictly ordered."
+          ),
+          this.field(
+            "Consolidation nudges",
+            h("label", { class: "check-label" }, knowledgeNudge, h("span", { text: "Prompt the agent to persist knowledge mid-run when it has gone quiet on memory and skills" })),
+            "Every 8 tool calls, if the agent has not written a durable note or learned a skill recently, one line reminds it to consolidate. Keeps the standing documents current instead of only at the end of a run."
+          ),
+
+          this.field(
+            "Fallback providers",
+            fallbacksInput,
+            "One per line: base URL | model | API key (blank key reuses the primary). Tried in order when the primary errors or is unreachable."
+          ),
+          this.field(
+            "MCP servers",
+            mcpInput,
+            "One per line: name | URL | headers (Header:Value;Header2:Value2). Their tools appear in every run as mcp_<name>_<tool>."
+          ),
+
+          h("div", { class: "section-title", text: "Cost" }),
+          h(
+            "div",
+            { class: "field-row" },
+            this.field("USD per 1M input tokens", costIn),
+            this.field("USD per 1M output tokens", costOut)
+          ),
+
+          h("div", { class: "section-title", text: "Safety" }),
+          this.sites.root,
+
+          h(
+            "div",
+            { class: "save-bar" },
+            h("button", { class: "btn primary", type: "button", text: "Save settings", onclick: () => void this.save() }),
+            this.note
+          ),
+
+          h("div", { class: "section-title", text: "About" }),
+          h("div", {
+            class: "help",
+            text: "OmniBrowse v0.3.0 — full tool surface. The agent loop runs in the background, so schedules and tasks work with the panel closed. Page content is always treated as untrusted data."
+          })
+        )
+      )
+    );
+  }
+
+  private input(placeholder: string, value: string, onChange: (value: string) => void, type = "text"): HTMLInputElement {
+    const input = h("input", { type, placeholder, value, spellcheck: false });
+    input.addEventListener("input", () => onChange(input.value));
+    return input;
+  }
+
+  private number(id: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void): HTMLInputElement {
+    const input = h("input", { id, type: "number", value: String(value), min: String(min), max: String(max), step: String(step) });
+    input.addEventListener("input", () => {
+      const parsed = Number(input.value);
+      if (Number.isFinite(parsed)) onChange(parsed);
+    });
+    return input;
+  }
+
+  private select(id: string, options: Array<[string, string]>, value: string, onChange: (value: string) => void): HTMLSelectElement {
+    const select = h("select", { id });
+    for (const [optionValue, label] of options) {
+      const option = h("option", { value: optionValue, text: label });
+      select.append(option);
+    }
+    select.value = value;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+
+  private field(label: string, control: HTMLElement, help = "", extra?: HTMLElement | null): HTMLElement {
+    return h(
+      "div",
+      { class: "field" },
+      h("label", { text: label }),
+      control,
+      help ? h("span", { class: "help", text: help }) : null,
+      extra ?? null
+    );
+  }
+
+  private async probe(): Promise<void> {
+    if (!this.probeButton) return;
+    this.probeButton.disabled = true;
+    this.probeButton.textContent = "Testing…";
+    this.note.className = "save-note";
+    this.note.textContent = "Contacting the endpoint…";
+
+    try {
+      const ids = await listModels(this.draft.baseUrl, this.draft.apiKey);
+      this.modelList.replaceChildren(...ids.map((id) => h("option", { value: id })));
+      this.note.className = "save-note ok";
+      this.note.textContent = ids.length ? `Reachable — ${ids.length} models.` : "Reachable, but no models were listed.";
+    } catch (error) {
+      this.note.className = "save-note error";
+      this.note.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.probeButton.disabled = false;
+      this.probeButton.textContent = "Test & list models";
+    }
+  }
+
+  private async save(): Promise<void> {
+    if (!this.draft.baseUrl.trim()) {
+      this.note.className = "save-note error";
+      this.note.textContent = "A base URL is required.";
+      return;
+    }
+    await actions.saveSettings(this.draft);
+    this.note.className = "save-note ok";
+    this.note.textContent = "Saved.";
+  }
+
+  update(): void {
+    // The form owns its own draft. Site policies can also change from chat, so
+    // refresh them at a low rate while this view is visible.
+    const now = Date.now();
+    if (now - this.lastRefresh < 2000) return;
+    this.lastRefresh = now;
+    void this.sites.refresh().catch(() => undefined);
+  }
+}
