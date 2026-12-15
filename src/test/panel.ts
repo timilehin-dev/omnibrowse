@@ -518,7 +518,12 @@ console.log("\nsettings view");
 check("builds every field", () => {
   const view = new SettingsView();
   const text = view.root.textContent ?? "";
-  for (const label of ["Base URL", "API key", "Model", "Temperature", "Tool calling", "Approvals"]) {
+  for (const label of [
+    "Base URL", "API key", "Model", "Temperature", "Tool calling", "Approvals",
+    // The Agent-section toggles added for the performance redesign must render.
+    "Run independent reads in parallel", "Consolidation nudges",
+    "Suggest memories after runs", "Suggest skills after complex runs"
+  ]) {
     assert.match(text, new RegExp(label));
   }
 });
