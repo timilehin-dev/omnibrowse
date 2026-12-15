@@ -143,4 +143,39 @@ await check("the fresh tail carries only the volatile observations", () => {
   assert.match(fresh, /price-check/, "the skill index is in the tail");
 });
 
+// Ladder sequence: when over budget, the loop prunes old results first, and
+// only if that still leaves the wire over does it plan an eviction.
+await check("ladder: prune alone brings the wire under budget, no eviction needed", () => {
+  const ctx = new RunContext(600);
+  // Two old batches with very large results, one small fresh one.
+  ctx.commit([assistantWithCall("c1", "page_text"), toolResult("c1", "page_text", "A".repeat(2000))]);
+  ctx.commit([assistantWithCall("c2", "page_text"), toolResult("c2", "page_text", "B".repeat(2000))]);
+  ctx.commit([assistantWithCall("c3", "page_text"), toolResult("c3", "page_text", "C".repeat(50))]);
+
+  assert.ok(ctx.overBudget(), "wire is over budget before compaction");
+  ctx.pruneResults(1, 200);
+  assert.ok(!ctx.overBudget(), "pruning the two old results alone fits the wire");
+  // No eviction is needed now: with 3 batches and keepNewest=2 there is
+  // still one batch the plan would drop, but the loop only plans when it is
+  // over budget — and pruning just took it under, so the evict step is skipped.
+  assert.ok(!ctx.overBudget(), "after pruning, the loop's evict guard would not fire");
+});
+
+await check("ladder: when prune is insufficient, eviction is planned on top of it", () => {
+  const ctx = new RunContext(300);
+  // Four large batches: pruning three of them to a small cap still leaves it over.
+  for (let i = 0; i < 4; i += 1) {
+    const id = `c${i}`;
+    ctx.commit([assistantWithCall(id, "page_text"), toolResult(id, "page_text", "X".repeat(500))]);
+  }
+  assert.ok(ctx.overBudget());
+
+  // Prune all but the newest, capping each at 20 chars. A 500-char body becomes ~60.
+  ctx.pruneResults(1, 20);
+  // Still over: four pruned batches (~60 each + overhead) exceed a 300 budget.
+  assert.ok(ctx.overBudget(), "pruning alone is not enough at this small budget");
+  const plan = ctx.planEviction(1);
+  assert.ok(plan !== null, "an eviction is planned on top of the prune");
+});
+
 console.log(`\n${passed} context-engine checks passed${process.exitCode ? " (with failures)" : ""}\n`);

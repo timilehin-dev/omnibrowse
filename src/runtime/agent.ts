@@ -272,13 +272,18 @@ export class AgentSession {
       search: (query) => searchTools(query)
     };
 
+    // Context budget: user-tunable via Settings, defaulting to the 40k constant.
+    const contextBudget = Number.isFinite(settings.contextBudget) && (settings.contextBudget as number) > 0
+      ? (settings.contextBudget as number)
+      : CONTEXT_BUDGET;
+
     // --- Context engine -------------------------------------------------
     // The wire transcript is seeded once from the persisted history and grows
     // by one atomic batch per step. When it overgrows the budget, whole old
     // batches are evicted and rolled into a single bounded summary.
     const initialHistory = await chatStore.messages(chatId);
-    const trimmed = trimHistory(initialHistory, CONTEXT_BUDGET);
-    let context = new RunContext(CONTEXT_BUDGET);
+    const trimmed = trimHistory(initialHistory, contextBudget);
+    let context = new RunContext(contextBudget);
     context.seed(buildTranscript(trimmed.messages, mode));
 
     // Seed-time trims: summarise the initial drops so a long chat does not
@@ -454,8 +459,8 @@ export class AgentSession {
           // The wire shape changes between modes: rebuild from the journal. The
           // rolling summary survives as plain text; unsummarised evictions are
           // dropped — the rebuilt seed either re-includes them or re-trims them.
-          const rebuilt = trimHistory(await chatStore.messages(chatId), CONTEXT_BUDGET);
-          context = new RunContext(CONTEXT_BUDGET);
+          const rebuilt = trimHistory(await chatStore.messages(chatId), contextBudget);
+          context = new RunContext(contextBudget);
           context.seed(buildTranscript(rebuilt.messages, mode));
           nudge = "";
           messages = makeMessages();

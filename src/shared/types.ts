@@ -102,6 +102,8 @@ export type Settings = {
   mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;
   costPerMTokIn: number;
   costPerMTokOut: number;
+  /** Token budget for the agent's wire context. Defaults to 40,000. */
+  contextBudget?: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
