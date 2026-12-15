@@ -1,6 +1,6 @@
 # Verification pass
 
-Everything in `dist/` compiles and passes 69 checks, but **none of it has touched a real browser** — Chrome 158 ignores `--load-extension`, so automated end-to-end testing was not possible. This is the 15-minute pass that replaces it.
+Everything in `dist/` compiles and passes 235 checks, but **none of it has touched a real browser** — Chrome 158 ignores `--load-extension`, so automated end-to-end testing was not possible. This is the 15-minute pass that replaces it.
 
 Report back the **first failure you hit**, with the tool name and the exact error text. Every tool error is written to be actionable; the error message is the diagnostic.
 
@@ -67,4 +67,4 @@ Report back the **first failure you hit**, with the tool name and the exact erro
 
 - `file://` tabs need **Allow access to file URLs** in the extension's details page.
 - The debugger infobar is expected behaviour for CDP tools. If it appears for ordinary `page_click`, that is a bug.
-- With 68 tools, only the core groups are mounted per request. A tool the model does not have will produce "call toolbox_load" — that is correct behaviour, not a failure.
+- With 74 tools, only the core groups are mounted per request. A tool the model does not have will produce "call toolbox_load" — that is correct behaviour, not a failure.
