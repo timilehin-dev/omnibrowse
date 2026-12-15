@@ -5,16 +5,13 @@ import type { Message } from "../../shared/types";
  * Cross-session recall over the transcript — the equivalent of Hermes' FTS5
  * layer. "What did I do last Tuesday" style questions have something to hit.
  *
- * Backed by an in-memory **inverted posting-list index** (token → the message
- * ids containing it), built lazily from the message store and reused across
- * repeated `conversation_search` calls in a session instead of re-scanning
- * every message each time. The index is invalidated on any mutation of the
- * `messages` store (via `onMessagesMutated` in lib/db), so a freshly written
- * message is always searchable on the next call.
- *
- * Scoring is coverage-based and deliberately matches the old linear scan: a
- * message's score is the number of *distinct* query tokens it contains, with
- * recency as the tiebreak — so ranking is unchanged, only the mechanism.
+ * Matching semantics are unchanged from the original linear scan: a message's
+ * score is the number of *distinct* query tokens it contains as a substring
+ * (recency as the tiebreak). The speedup is that the expensive work — reading
+ * the message store, ordering newest-first, and extracting the text — happens
+ * once per session and is cached, then invalidated on any mutation of the
+ * `messages` store (via `onMessagesMutated` in lib/db) so freshly written or
+ * deleted messages are always visible on the next call.
  */
 export type TranscriptHit = {
   messageId: string;
@@ -29,7 +26,7 @@ const STOPWORDS = new Set([
   "the", "and", "for", "with", "that", "this", "from", "your", "you", "was", "were", "are", "is", "to", "of", "in", "on", "at", "it", "be", "as", "or", "an", "by", "we", "i", "my", "me", "do", "did", "what", "when", "where", "which", "who", "how", "why", "a"
 ]);
 
-/** How many recent messages the index covers; older ones age out. */
+/** How many recent messages the cached set covers; older ones age out. */
 const MAX_SCAN = 8000;
 
 export function tokenize(text: string): string[] {
@@ -58,95 +55,61 @@ function snippetFor(text: string, token: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Inverted index, built lazily and reused across queries            */
+/* Cached message-text set, rebuilt only on a store mutation           */
 /* ------------------------------------------------------------------ */
 
-type IndexEntry = {
+type Entry = {
   message: Message;
   text: string;
+  lower: string;
 };
 
-type PostingIndex = {
-  /** token -> set of message ids that contain it */
-  postings: Map<string, Set<string>>;
-  /** message id -> the message + its text (for snippet + metadata) */
-  byId: Map<string, IndexEntry>;
-};
+let cached: Entry[] | null = null;
 
-let cached: PostingIndex | null = null;
-
-function emptyIndex(): PostingIndex {
-  return { postings: new Map(), byId: new Map() };
-}
-
-/** Rebuild the index from the current message store (newest-first, capped). */
-async function buildIndex(): Promise<PostingIndex> {
-  const index = emptyIndex();
+async function loadMessages(): Promise<Entry[]> {
   const all = await db.all<Message>("messages");
-  const recent = all.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SCAN);
-
-  for (const message of recent) {
+  const entries: Entry[] = [];
+  for (const message of all.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SCAN)) {
     const text = messageText(message);
     if (!text) continue;
-    index.byId.set(message.id, { message, text });
-    // Add the message to every distinct token's posting list exactly once.
-    for (const token of new Set(tokenize(text))) {
-      let set = index.postings.get(token);
-      if (!set) {
-        set = new Set();
-        index.postings.set(token, set);
-      }
-      set.add(message.id);
-    }
+    entries.push({ message, text, lower: text.toLowerCase() });
   }
-  cached = index;
-  return index;
+  cached = entries;
+  return entries;
 }
 
-function getIndex(): Promise<PostingIndex> {
-  return cached ? Promise.resolve(cached) : buildIndex();
+function getEntries(): Promise<Entry[]> {
+  return cached ? Promise.resolve(cached) : loadMessages();
 }
 
-/**
- * Drop the cached index so the next search rebuilds it. Registered into the
- * message-store mutation hook so any `db.put`/`db.delete` on `messages` keeps
- * the index honest — including writes that bypass chatStore (as tests do).
- */
-function invalidateIndex(): void {
+/** Drop the cache so the next search re-reads the store. */
+function invalidate(): void {
   cached = null;
 }
 
-// Register once, at module load, into the db mutation hook. This import is
-// one-directional (transcript -> db) so there is no module cycle.
-onMessagesMutated(invalidateIndex);
+// Register once at module load. This is a one-directional import
+// (transcript -> db) so there is no module cycle.
+onMessagesMutated(invalidate);
 
 /* ------------------------------------------------------------------ */
-/* Search                                                            */
+/* Search — substring coverage, identical to the original scan         */
 /* ------------------------------------------------------------------ */
 
 export async function searchTranscript(query: string, limit = 8): Promise<TranscriptHit[]> {
   const tokens = [...new Set(tokenize(query))];
   if (tokens.length === 0) return [];
 
-  const index = await getIndex();
-
-  // A message matches if at least one query token has it in its posting list.
-  // score = number of distinct query tokens the message contains.
-  const scoreById = new Map<string, number>();
-  for (const token of tokens) {
-    const list = index.postings.get(token);
-    if (!list) continue;
-    for (const id of list) {
-      scoreById.set(id, (scoreById.get(id) ?? 0) + 1);
-    }
-  }
-
+  const entries = await getEntries();
   const hits: TranscriptHit[] = [];
-  for (const [id, score] of scoreById) {
-    const entry = index.byId.get(id);
-    if (!entry) continue;
+
+  for (const entry of entries) {
+    let score = 0;
+    for (const token of tokens) {
+      if (entry.lower.includes(token)) score += 1;
+    }
+    if (score === 0) continue;
     hits.push({
-      messageId: id,
+      messageId: entry.message.id,
       chatId: entry.message.chatId,
       role: entry.message.role,
       at: entry.message.createdAt,

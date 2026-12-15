@@ -293,4 +293,17 @@ await check("no false positives from a stale cache after a token leaves the stor
   assert.equal(after.length, 0, "a deleted message no longer matches after invalidation");
 });
 
+await check("a query token that is a substring of a word still matches (preserved scan semantics)", async () => {
+  await db.put("messages", {
+    id: "m-sub", chatId: "chat-e", seq: 1, role: "assistant",
+    parts: [{ type: "text", text: "The annualized return on the portfolio was positive." }],
+    createdAt: Date.now()
+  });
+  // "annual" is not a whole word in the text but is a substring of "annualized".
+  const hits = await searchTranscript("annual", 5);
+  const hit = hits.find((h) => h.messageId === "m-sub");
+  assert.ok(hit, "a substring query token still recalls the message");
+  assert.equal(hit!.score, 1, "the substring token counts once");
+});
+
 console.log(`\n${passed} hermes-alignment checks passed${process.exitCode ? " (with failures)" : ""}\n`);

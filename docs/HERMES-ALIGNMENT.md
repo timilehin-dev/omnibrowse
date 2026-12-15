@@ -16,7 +16,7 @@ Hermes is a terminal-native Python agent. We are a browser-native TypeScript ext
 | `SOUL.md` global personality | Standing document `soul` (1,500 char budget) | **added** |
 | `MEMORY.md` durable notes (~2,200 chars, consolidated) | Standing document `memory` (2,200 chars) | **added** |
 | `USER.md` user model (~1,375 chars) | Standing document `user` (1,400 chars) | **added** |
-| FTS5 transcript search ("what did I do last Tuesday") | `conversation_search` over an in-memory inverted posting-list index | **added** — token postings, not a linear scan |
+| FTS5 transcript search ("what did I do last Tuesday") | `conversation_search` over a session-cached text set | **added** — substring-token coverage, not SQLite FTS5 |
 | Honcho dialectic user modeling (external service) | Local `USER.md` conclusions; no external dependency | **adapted** |
 | BM25-free fact memory | BM25 fact store with scopes + decay | **already ahead** |
 | Subagents with their own iteration budget | `task_*` — each task gets its own `AgentSession` and run budget | **aligned** |
@@ -64,7 +64,7 @@ Three bounded documents, injected into every system prompt:
 
 ### 3. Transcript recall
 
-`conversation_search` is backed by an in-memory **inverted posting-list index** (token → message ids), built lazily from the message store and reused across repeated calls in a session. The index is invalidated on any mutation of the `messages` store (a hook in `lib/db`), so a freshly written or deleted message is always visible on the next call — including writes that bypass `chatStore`. Scoring is coverage-based and matches the old linear scan exactly: a message's score is the number of *distinct* query tokens it contains, with recency as the tiebreak, so ranking is unchanged and only the mechanism is faster. The index still caps at the most recent 8,000 messages, adequate for a personal browser agent; the posting lists make the per-query pass O(query tokens + candidates) rather than O(every message × every token).
+`conversation_search` reads the message store once per session and caches the ordered, text-extracted entries; the cache is invalidated on any mutation of the `messages` store (a hook in `lib/db`), so a freshly written or deleted message is always visible on the next call — including writes that bypass `chatStore`. The per-call cost is therefore just the match-and-rank pass over the cached set, not the repeated IndexedDB fetch + sort + part-extraction the original linear scan paid on every query. Matching and scoring are byte-for-byte the original scan: a message's score is the number of *distinct* query tokens it contains **as a substring** (recency as the tiebreak), so a token that is a substring of a longer word still recalls. The set still caps at the most recent 8,000 messages, adequate for a personal browser agent.
 
 ---
 
