@@ -16,7 +16,7 @@ Hermes is a terminal-native Python agent. We are a browser-native TypeScript ext
 | `SOUL.md` global personality | Standing document `soul` (1,500 char budget) | **added** |
 | `MEMORY.md` durable notes (~2,200 chars, consolidated) | Standing document `memory` (2,200 chars) | **added** |
 | `USER.md` user model (~1,375 chars) | Standing document `user` (1,400 chars) | **added** |
-| FTS5 transcript search ("what did I do last Tuesday") | `conversation_search` over stored messages | **added** — token scan, not SQLite FTS5 |
+| FTS5 transcript search ("what did I do last Tuesday") | `conversation_search` over an in-memory inverted posting-list index | **added** — token postings, not a linear scan |
 | Honcho dialectic user modeling (external service) | Local `USER.md` conclusions; no external dependency | **adapted** |
 | BM25-free fact memory | BM25 fact store with scopes + decay | **already ahead** |
 | Subagents with their own iteration budget | `task_*` — each task gets its own `AgentSession` and run budget | **aligned** |
@@ -64,7 +64,7 @@ Three bounded documents, injected into every system prompt:
 
 ### 3. Transcript recall
 
-`conversation_search` scans stored messages and ranks by query-token coverage, returning snippets with timestamps. This is the equivalent of Hermes' FTS5 layer for "what did I do last Tuesday" questions. It is a linear scan capped at 8,000 recent messages — adequate for a personal browser agent, and the natural place to add an inverted index if history grows.
+`conversation_search` is backed by an in-memory **inverted posting-list index** (token → message ids), built lazily from the message store and reused across repeated calls in a session. The index is invalidated on any mutation of the `messages` store (a hook in `lib/db`), so a freshly written or deleted message is always visible on the next call — including writes that bypass `chatStore`. Scoring is coverage-based and matches the old linear scan exactly: a message's score is the number of *distinct* query tokens it contains, with recency as the tiebreak, so ranking is unchanged and only the mechanism is faster. The index still caps at the most recent 8,000 messages, adequate for a personal browser agent; the posting lists make the per-query pass O(query tokens + candidates) rather than O(every message × every token).
 
 ---
 

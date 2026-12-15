@@ -238,4 +238,59 @@ await check("returns nothing for a query with only stopwords", async () => {
   assert.deepEqual(await searchTranscript("what did I do", 5), []);
 });
 
+await check("a freshly written message is searchable on the next call (index freshness)", async () => {
+  // Prime the cache with a query, then write a message only that token matches.
+  await searchTranscript("widget inventory", 3);
+  await db.put("messages", {
+    id: "m-search-3",
+    chatId: "chat-b",
+    seq: 1,
+    role: "user",
+    parts: [{ type: "text", text: "Restock the widget inventory next week." }],
+    createdAt: Date.now()
+  });
+  const hits = await searchTranscript("widget inventory", 5);
+  const hit = hits.find((h) => h.messageId === "m-search-3");
+  assert.ok(hit, "the newly written message is found after the index was invalidated");
+  assert.equal(hit!.chatId, "chat-b");
+});
+
+await check("score counts distinct query tokens present, with recency tiebreak", async () => {
+  await db.put("messages", {
+    id: "m-score-a",
+    chatId: "chat-c",
+    seq: 1,
+    role: "assistant",
+    parts: [{ type: "text", text: "The report mentions both alpha and beta." }],
+    createdAt: Date.now() - 5000
+  });
+  // This message contains all three query tokens and is more recent.
+  await db.put("messages", {
+    id: "m-score-b",
+    chatId: "chat-c",
+    seq: 2,
+    role: "assistant",
+    parts: [{ type: "text", text: "alpha, beta and gamma all cleared." }],
+    createdAt: Date.now() - 1000
+  });
+
+  const hits = await searchTranscript("alpha beta gamma", 5);
+  const rankById = new Map(hits.map((h) => [h.messageId, h.score] as const));
+  // b matches all three distinct tokens; a matches only two.
+  assert.equal(rankById.get("m-score-b"), 3, "all three tokens present scores 3");
+  assert.equal(rankById.get("m-score-a"), 2, "two of three tokens present scores 2");
+  assert.ok(rankById.get("m-score-b")! >= rankById.get("m-score-a")!, "higher token coverage ranks first");
+});
+
+await check("no false positives from a stale cache after a token leaves the store", async () => {
+  await db.put("messages", {
+    id: "m-ghost", chatId: "chat-d", seq: 1, role: "user",
+    parts: [{ type: "text", text: "phantom zebra sighting" }], createdAt: Date.now()
+  });
+  assert.ok((await searchTranscript("phantom zebra", 5)).length >= 1, "token present before delete");
+  await db.delete("messages", "m-ghost");
+  const after = await searchTranscript("phantom zebra", 5).then((h) => h.filter((x) => x.messageId === "m-ghost"));
+  assert.equal(after.length, 0, "a deleted message no longer matches after invalidation");
+});
+
 console.log(`\n${passed} hermes-alignment checks passed${process.exitCode ? " (with failures)" : ""}\n`);

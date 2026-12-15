@@ -20,8 +20,7 @@ let cached: Promise<IDBDatabase> | null = null;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (cached) return cached;
-  cached = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+  cached = new Promise<IDBDatabase>((resolve, reject) => {    const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("chats")) {
@@ -88,6 +87,23 @@ function run<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: IDBObjectSto
   );
 }
 
+function notifyMessagesMutated(): void {
+  for (const listener of messageMutationListeners) listener();
+}
+
+/**
+ * Register a callback that fires after any mutation to the `messages`
+ * object store. Used by the transcript inverted-index to invalidate its
+ * cache so freshly written or deleted messages are visible on the next
+ * `conversation_search` call. The listener list is intentionally small
+ * (one entry in practice: the transcript module) so a call is cheap.
+ */
+export function onMessagesMutated(listener: () => void): void {
+  messageMutationListeners.add(listener);
+}
+
+const messageMutationListeners = new Set<() => void>();
+
 export const db = {
   async get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
     return (await run<T | undefined>(store, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>)) ?? undefined;
@@ -95,10 +111,12 @@ export const db = {
 
   async put<T>(store: StoreName, value: T): Promise<void> {
     await run(store, "readwrite", (s) => s.put(value as unknown as object) as IDBRequest<IDBValidKey>);
+    if (store === "messages") notifyMessagesMutated();
   },
 
   async delete(store: StoreName, key: IDBValidKey): Promise<void> {
     await run(store, "readwrite", (s) => s.delete(key) as unknown as IDBRequest<undefined>);
+    if (store === "messages") notifyMessagesMutated();
   },
 
   async all<T>(store: StoreName): Promise<T[]> {
