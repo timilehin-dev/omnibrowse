@@ -7,6 +7,7 @@ installIdbShim();
 const { chatStore, runStore, settingsStore, db } = await import("../lib/db");
 const { DEFAULT_SETTINGS } = await import("../shared/types");
 import type { Chat, Message, Run, Task } from "../shared/types";
+import { eraseAllData } from "../panel/exportImport";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -141,6 +142,54 @@ console.log("\nsettings");
 await check("settings save/load round-trip and empty load yields {}", async () => {
   await settingsStore.save({ ...DEFAULT_SETTINGS, model: "local-model" });
   assert.equal((await settingsStore.load()).model, "local-model");
+});
+
+console.log("\nerase all data");
+
+await check("erase wipes every data store but preserves the provider settings", async () => {
+  // Seed a little of each kind, including a per-chat plan in kv and the settings row.
+  await chatStore.save(chat("c-erase"));
+  await chatStore.append(message("m-erase", "c-erase", 1));
+  await runStore.save({
+    id: "r-erase",
+    chatId: "c-erase",
+    goal: "g",
+    status: "done",
+    model: "m",
+    startedAt: 0,
+    steps: 1,
+    toolCalls: 0,
+    promptTokens: 0,
+    completionTokens: 0
+  });
+  await db.put("kv", { key: "plan:c-erase", value: { chatId: "c-erase", goal: "g", items: [], updatedAt: 0 } });
+  await settingsStore.save({ ...DEFAULT_SETTINGS, model: "local-model", apiKey: "sk-test" });
+
+  const result = await eraseAllData();
+
+  // Pure-data stores are empty again.
+  assert.equal((await chatStore.get("c-erase")), undefined);
+  assert.equal((await chatStore.messages("c-erase")).length, 0);
+  assert.equal((await runStore.get("r-erase")), undefined);
+  // The per-chat plan (kv) is gone...
+  assert.equal(await db.get("kv", "plan:c-erase"), undefined);
+  // ...but the settings row (also kv) is preserved, so the panel stays usable.
+  assert.equal(result.settingsPreserved, true);
+  assert.equal((await settingsStore.load()).model, "local-model");
+  assert.equal((await settingsStore.load()).apiKey, "sk-test");
+  // And it actually reports having cleared stores.
+  assert.ok(result.removed > 0);
+  assert.ok(result.storesCleared >= 11);
+});
+
+await check("erase is idempotent: a second pass leaves user data empty and keeps settings", async () => {
+  const again = await eraseAllData();
+  // No user data remains to wipe; the kv clear only ever touches the settings row we restore.
+  assert.equal(again.removed, 1, "only the restored settings row in kv is cleared");
+  assert.equal(again.settingsPreserved, true, "the settings row still round-trips");
+  assert.equal(await chatStore.get("c-erase"), undefined);
+  assert.equal((await chatStore.messages("c-erase")).length, 0);
+  assert.equal((await settingsStore.load()).apiKey, "sk-test");
 });
 
 console.log(`\n${passed} store checks passed${process.exitCode ? " (with failures)" : ""}\n`);

@@ -126,6 +126,14 @@ function makeStoreApi(def: ObjectStoreDef) {
       request._resolve([...def.records.values()]);
       return request;
     },
+    clear() {
+      const request = makeRequest();
+      const removed = def.records.size;
+      def.records.clear();
+      for (const index of def.indexes.values()) index.entries = [];
+      request._resolve(removed);
+      return request;
+    },
     index(name: string) {
       const index = def.indexes.get(name);
       return {

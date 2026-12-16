@@ -4,6 +4,7 @@ import { clear, h } from "../dom";
 import { rpc } from "../rpc";
 import { listModels } from "../../providers/openai";
 import { formatFallbacks, parseFallbacks, formatMcpServers, parseMcpServers } from "../../lib/providers-text";
+import { exportAll, eraseAllData } from "../exportImport";
 
 function policySelect(label: string): HTMLSelectElement {
   const select = h("select", { "aria-label": label });
@@ -93,6 +94,8 @@ export class SettingsView {
   private readonly note: HTMLElement;
   private readonly modelList: HTMLDataListElement;
   private readonly sites = new SitePoliciesSection();
+  private readonly exportButton: HTMLButtonElement;
+  private readonly eraseButton: HTMLButtonElement;
   private lastRefresh = 0;
   private probeButton: HTMLButtonElement | null = null;
 
@@ -111,6 +114,21 @@ export class SettingsView {
       type: "button",
       text: "Test & list models",
       onclick: () => void this.probe()
+    });
+
+    this.exportButton = h("button", {
+      class: "btn",
+      type: "button",
+      text: "Export data",
+      "aria-label": "Export all OmniBrowse data as a JSON file",
+      onclick: () => void this.exportData()
+    });
+    this.eraseButton = h("button", {
+      class: "btn danger",
+      type: "button",
+      text: "Erase all data",
+      "aria-label": "Erase all OmniBrowse data from this browser",
+      onclick: () => void this.eraseData()
     });
 
     const temperature = this.number("temperature", this.draft.temperature, 0, 2, 0.1, (value) => {
@@ -335,6 +353,13 @@ export class SettingsView {
           h("div", { class: "section-title", text: "Safety" }),
           this.sites.root,
 
+          h("div", { class: "section-title", text: "Your data" }),
+          this.field(
+            "Export everything",
+            h("div", { class: "row" }, this.exportButton, this.eraseButton),
+            "Download every chat, run, job, task, memory, skill, policy and document as one JSON file. Erase removes all of that from this browser and reloads the panel. Your provider settings are kept so you are not logged out."
+          ),
+
           h(
             "div",
             { class: "save-bar" },
@@ -419,6 +444,45 @@ export class SettingsView {
     await actions.saveSettings(this.draft);
     this.note.className = "save-note ok";
     this.note.textContent = "Saved.";
+  }
+
+  private async exportData(): Promise<void> {
+    this.exportButton.disabled = true;
+    this.note.className = "save-note";
+    this.note.textContent = "Preparing the export…";
+    try {
+      const { filename, bytes } = await exportAll();
+      this.note.className = "save-note ok";
+      this.note.textContent = `Exported ${filename} (${Math.max(1, Math.round(bytes / 1024))} KB).`;
+    } catch (error) {
+      this.note.className = "save-note error";
+      this.note.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.exportButton.disabled = false;
+    }
+  }
+
+  private async eraseData(): Promise<void> {
+    const confirmText = window.confirm(
+      "Erase ALL OmniBrowse data in this browser — chats, runs, jobs, tasks, memories, skills, site policies and documents?\n\nYour provider settings (base URL, model, API key) are kept.\n\nThis cannot be undone. Export your data first if you want a copy."
+    );
+    if (!confirmText) return;
+
+    this.eraseButton.disabled = true;
+    this.note.className = "save-note";
+    this.note.textContent = "Erasing…";
+    try {
+      const result = await eraseAllData();
+      this.draft = { ...store.get().settings };
+      await actions.init();
+      this.note.className = "save-note ok";
+      this.note.textContent = `Erased ${result.removed} record${result.removed === 1 ? "" : "s"} across ${result.storesCleared} stores. Settings kept.`;
+    } catch (error) {
+      this.note.className = "save-note error";
+      this.note.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.eraseButton.disabled = false;
+    }
   }
 
   update(): void {

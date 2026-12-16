@@ -5,11 +5,12 @@ import type {
   Memory,
   Message,
   Run,
+  Settings,
   SitePolicy,
   Skill,
   Task
 } from "../shared/types";
-import { db, type StoreName } from "../lib/db";
+import { db, SETTINGS_KEY, type StoreName } from "../lib/db";
 
 export const EXPORT_VERSION = 1;
 
@@ -143,4 +144,54 @@ export async function importAll(file: File): Promise<{ imported: number }> {
   }
 
   return { imported };
+}
+
+/**
+ * Wipe all user data while keeping the panel usable.
+ *
+ * Clears every pure-data store (chats, messages, runs, jobs, tasks, memories,
+ * skills, sites, artifacts, profiles) and the `kv` store, which also holds the
+ * standing documents and per-chat plans. The one `kv` row that carries the
+ * user's provider settings is captured first and written back afterwards, so a
+ * data wipe never logs the user out of their model provider.
+ *
+ * Idempotent and safe to retry: each store is cleared with a single atomic
+ * `clear`, so a second pass over already-emptied stores removes nothing and a
+ * partial failure can be re-run to finish the job.
+ */
+export async function eraseAllData(): Promise<{
+  removed: number;
+  storesCleared: number;
+  settingsPreserved: boolean;
+}> {
+  // 1. Snapshot the settings row before touching anything.
+  const settingsRow = await db.get<{ key: string; value: Partial<Settings> }>("kv", SETTINGS_KEY);
+
+  // 2. Wipe the pure-data stores.
+  const dataStores: StoreName[] = [
+    "chats",
+    "messages",
+    "runs",
+    "jobs",
+    "tasks",
+    "memories",
+    "skills",
+    "sites",
+    "artifacts",
+    "profiles"
+  ];
+  let removed = 0;
+  for (const store of dataStores) {
+    removed += await db.clear(store);
+  }
+
+  // 3. Wipe the whole kv store, then restore the settings row if there was one.
+  removed += await db.clear("kv");
+  let settingsPreserved = false;
+  if (settingsRow) {
+    await db.put("kv", settingsRow);
+    settingsPreserved = true;
+  }
+
+  return { removed, storesCleared: dataStores.length + 1, settingsPreserved };
 }

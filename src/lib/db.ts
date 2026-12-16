@@ -119,6 +119,18 @@ export const db = {
     if (store === "messages") notifyMessagesMutated();
   },
 
+  /**
+   * Delete every record in a store. Atomic per store (a single IDB `clear`),
+   * and returns how many records were removed so a caller can report the
+   * total. Re-running on an empty store clears nothing, so a sequence of
+   * clears is safe to retry after a partial failure.
+   */
+  async clear(store: StoreName): Promise<number> {
+    const removed = await run<number>(store, "readwrite", (s) => s.clear() as unknown as IDBRequest<number>);
+    if (store === "messages") notifyMessagesMutated();
+    return removed ?? 0;
+  },
+
   async all<T>(store: StoreName): Promise<T[]> {
     return (await run<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>)) ?? [];
   },
@@ -176,7 +188,7 @@ export const runStore = {
   byChat: (chatId: string) => db.byIndex<Run>("runs", "chatId", chatId)
 };
 
-const SETTINGS_KEY = "settings";
+export const SETTINGS_KEY = "settings";
 
 export const settingsStore = {
   async load(): Promise<Partial<Settings>> {

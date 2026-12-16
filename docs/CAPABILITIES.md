@@ -218,7 +218,8 @@ This is the group that turns a chat panel into an agent.
 | Watch mode | esbuild context | ✅ |
 | Crash-safe resume | Journal + "outcome unknown" | 🟡 |
 | Schema migrations | IndexedDB versioning | ⬜ |
-| Import / export all data | JSON blob | ⬜ |
+| Import / export all data | JSON blob | ✅ |
+| Erase all data, keeping provider settings | `db.clear` per store + restore settings row | settings “Your data” | ✅ |
 | Opt-in telemetry | — | ⬜ |
 | Store build with reduced permissions | Second manifest | ⬜ |
 
