@@ -224,6 +224,15 @@ export class SettingsView {
       this.draft.progressNudge = progressNudge.checked;
     });
 
+    const planNudge = h("input", {
+      type: "checkbox",
+      id: "planNudge",
+      checked: this.draft.planNudge !== false
+    });
+    planNudge.addEventListener("change", () => {
+      this.draft.planNudge = planNudge.checked;
+    });
+
     const vision = h("input", {
       type: "checkbox",
       id: "vision",
@@ -318,6 +327,11 @@ export class SettingsView {
             "Progress checks",
             h("label", { class: "check-label" }, progressNudge, h("span", { text: "Ask the agent to restate the goal and its position every few steps" })),
             "Every 6 steps the agent restates the goal, what it has done, and what remains — then continues or re-plans. Kills the long-run drift where a task quietly solves a different problem than the one it started."
+          ),
+          this.field(
+            "Sub-goal plans",
+            h("label", { class: "check-label" }, planNudge, h("span", { text: "Nudge the agent to keep a sub-goal checklist on multi-step work" })),
+            "When a run takes several steps but has no plan yet, one reminder asks the agent to write a 3-7 sub-goal checklist with the plan tool. The plan doubles as the recovery anchor: if the run is interrupted, it is where the agent picks back up."
           ),
 
           this.field(

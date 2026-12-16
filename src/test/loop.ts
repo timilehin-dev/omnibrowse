@@ -348,6 +348,57 @@ await check("the progress reflection is suppressed when its setting is off", asy
   assert.equal(anyReflection, false, "no reflection when the toggle is off");
 });
 
+// The plan nudge: a multi-step run (>=3 tool calls) that has no sub-goal
+// checklist yet gets ONE reminder to write it - the recovery anchor. It fires
+// on the next model call after the third tool call, stays quiet when a plan
+// exists or the toggle is off, and never repeats.
+await check("the plan nudge fires when a multi-step run has no plan yet", async () => {
+  const capture = await runScenario({
+    chatId: "chat-plan-nudge", text: "Walk four views", turns: [...snapshotTurns(4), { text: "Planned and done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 4);
+  // Once toolCalls reached 3 with no plan, the next model request carries the reminder.
+  const nudgeRequest = capture.fetchBodies.find((m) =>
+    JSON.stringify(m.messages ?? []).includes("no sub-goal plan")
+  );
+  assert.ok(nudgeRequest, "the plan reminder reached a model request");
+  // It is a one-time reminder: exactly one request carries it.
+  const count = capture.fetchBodies.filter((m) => JSON.stringify(m.messages ?? []).includes("no sub-goal plan")).length;
+  assert.equal(count, 1, "the plan nudge fires once, not every step");
+});
+
+await check("the plan nudge is suppressed when the run already has a plan", async () => {
+  const chatId = "chat-plan-nudge-anchored";
+  await savePlan({
+    chatId,
+    goal: "walk four views",
+    items: [
+      { id: "s1", text: "view one", status: "pending", updatedAt: 0 },
+      { id: "s2", text: "view two", status: "pending", updatedAt: 0 }
+    ],
+    updatedAt: 0
+  });
+  const capture = await runScenario({
+    chatId, text: "Walk four views", turns: [...snapshotTurns(4), { text: "On track.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 4);
+  const anyNudge = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("no sub-goal plan"));
+  assert.equal(anyNudge, false, "an anchored run gets no plan reminder");
+  // The existing plan keeps reaching the model, though - the anchor is intact.
+  const first = JSON.stringify(capture.fetchBodies[0]?.messages ?? []);
+  assert.ok(first.includes("view one"), "the saved plan still renders into the fresh context");
+});
+
+await check("the plan nudge is suppressed when its setting is off", async () => {
+  const capture = await runScenario({
+    chatId: "chat-plan-nudge-off", text: "Walk four views",
+    settings: { planNudge: false }, turns: [...snapshotTurns(4), { text: "Done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 4);
+  const anyNudge = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("no sub-goal plan"));
+  assert.equal(anyNudge, false, "no plan reminder when the toggle is off");
+});
+
 // The planner is a recovery anchor: a plan saved for this chat must re-enter
 // every model request through the fresh context, so a run resumed after an
 // interruption knows exactly where it left off instead of re-planning.

@@ -133,7 +133,7 @@ This is the group that turns a chat panel into an agent.
 | Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ⬜ |
 | Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ⬜ |
 | Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ⬜ |
-| Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection | `plan` | ✅ |
+| Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection + one-time plan nudge | `plan` | ✅ |
 | Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ⬜ |
 | Watch a page and act on change | Content observer + alarms | `page_watch` | ⬜ |
 | Conditional trigger: wait for a selector, then act | Content script + job | `trigger_*` | ⬜ |

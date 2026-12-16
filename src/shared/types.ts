@@ -98,6 +98,8 @@ export type Settings = {
   knowledgeNudge: boolean;
   /** Periodic progress check: every few steps the model restates goal and position, which kills long-run drift. */
   progressNudge: boolean;
+  /** One reminder when a multi-step run has no sub-goal plan yet: write the checklist so the run has a recovery anchor. */
+  planNudge: boolean;
   /** When a screenshot tool runs, attach its image to the next model call so a vision-capable endpoint can actually see it. Off = text-only reasoning. */
   vision: boolean;
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
@@ -129,6 +131,7 @@ export const DEFAULT_SETTINGS: Settings = {
   parallelToolCalls: true,
   knowledgeNudge: true,
   progressNudge: true,
+  planNudge: true,
   vision: false,
   fallbacks: [],
   mcpServers: [],

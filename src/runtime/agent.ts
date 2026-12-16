@@ -333,6 +333,14 @@ export class AgentSession {
     let stepsSinceProgress = 0;
     let progressNote = "";
 
+    // --- Plan nudge (one-time) ------------------------------------------
+    // A multi-step run with no sub-goal checklist has no recovery anchor: if
+    // the host dies, there is no plan to resume from. When the run is clearly
+    // multi-step (>=3 tool calls) and still has no plan, one reminder asks
+    // the model to write the checklist. Fires once, then stays quiet.
+    let planNote = "";
+    let planNudged = false;
+
     // --- Vision ------------------------------------------------------------
     // When Settings.vision is on, a screenshot tool's image is attached to the
     // *next* model call (transiently, as a user content-array message) so a
@@ -397,12 +405,15 @@ export class AgentSession {
 
       // Fresh observations per step: goal-relevant memory recall, the skill
       // index, and the resumable plan (the recovery anchor). Standing documents
-      // come from the run-level cache above.
-      const [memoryBlock, skillBlock, planBlockText] = await Promise.all([
+      // come from the run-level cache above. The plan object is loaded (not just
+      // rendered) so the step end can tell whether a plan exists yet.
+      const [memoryBlock, skillBlock, chatPlan] = await Promise.all([
         memoryContext(run.goal, tab ? hostOf(tab.url) : "", 4000).catch(() => ""),
         skillIndex(run.goal, 6, [...mounted]).catch(() => ""),
-        loadPlan(chatId).then((plan) => planBlock(plan)).catch(() => "")
+        loadPlan(chatId).catch(() => null)
       ]);
+      const planBlockText = planBlock(chatPlan);
+      const hasPlan = chatPlan !== null && chatPlan.items.length > 0;
 
       // Build the request. Called once per attempt so a native→text fallback
       // rebuilds the wire shape after the mode switch.
@@ -440,6 +451,11 @@ export class AgentSession {
           out.push({ role: "system", content: progressNote });
           progressNote = "";
           stepsSinceProgress = 0;
+        }
+        if (planNote) {
+          out.push({ role: "system", content: planNote });
+          planNote = "";
+          planNudged = true;
         }
         if (pendingVision) {
           // Sent as a user content-array so it reaches the provider without
@@ -863,6 +879,23 @@ export class AgentSession {
         stepsSinceProgress = 0;
         progressNote =
           "Progress check: in one or two lines, restate the user's goal, what you have done so far, and what remains. If you are off track, re-plan now; otherwise continue.";
+      }
+
+      // Plan nudge: one reminder, only while the run has no recovery anchor.
+      // The run is clearly multi-step (>=3 tool calls) yet still has no
+      // sub-goal plan, so ask the model to write the checklist now - it is
+      // both the working aid and the place a resumed run picks up. Skipped
+      // once a plan exists, and on the final step where the note would be
+      // unread. Gated by settings.planNudge like its sibling nudges.
+      if (
+        settings.planNudge !== false &&
+        !planNudged &&
+        !hasPlan &&
+        run.toolCalls >= 3 &&
+        step < settings.maxSteps - 1
+      ) {
+        planNote =
+          "This run has taken several steps but has no sub-goal plan. If the task has more than a few distinct steps, write one now with the plan tool: a one-line goal and 3-7 concrete sub-goals in order, then tick each as you finish it. It keeps you on track and is where a resumed run picks up.";
       }
     }
 
