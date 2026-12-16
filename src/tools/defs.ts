@@ -416,19 +416,32 @@ export const TOOLS: ToolDefinition[] = [
       required: ["key"]
     },
     handler: async (args, ctx) => {
-      const { result } = await ctx.rpc<{
-        result: { pressed: string; on: string; focusMoved: boolean | null; note: string };
-      }>("page.op", {
-        tabId: args.tabId,
-        frameId: (args.frameId as number | undefined) ?? 0,
-        op: "press",
-        payload: {
-          key: args.key,
-          ref: args.ref,
-          modifiers: { ctrl: args.ctrl, shift: args.shift, alt: args.alt, meta: args.meta }
-        }
-      });
+      const guard = await guardedRefOp(ctx, "page_press", args, () =>
+        ctx.rpc<{
+          result: { pressed: string; on: string; focusMoved: boolean | null; note: string };
+        }>("page.op", {
+          tabId: args.tabId,
+          frameId: (args.frameId as number | undefined) ?? 0,
+          op: "press",
+          payload: {
+            key: args.key,
+            ref: args.ref,
+            modifiers: { ctrl: args.ctrl, shift: args.shift, alt: args.alt, meta: args.meta }
+          }
+        }).then((r) => r.result)
+      );
 
+      if (guard.failure) {
+        return {
+          ok: false,
+          summary: `press failed (${guard.failure.class})`,
+          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
+          error: guard.failure.message,
+          data: { errorClass: guard.failure.class, healed: false }
+        };
+      }
+
+      const result = guard.result as { pressed: string; on: string; focusMoved: boolean | null; note?: string };
       const lines = [`Pressed ${result.pressed} on ${result.on}.`];
       if (result.focusMoved === true) lines.push("Focus moved.");
       if (result.note) lines.push(result.note);
@@ -439,7 +452,12 @@ export const TOOLS: ToolDefinition[] = [
         (args.frameId as number | undefined) ?? 0,
         lines.join(" ")
       );
-      return { ok: true, summary: `pressed ${String(args.key)}`, content: observed.content, data: observed.data };
+      return {
+        ok: true,
+        summary: `pressed ${String(args.key)}${guard.healed ? " · healed" : ""}`,
+        content: observed.content,
+        data: { ...observed.data, healed: guard.healed }
+      };
     }
   },
 

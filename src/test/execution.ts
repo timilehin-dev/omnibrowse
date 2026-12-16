@@ -107,4 +107,24 @@ await check("non-re-observability errors are rethrown untouched", async () => {
   void ctx;
 });
 
+await check("the healed path: transient stale-ref, settle + re-observe + one retry succeeds", async () => {
+  const ctx = ctxOf([]);
+  let attempts = 0;
+  const result = await guardedRefOp(ctx, "page_click", { ref: "e12", tabId: 1 }, async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      // Transient: the element was mid re-render, not gone after a navigation.
+      throw new Error('e12 (button "Pay") was replaced by the page, and 1 element now matches that description.');
+    }
+    // The registry has been refreshed by the re-observe; the same ref string
+    // now resolves to the live node.
+    return { clicked: 'button "Pay now"', recovered: false, domChanged: true, effect: "navigated", note: "" };
+  });
+  assert.equal(result.healed, true, "the recovered result is flagged healed");
+  assert.equal(attempts, 2, "exactly one retry, no more");
+  assert.match(String(result.result.note ?? ""), /recovered/i, "the result carries a recovery note");
+  assert.equal((result.result as { clicked?: string }).clicked, 'button "Pay now"');
+  assert.ok(!result.failure);
+});
+
 console.log(`\n${passed} execution-hardening checks passed${process.exitCode ? " (with failures)" : ""}\n`);
