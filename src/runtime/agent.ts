@@ -29,6 +29,7 @@ import { buildFreshContext, buildStablePrompt } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
 import { estimateCost, formatCost, spendCap } from "../lib/cost";
+import { planVisionImage } from "../lib/vision";
 import { documentsBlock } from "./memory/documents";
 import { skillIndex } from "./skills/store";
 import { getPolicyForHost, resolveTargetHost } from "./sitePolicy";
@@ -337,7 +338,10 @@ export class AgentSession {
     // vision-capable endpoint can actually see it. It is sent exactly once and
     // never committed to the persistent context, so it costs tokens for one
     // step only. Off (the default) and no pending image mean the wire is text-only.
-    let pendingVision: string | null = null;
+    // A screenshot's image, size-checked, that rides on the next model call. Only
+    // "send" plans are carried (at full or reduced detail); an image too large to
+    // ship is simply not attached, which degrades to the text-only path safely.
+    let pendingVision: { kind: "send"; url: string; detail: "auto" | "low" } | null = null;
 
     // --- Cache-friendly head inputs ---
     // Standing documents are fetched once per run, not per step: they only
@@ -437,11 +441,12 @@ export class AgentSession {
           // Sent as a user content-array so it reaches the provider without
           // touching the persisted context or the prefix-cache head. One step
           // only, then the carrier clears so the next call is text-only again.
+          // `detail` is "low" for large images to bound the token cost.
           out.push({
             role: "user",
             content: [
-              { type: "text", text: `Current tab screenshot from the last ${"screenshot"} step — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas).` },
-              { type: "image_url", image_url: { url: pendingVision, detail: "auto" } }
+              { type: "text", text: "Screenshot of the current tab — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas)." },
+              { type: "image_url", image_url: { url: pendingVision.url, detail: pendingVision.detail } }
             ]
           });
           pendingVision = null;
@@ -690,10 +695,17 @@ export class AgentSession {
         // Vision carrier: when enabled, a screenshot's bytes ride on the next
         // model call so a vision endpoint can actually see them. Only the two
         // screenshot tools surface a dataUrl; the others leave the carrier set.
+        // The image is size-checked first: large shots send at reduced detail,
+        // and oversize shots are dropped so the request and token bill stay bounded.
         if (settings.vision && (part.name === "page_screenshot" || part.name === "cdp_screenshot")) {
           const data = outcome.data;
           if (data && typeof data === "object" && typeof (data as { dataUrl?: unknown }).dataUrl === "string") {
-            pendingVision = (data as { dataUrl: string }).dataUrl;
+            const plan = planVisionImage((data as { dataUrl: string }).dataUrl);
+            if (plan.kind === "send") {
+              pendingVision = { kind: "send", url: plan.url, detail: plan.detail };
+            } else {
+              outcome.content = `${outcome.content ?? outcome.summary}\n\n${plan.reason}.`;
+            }
           }
         }
 

@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { classifyError, isRetryable, NEXT_STEP, ERROR_CLASSES } from "../tools/errors";
 import { guardedRefOp } from "../tools/refop";
 import type { ToolContext } from "../tools/defs";
+import {
+  planVisionImage,
+  visionBase64Length,
+  VISION_LOW_DETAIL_B64,
+  VISION_MAX_B64
+} from "../lib/vision";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -125,6 +131,39 @@ await check("the healed path: transient stale-ref, settle + re-observe + one ret
   assert.match(String(result.result.note ?? ""), /recovered/i, "the result carries a recovery note");
   assert.equal((result.result as { clicked?: string }).clicked, 'button "Pay now"');
   assert.ok(!result.failure);
+});
+
+console.log("\nvision sizing");
+
+function dataUrlOf(b64Len: number): string {
+  return `data:image/png;base64,${"A".repeat(b64Len)}`;
+}
+
+await check("small screenshots send at auto detail", () => {
+  const plan = planVisionImage(dataUrlOf(10_000));
+  assert.equal(plan.kind, "send");
+  if (plan.kind !== "send") return;
+  assert.equal(plan.detail, "auto", "a small image keeps full detail");
+  assert.equal(plan.url, dataUrlOf(10_000));
+});
+
+await check("large screenshots send at low detail to bound cost", () => {
+  const plan = planVisionImage(dataUrlOf(VISION_LOW_DETAIL_B64 + 10_000));
+  assert.equal(plan.kind, "send");
+  if (plan.kind !== "send") return;
+  assert.equal(plan.detail, "low", "an oversize-but-allowed image drops to low detail");
+});
+
+await check("an oversize screenshot is dropped with a reason", () => {
+  const plan = planVisionImage(dataUrlOf(VISION_MAX_B64 + 10_000));
+  assert.equal(plan.kind, "drop");
+  if (plan.kind !== "drop") return;
+  assert.match(plan.reason, /too large/);
+});
+
+await check("the base64 length is measured after the data-URL header", () => {
+  assert.equal(visionBase64Length(dataUrlOf(500)), 500, "the header and comma are excluded");
+  assert.equal(visionBase64Length("not-a-dat-url"), 13, "a headerless value measures itself");
 });
 
 console.log(`\n${passed} execution-hardening checks passed${process.exitCode ? " (with failures)" : ""}\n`);

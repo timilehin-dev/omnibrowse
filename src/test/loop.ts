@@ -394,7 +394,11 @@ await check("a screenshot reaches the next model call when vision is on", async 
     JSON.stringify(m.messages ?? []).includes("image_url")
   );
   assert.ok(imageCall, "an image_url content part reached a model request");
-  assert.ok(JSON.stringify(imageCall?.messages ?? []).includes("data:image/png;base64,AAAA"));
+  const body = JSON.stringify(imageCall?.messages ?? []);
+  assert.ok(body.includes("data:image/png;base64,AAAA"));
+  assert.ok(body.includes('"detail":"auto"') || body.includes('"detail":"low"'), "the image carries a detail level");
+  // The fake screenshot is tiny, so it keeps full detail.
+  assert.ok(body.includes('"detail":"auto"'), "a small image sends at auto detail");
 });
 
 await check("no image reaches the model when vision is off", async () => {
