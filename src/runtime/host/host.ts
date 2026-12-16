@@ -197,7 +197,7 @@ async function recordJobResult(jobId: string, status: RunStatus): Promise<void> 
 async function notifyFinished(source: RunSource, text: string, status: RunStatus, error?: string): Promise<void> {
   if (source === "panel") return;
   const label =
-    status === "done" ? "Completed" : status === "cancelled" ? "Cancelled" : status === "budget" ? "Stopped at the step limit" : "Failed";
+    status === "done" ? "Completed" : status === "cancelled" ? "Cancelled" : status === "budget" ? "Stopped at the step limit" : status === "over-budget" ? "Stopped at the spend cap" : "Failed";
   const detail = error ? ` — ${error}` : "";
   try {
     await rpc("notify.show", {
@@ -347,7 +347,7 @@ async function runDetachedTask(task: Task): Promise<void> {
     fresh.status = taskStatusFor(status);
     fresh.endedAt = Date.now();
     fresh.error =
-      status === "error" || status === "budget"
+      status === "error" || status === "budget" || status === "over-budget"
         ? started.error ?? `Run ended with status ${status}.`
         : undefined;
     fresh.result = status === "done" ? await lastAssistantText(fresh.chatId) : undefined;

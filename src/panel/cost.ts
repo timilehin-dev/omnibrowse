@@ -1,23 +1,12 @@
 import type { Settings } from "../shared/types";
-
-function sanitise(value: number): number {
-  return Number.isFinite(value) && value > 0 ? value : 0;
-}
+import { estimateCost as estimate, formatCost as format } from "../lib/cost";
 
 export function estimateCost(settings: Settings, promptTokens: number, completionTokens: number): number {
-  const priceIn = sanitise(settings.costPerMTokIn);
-  const priceOut = sanitise(settings.costPerMTokOut);
-  const prompt = sanitise(promptTokens);
-  const completion = sanitise(completionTokens);
-  const total = (prompt / 1_000_000) * priceIn + (completion / 1_000_000) * priceOut;
-  return Number.isFinite(total) && total > 0 ? total : 0;
+  return estimate(settings, promptTokens, completionTokens);
 }
 
 export function formatCost(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "free";
-  if (value < 0.0001) return "<$0.0001";
-  const decimals = value < 0.01 ? 4 : value < 1 ? 3 : 2;
-  return `$${value.toFixed(decimals)}`;
+  return format(value);
 }
 
 export function formatTokens(value: number): string {

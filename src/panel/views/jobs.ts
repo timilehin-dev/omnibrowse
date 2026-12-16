@@ -7,7 +7,8 @@ const RUN_STATUS: Record<RunStatus, string> = {
   done: "succeeded",
   error: "failed",
   cancelled: "cancelled",
-  budget: "stopped at budget"
+  budget: "stopped at budget",
+  "over-budget": "stopped at spend cap"
 };
 
 const TASK_STATUS: Record<TaskStatus, string> = {
@@ -23,7 +24,8 @@ const DOT: Record<string, string> = {
   done: "ok",
   error: "error",
   cancelled: "",
-  budget: "denied"
+  budget: "denied",
+  "over-budget": "denied"
 };
 
 function formatWhen(timestamp: number | undefined): string {

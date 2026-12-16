@@ -53,7 +53,7 @@ export type Chat = {
   messageCount: number;
 };
 
-export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget";
+export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget" | "over-budget";
 
 /** Where a run was started. Unattended runs get the stricter safety rules. */
 export type RunSource = "panel" | "schedule" | "task";
@@ -104,6 +104,8 @@ export type Settings = {
   mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;
   costPerMTokIn: number;
   costPerMTokOut: number;
+  /** Hard stop for a run's estimated cost, in the same currency as the per-million prices. 0 disables the guard. */
+  maxSpendPerRun: number;
   /** Token budget for the agent's wire context. Defaults to 40,000. */
   contextBudget?: number;
 };
@@ -128,7 +130,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fallbacks: [],
   mcpServers: [],
   costPerMTokIn: 0,
-  costPerMTokOut: 0
+  costPerMTokOut: 0,
+  maxSpendPerRun: 0
 };
 
 export type SnapshotNode = {

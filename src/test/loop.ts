@@ -343,4 +343,29 @@ await check("the progress reflection is suppressed when its setting is off", asy
   assert.equal(anyReflection, false, "no reflection when the toggle is off");
 });
 
+// Each fake turn reports usage {prompt:10, completion:5}, so with $1/M prices
+// every step costs $0.000015. A cap of $0.000030 trips on the 3rd step's
+// pre-check, after exactly two tool steps have run.
+await check("a run stops when its estimated spend reaches the cap", async () => {
+  const capture = await runScenario({
+    chatId: "chat-spend", text: "Six views, spend-capped",
+    settings: { costPerMTokIn: 1, costPerMTokOut: 1, maxSpendPerRun: 0.00003 },
+    turns: [...snapshotTurns(6), { text: "Done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 2, "only two steps ran before the cap tripped");
+  assert.equal(capture.finalRun?.status, "over-budget", "the run is flagged over-budget");
+  assert.match(capture.finalRun?.error ?? "", /spend cap/);
+});
+
+await check("the spend cap is a no-op when unset, so a run runs to completion", async () => {
+  const capture = await runScenario({
+    chatId: "chat-spend-none", text: "Six views, no cap",
+    // Prices are set but maxSpendPerRun stays 0 -> the guard never fires.
+    settings: { costPerMTokIn: 1, costPerMTokOut: 1 },
+    turns: [...snapshotTurns(6), { text: "All six.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 6, "all six steps ran");
+  assert.equal(capture.finalRun?.status, "done");
+});
+
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);

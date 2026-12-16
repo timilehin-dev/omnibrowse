@@ -234,6 +234,9 @@ export class SettingsView {
     const costOut = this.number("costPerMTokOut", this.draft.costPerMTokOut, 0, 1000, 0.01, (value) => {
       this.draft.costPerMTokOut = value;
     });
+    const spendCap = this.number("maxSpendPerRun", this.draft.maxSpendPerRun, 0, 1000, 0.01, (value) => {
+      this.draft.maxSpendPerRun = value;
+    });
 
     this.root = h(
       "div",
@@ -307,6 +310,11 @@ export class SettingsView {
             { class: "field-row" },
             this.field("USD per 1M input tokens", costIn),
             this.field("USD per 1M output tokens", costOut)
+          ),
+          this.field(
+            "Max spend per run",
+            spendCap,
+            "A run stops when its estimated cost reaches this cap (0 disables it). Needs the prices above to be set. Protects unattended runs — schedules and detached tasks — from an open-ended bill."
           ),
 
           h("div", { class: "section-title", text: "Safety" }),

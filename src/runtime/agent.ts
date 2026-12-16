@@ -28,6 +28,7 @@ import {
 import { buildFreshContext, buildStablePrompt } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
+import { estimateCost, formatCost, spendCap } from "../lib/cost";
 import { documentsBlock } from "./memory/documents";
 import { skillIndex } from "./skills/store";
 import { getPolicyForHost, resolveTargetHost } from "./sitePolicy";
@@ -359,6 +360,25 @@ export class AgentSession {
       step += 1;
       run.steps = step;
       this.deps.events.onStatus("thinking");
+
+      // Hard stop on estimated spend, checked at the top of every step so an
+      // over-cap run never fires another model call. Only active when the user
+      // has set both a spend cap and per-million prices (a zero cap is a no-op).
+      const cap = spendCap(settings);
+      if (cap > 0) {
+        const spent = estimateCost(settings, run.promptTokens, run.completionTokens);
+        if (spent >= cap) {
+          run.status = "over-budget";
+          run.endedAt = Date.now();
+          run.error = `Stopped at the spend cap (${formatCost(spent)} of ${formatCost(cap)}).`;
+          await runStore.save(run);
+          this.deps.events.onRun(run);
+          this.deps.events.onNotice(
+            `Stopped: the run reached its ${formatCost(cap)} spend cap (${formatCost(spent)} so far). Raise maxSpendPerRun in Settings to let it continue.`
+          );
+          break;
+        }
+      }
 
       const tab = await this.activeTab();
 
@@ -792,13 +812,16 @@ export class AgentSession {
       }
     }
 
-    run.status = "budget";
-    run.endedAt = Date.now();
-    run.error = `Stopped after ${settings.maxSteps} steps.`;
-    await runStore.save(run);
-    this.deps.events.onRun(run);
-    this.deps.events.onNotice(
-      `Stopped after ${settings.maxSteps} steps. Raise the step limit in Settings, or ask for a narrower task.`
-    );
+    // Natural exit: the step budget was reached and no earlier stop applied.
+    if (run.status === "running") {
+      run.status = "budget";
+      run.endedAt = Date.now();
+      run.error = `Stopped after ${settings.maxSteps} steps.`;
+      await runStore.save(run);
+      this.deps.events.onRun(run);
+      this.deps.events.onNotice(
+        `Stopped after ${settings.maxSteps} steps. Raise the step limit in Settings, or ask for a narrower task.`
+      );
+    }
   }
 }
