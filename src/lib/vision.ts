@@ -38,3 +38,33 @@ export function planVisionImage(dataUrl: string): VisionPlan {
   }
   return { kind: "send", url: dataUrl, detail: len > VISION_LOW_DETAIL_B64 ? "low" : "auto" };
 }
+
+/**
+ * A coarse, provider-agnostic upper bound on a screenshot's image-token cost,
+ * from the encoded size alone. OpenAI bills images by decoded tiles (~85 base +
+ * ~170 per 512px tile at full detail; a flat low figure for low detail), so
+ * this is a ceiling to sanity-check against, not an invoice. Used only to word
+ * the cost note that ships alongside an attached image.
+ */
+export function estimateImageTokens(b64Length: number, detail: "auto" | "low"): number {
+  if (detail === "low") return 85;
+  const tiles = Math.max(1, Math.ceil(Math.max(0, b64Length) / 200_000));
+  return 85 + tiles * 170;
+}
+
+/**
+ * The token-cost line that rides with a screenshot decision.
+ *
+ * - image sent:  tell the model the image it is about to see costs what, and
+ *                nudge it toward the cheaper text path where that is enough.
+ * - image dropped: say so explicitly so the model does not assume it can see it.
+ */
+export function screenshotCostNote(plan: VisionPlan, b64Length: number): string {
+  if (plan.kind === "send") {
+    const tokens = estimateImageTokens(b64Length, plan.detail);
+    return plan.detail === "low"
+      ? `It is attached at reduced detail to cap its cost (≈${tokens} image tokens).`
+      : `It is attached at full detail (≈${tokens} image tokens); prefer page_snapshot or page_text for a cheaper read.`;
+  }
+  return `The screenshot was not attached: ${plan.reason}; it spent no image tokens.`;
+}

@@ -6,7 +6,9 @@ import {
   planVisionImage,
   visionBase64Length,
   VISION_LOW_DETAIL_B64,
-  VISION_MAX_B64
+  VISION_MAX_B64,
+  estimateImageTokens,
+  screenshotCostNote
 } from "../lib/vision";
 
 let passed = 0;
@@ -164,6 +166,47 @@ await check("an oversize screenshot is dropped with a reason", () => {
 await check("the base64 length is measured after the data-URL header", () => {
   assert.equal(visionBase64Length(dataUrlOf(500)), 500, "the header and comma are excluded");
   assert.equal(visionBase64Length("not-a-dat-url"), 13, "a headerless value measures itself");
+});
+
+await check("estimateImageTokens bounds a full-detail image by its size and floors at one tile", () => {
+  const small = estimateImageTokens(4, "auto");
+  assert.equal(small, 85 + 1 * 170, "a tiny image still bills one tile");
+  const large = estimateImageTokens(500_000, "auto");
+  assert.ok(large > small, "bigger images estimate more tokens");
+  assert.equal(estimateImageTokens(500_000, "low"), 85, "low detail is a flat, cheap figure");
+});
+
+await check("screenshotCostNote quotes the token cost of a sent image", () => {
+  const plan = planVisionImage(dataUrlOf(10_000));
+  assert.equal(plan.kind, "send");
+  if (plan.kind !== "send") return;
+  assert.equal(plan.detail, "auto");
+  const note = screenshotCostNote(plan, 10_000);
+  assert.match(note, /image tokens/);
+  assert.match(note, /full detail/);
+  // Full detail is the expensive case, so the note steers toward the cheaper text path.
+  assert.match(note, /prefer page_snapshot/);
+});
+
+await check("screenshotCostNote caps a large image and does not re-nudge", () => {
+  const len = VISION_LOW_DETAIL_B64 + 50_000;
+  const plan = planVisionImage(dataUrlOf(len));
+  assert.equal(plan.kind, "send");
+  if (plan.kind !== "send") return;
+  assert.equal(plan.detail, "low");
+  const note = screenshotCostNote(plan, len);
+  assert.match(note, /reduced detail/);
+  assert.doesNotMatch(note, /prefer page_snapshot/, "low detail is already capped; no extra nudge");
+});
+
+await check("screenshotCostNote explains a drop in plain words", () => {
+  const len = VISION_MAX_B64 + 10_000;
+  const plan = planVisionImage(dataUrlOf(len));
+  assert.equal(plan.kind, "drop");
+  if (plan.kind !== "drop") return;
+  const note = screenshotCostNote(plan, len);
+  assert.match(note, /not attached/);
+  assert.match(note, /no image tokens/);
 });
 
 console.log(`\n${passed} execution-hardening checks passed${process.exitCode ? " (with failures)" : ""}\n`);

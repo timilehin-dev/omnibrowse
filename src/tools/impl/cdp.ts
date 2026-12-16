@@ -239,7 +239,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "page_fullshot",
     group: "cdp",
     description:
-      "Capture the entire page — not just the visible viewport — as a PNG through the debugger. Use it for long articles, dashboards or to show the user something below the fold. You cannot see the image yourself; reason with page_snapshot and page_text.",
+      "Capture the entire page — not just the visible viewport — as a PNG through the debugger. Use it for long articles, dashboards or to show the user something below the fold.",
     effects: "read",
     approval: "never",
     parameters: {
@@ -249,10 +249,13 @@ export const TOOLS: ToolDefinition[] = [
     handler: async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const shot = await ctx.rpc<{ dataUrl: string; bytes: number }>("cdp.screenshot", { tabId, full: true });
+      const visible = ctx.settings?.vision
+        ? "You can see it: the image is attached to your next step with its token cost, so read the pixels, not just the text snapshot."
+        : "You cannot see it (vision is off) — use page_snapshot or page_text to reason about the page yourself.";
       return {
         ok: true,
         summary: `full-page screenshot · ${kb(shot.bytes)}`,
-        content: `Captured the whole page as a PNG (${kb(shot.bytes)}) and attached it for the user. You cannot see it — use page_snapshot or page_text to reason about the page yourself.`,
+        content: `Captured the whole page as a PNG (${kb(shot.bytes)}) and attached it for the user. ${visible}`,
         data: { tabId, dataUrl: shot.dataUrl, bytes: shot.bytes }
       };
     }

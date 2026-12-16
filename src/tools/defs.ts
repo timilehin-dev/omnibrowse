@@ -709,8 +709,7 @@ export const TOOLS: ToolDefinition[] = [
 
   {
     name: "page_screenshot",
-    description:
-      "Capture the visible tab as an image for the user to look at. You cannot see the image yourself — reason with page_snapshot and page_text.",
+    description: "Capture the visible tab as an image for the user to look at.",
     effects: "read",
     approval: "never",
     parameters: {
@@ -719,11 +718,13 @@ export const TOOLS: ToolDefinition[] = [
     },
     handler: async (args, ctx) => {
       const shot = await ctx.rpc<{ dataUrl: string; tabId: number }>("page.screenshot", { tabId: args.tabId });
+      const visible = ctx.settings?.vision
+        ? "You can see it: the image is attached to your next step with its token cost, so read the pixels, not just the text snapshot."
+        : "You cannot see it (vision is off). Use page_snapshot or page_text to reason about the page yourself.";
       return {
         ok: true,
         summary: "screenshot captured",
-        content:
-          "Screenshot captured and shown to the user. You cannot see it. Use page_snapshot or page_text to reason about the page yourself.",
+        content: `Screenshot captured and shown to the user. ${visible}`,
         data: { dataUrl: shot.dataUrl }
       };
     }

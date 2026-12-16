@@ -21,7 +21,7 @@ Today the extension exposes **76 tools**. This document lists roughly **110 capa
 | Element inspection: attrs, style, box, occlusion, shadow host | Content script | `page_attrs` | ✅ |
 | Viewport screenshot | `tabs.captureVisibleTab` | `page_screenshot` | ✅ |
 | Iframe enumeration | `webNavigation.getAllFrames` | `page_frames` | ✅ |
-| Full-page screenshot | CDP `Page.captureScreenshot{captureBeyondViewport}` | `page_screenshot` | ⬜ |
+| Full-page screenshot | CDP `Page.captureScreenshot{captureBeyondViewport}` | `page_fullshot` | ✅ |
 | Element-clipped screenshot | CDP `Page.captureScreenshot{clip}` | — | ⬜ |
 | Authoritative accessibility tree | CDP `Accessibility.getFullAXTree` | `page_ax` | ⬜ |
 | Page metadata, OpenGraph, JSON-LD | Content script | `page_meta` | ⬜ |
@@ -171,7 +171,7 @@ This is the group that turns a chat panel into an agent.
 | Automatic capability detection | Lazy fallback on rejection | 🟡 |
 | Multiple provider profiles | Settings | ⬜ |
 | Model routing: cheap model for extraction, strong model for planning | Per-task model id | ⬜ |
-| Vision input for screenshots | `image_url` content parts | ⬜ |
+| Vision input for screenshots | `image_url` content parts + token cost note | `settings.vision` | ✅ |
 | Embeddings | `/embeddings` | ⬜ |
 | Reasoning-model adaptation (no `system`, no `tools`) | Request reshaping | 🟡 |
 | Token and cost accounting | Usage + price table | 🟡 |
