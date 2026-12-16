@@ -1,5 +1,8 @@
 import type { Settings } from "../shared/types";
 
+/** The pricing fields the cost math needs; a full Settings is assignable to it. */
+export type CostSettings = Pick<Settings, "costPerMTokIn" | "costPerMTokOut" | "maxSpendPerRun">;
+
 function sanitise(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -12,7 +15,7 @@ function sanitise(value: number): number {
  * Lives in lib/ (not the panel) so both the panel's cost readout and the
  * agent loop's spend guardrail share one implementation.
  */
-export function estimateCost(settings: Settings, promptTokens: number, completionTokens: number): number {
+export function estimateCost(settings: CostSettings, promptTokens: number, completionTokens: number): number {
   const priceIn = sanitise(settings.costPerMTokIn);
   const priceOut = sanitise(settings.costPerMTokOut);
   const prompt = sanitise(promptTokens);
@@ -22,7 +25,7 @@ export function estimateCost(settings: Settings, promptTokens: number, completio
 }
 
 /** The run's spend cap in the same currency; undefined/0 disables the guard. */
-export function spendCap(settings: Settings): number {
+export function spendCap(settings: CostSettings): number {
   return sanitise(settings.maxSpendPerRun);
 }
 

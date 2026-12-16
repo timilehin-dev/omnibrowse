@@ -118,6 +118,7 @@ Today the extension exposes **76 tools**. This document lists roughly **110 capa
 | Attach a file to the conversation | File input + IndexedDB | — | ⬜ |
 | Artifact store for oversized tool output | IndexedDB | `artifact_get` | 🟡 |
 | Export transcript or artifacts | Blob download | `export` | ⬜ |
+| Share a run as a standalone HTML report | Pure report builder + Blob download | panel “Export report” | ✅ |
 
 ## 8. Time and autonomy
 

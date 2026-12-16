@@ -7,6 +7,7 @@ import { createApprovalCard } from "../components/approvalCard";
 import { createMemoryCard } from "../components/memoryCard";
 import { createSkillCard } from "../components/skillCard";
 import { estimateCost, formatCost, formatTokens } from "../cost";
+import { downloadRunReport } from "../report";
 
 const SUGGESTIONS = ["Summarise this page", "Find the pricing on this site", "Search this site and open the top result"];
 
@@ -97,8 +98,10 @@ class Composer {
   private readonly action: HTMLButtonElement;
   private readonly statusEl: HTMLElement;
   private readonly costEl: HTMLElement;
+  private readonly exportEl: HTMLButtonElement;
   private busy = false;
   private lastBusy: boolean | null = null;
+  private lastState: State | null = null;
 
   constructor() {
     this.input = h("textarea", {
@@ -124,6 +127,26 @@ class Composer {
     this.costEl = h("span", { class: "status-pill" });
     this.costEl.hidden = true;
 
+    // Download the current run as a shareable, offline HTML report. Only
+    // available once a run with a transcript exists for this chat.
+    this.exportEl = h("button", {
+      class: "btn ghost",
+      type: "button",
+      text: "Export report",
+      "aria-label": "Download this run as an HTML report",
+      hidden: true,
+      onclick: () => {
+        const state = this.lastState;
+        if (state?.run) {
+          try {
+            downloadRunReport(state.run, state.messages, state.settings);
+          } catch {
+            /* a download failure is non-fatal; the store would surface it */
+          }
+        }
+      }
+    });
+
     this.root = h(
       "div",
       { class: "composer" },
@@ -133,6 +156,7 @@ class Composer {
         { class: "composer-hint" },
         this.statusEl,
         this.costEl,
+        this.exportEl,
         h("span", { class: "spacer" }),
         h("span", { text: "Enter to send · Shift+Enter for a new line" })
       )
@@ -140,6 +164,7 @@ class Composer {
   }
 
   update(state: State): void {
+    this.lastState = state;
     const busy = state.sending || state.status !== "idle";
     if (busy !== this.lastBusy) {
       this.lastBusy = busy;
@@ -157,6 +182,10 @@ class Composer {
     } else {
       this.costEl.hidden = true;
     }
+
+    const reportable = !!state.run && state.messages.length > 0;
+    this.exportEl.hidden = !reportable;
+    this.exportEl.disabled = reportable && state.status !== "idle";
 
     this.input.placeholder = state.activeChatId
       ? "Reply or give the next instruction…"
