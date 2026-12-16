@@ -117,7 +117,8 @@ async function handle(op: BridgeOp, payload: Record<string, unknown>): Promise<u
         registry,
         (payload.condition as WaitCondition) ?? "text",
         typeof payload.value === "string" ? payload.value : undefined,
-        typeof payload.timeoutMs === "number" ? payload.timeoutMs : 5000
+        typeof payload.timeoutMs === "number" ? payload.timeoutMs : 5000,
+        typeof payload.quietMs === "number" ? Math.min(Math.max(payload.quietMs, 50), 4000) : undefined
       );
     case "attrs":
       return attributesOf(registry, String(payload.ref ?? ""));

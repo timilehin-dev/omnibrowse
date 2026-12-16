@@ -147,7 +147,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 235 checks across 21 suites
+npm test             # 240 checks across 22 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 ```
 
@@ -169,9 +169,10 @@ src/
   panel/        main.ts, store.ts, dom.ts, markdown.ts, views/, components/
   shared/       types.ts, bus.ts (host↔panel events), protocol.ts
   lib/          db.ts (IndexedDB), text.ts, url.ts, cron.ts
-  test/         21 suites — smoke, dom, spine, safety, hermes, skills, compaction,
+  test/         22 suites — smoke, dom, spine, safety, hermes, skills, compaction,
                 context-engine, providers, mcp, sandbox, sandbox-runner, memory,
-                pipeline, memory-db, store-db, broker, loop, cdp, manifest, panel
+                pipeline, memory-db, store-db, broker, loop, cdp, manifest, panel,
+                execution
 ```
 
 ---

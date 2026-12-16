@@ -664,7 +664,8 @@ export async function waitFor(
   registry: RefRegistry,
   condition: WaitCondition,
   value: string | undefined,
-  timeoutMs: number
+  timeoutMs: number,
+  quietMs = 400
 ): Promise<Record<string, unknown>> {
   const started = Date.now();
   const budget = Math.min(Math.max(timeoutMs, 250), 30_000);
@@ -677,7 +678,7 @@ export async function waitFor(
     }
   }
 
-  if (condition === "idle") return waitForIdle(budget);
+  if (condition === "idle") return waitForIdle(budget, quietMs);
   if (condition === "timeout") {
     await sleep(budget);
     return { satisfied: true, condition, elapsedMs: Date.now() - started };
@@ -727,7 +728,8 @@ export async function waitFor(
   };
 }
 
-function waitForIdle(budget: number): Promise<Record<string, unknown>> {
+function waitForIdle(budget: number, quietMs = 400): Promise<Record<string, unknown>> {
+  const quiet = Math.max(50, quietMs);
   return new Promise((resolve) => {
     const started = Date.now();
     let done = false;
@@ -745,7 +747,7 @@ function waitForIdle(budget: number): Promise<Record<string, unknown>> {
 
     const observer = new MutationObserver(() => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => finish(true), 400);
+      timer = window.setTimeout(() => finish(true), quiet);
     });
 
     observer.observe(document.documentElement, {
@@ -755,7 +757,7 @@ function waitForIdle(budget: number): Promise<Record<string, unknown>> {
       characterData: true
     });
 
-    timer = window.setTimeout(() => finish(true), 400);
+    timer = window.setTimeout(() => finish(true), quiet);
     hardStop = window.setTimeout(() => finish(false), budget);
   });
 }

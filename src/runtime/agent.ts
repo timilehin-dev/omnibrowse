@@ -612,6 +612,9 @@ export class AgentSession {
         if (!outcome.ok && streak >= 3) {
           outcome.content = `${outcome.content ?? outcome.summary}\n\n${part.name} has failed ${streak} times in a row. Stop retrying it. Re-observe with page_snapshot, try a different approach, or tell the user what is blocking you.`;
         }
+        if (!outcome.ok && outcome.retryable === false) {
+          outcome.content = `${outcome.content ?? outcome.summary}\n\nThis failure is not retryable (${part.name}). Do not issue this call again; follow the \"Next\" guidance above or ask the user how to proceed.`;
+        }
 
         part.status = outcome.ok ? "ok" : "error";
         part.outcome = outcome;

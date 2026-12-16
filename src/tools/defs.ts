@@ -2,6 +2,8 @@ import type { Settings, SnapshotNode, TabInfo, ToolEffect, ToolOutcome } from ".
 import { renderSnapshot } from "../shared/protocol";
 import { displayUrl, isScriptableUrl } from "../lib/url";
 import type { ObjectSchema } from "./schema";
+import { settlePage } from "./settle";
+import { guardedRefOp } from "./refop";
 
 export type ToolGroup =
   | "page"
@@ -124,7 +126,9 @@ async function observeAfter(
   frameId: number,
   lead: string
 ): Promise<{ content: string; data: Record<string, unknown> }> {
-  await delay(280);
+  // Smart settle: let the page stop moving (MutationObserver-backed) instead
+  // of a fixed delay — faster on quiet pages, correct on busy ones.
+  const settle = await settlePage(ctx, tabId, frameId);
   let info: Record<string, unknown> | null = null;
   try {
     info = await tabInfo(ctx, tabId);
@@ -141,19 +145,20 @@ async function observeAfter(
   }
 
   const header = info ? `Now: ${String(info.title ?? "")} — ${displayUrl(String(info.url ?? ""))}` : "Now: tab unavailable";
+  const quietNote = settle.quiet ? "" : "\n(settle timed out; the page may still be changing)";
 
   if (!snap) {
     return {
-      content: `${lead}\n${header}\nThe page is not readable right now (${snapError || "no response"}). Wait for it to load, then call page_snapshot.`,
-      data: { info }
+      content: `${lead}\n${header}\nThe page is not readable right now (${snapError || "no response"}). Wait for it to load, then call page_snapshot.${quietNote}`,
+      data: { info, settled: settle.quiet }
     };
   }
 
   const tree = renderSnapshot(snap.nodes, 3200);
   const more = snap.truncated ? `\n(interactive view truncated at ${snap.nodes.length} of ${snap.total} nodes)` : "";
   return {
-    content: `${lead}\n${header}\n\nInteractive elements now:\n${tree || "(none)"}${more}`,
-    data: { info, nodes: snap.nodes.length }
+    content: `${lead}\n${header}\n\nInteractive elements now:\n${tree || "(none)"}${more}${quietNote}`,
+    data: { info, nodes: snap.nodes.length, settled: settle.quiet }
   };
 }
 
@@ -279,26 +284,34 @@ export const TOOLS: ToolDefinition[] = [
     },
     handler: async (args, ctx) => {
       const button = args.button === "right" ? 2 : args.button === "middle" ? 1 : 0;
-      const { result } = await ctx.rpc<{
-        result: {
-          clicked: string;
-          recovered: boolean;
-          domChanged: boolean;
-          effect: string | null;
-          note: string;
-        };
-      }>("page.op", {
-        tabId: args.tabId,
-        frameId: (args.frameId as number | undefined) ?? 0,
-        op: "click",
-        payload: { ref: args.ref, button, clickCount: (args.clickCount as number | undefined) ?? 1 }
-      });
+      const guard = await guardedRefOp(ctx, "page_click", args, () =>
+        ctx.rpc<{
+          result: { clicked: string; recovered: boolean; domChanged: boolean; effect: string | null; note: string };
+        }>("page.op", {
+          tabId: args.tabId,
+          frameId: (args.frameId as number | undefined) ?? 0,
+          op: "click",
+          payload: { ref: args.ref, button, clickCount: (args.clickCount as number | undefined) ?? 1 }
+        }).then((r) => ({ ...r.result, note: r.result.note ?? undefined }))
+      );
 
+      if (guard.failure) {
+        return {
+          ok: false,
+          summary: `click failed (${guard.failure.class})`,
+          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
+          error: guard.failure.message,
+          data: { errorClass: guard.failure.class, healed: false }
+        };
+      }
+
+      const result = guard.result as { clicked: string; recovered: boolean; domChanged: boolean; effect: string | null; note?: string };
       const lines = [`Clicked ${result.clicked}.`];
       if (result.effect) lines.push(`Effect: ${result.effect}.`);
       else if (result.domChanged) lines.push("Effect: the page content changed.");
       else lines.push("Effect: no visible change.");
       if (result.note) lines.push(result.note);
+      if (guard.healed) lines.push("Recovered after a brief re-observe.");
 
       const observed = await observeAfter(
         ctx,
@@ -309,9 +322,9 @@ export const TOOLS: ToolDefinition[] = [
 
       return {
         ok: true,
-        summary: `clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}`,
+        summary: `clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`,
         content: observed.content,
-        data: { ...observed.data, effect: result.effect, recovered: result.recovered }
+        data: { ...observed.data, effect: result.effect, recovered: result.recovered, healed: guard.healed }
       };
     }
   },
@@ -335,23 +348,37 @@ export const TOOLS: ToolDefinition[] = [
       required: ["ref", "text"]
     },
     handler: async (args, ctx) => {
-      const { result } = await ctx.rpc<{
-        result: { typed: string; into: string; value: string | null; truncated: boolean };
-      }>("page.op", {
-        tabId: args.tabId,
-        frameId: (args.frameId as number | undefined) ?? 0,
-        op: "type",
-        payload: {
-          ref: args.ref,
-          text: args.text,
-          clear: args.clear !== false,
-          submit: args.submit === true
-        }
-      });
+      const guard = await guardedRefOp(ctx, "page_type", args, () =>
+        ctx.rpc<{
+          result: { typed: string; into: string; value: string | null; truncated: boolean; recovered?: boolean; note?: string };
+        }>("page.op", {
+          tabId: args.tabId,
+          frameId: (args.frameId as number | undefined) ?? 0,
+          op: "type",
+          payload: {
+            ref: args.ref,
+            text: args.text,
+            clear: args.clear !== false,
+            submit: args.submit === true
+          }
+        }).then((r) => ({ ...r.result, note: r.result.note ?? undefined }))
+      );
 
+      if (guard.failure) {
+        return {
+          ok: false,
+          summary: `type failed (${guard.failure.class})`,
+          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
+          error: guard.failure.message,
+          data: { errorClass: guard.failure.class, healed: false }
+        };
+      }
+
+      const result = guard.result as { typed: string; into: string; value: string | null; truncated: boolean; note?: string };
       const lines = [`Typed "${result.typed}" into ${result.into}.`];
       if (result.truncated) lines.push("The field's maxlength cut the text short.");
       if (result.value !== null) lines.push(`Field now reads ${result.value}.`);
+      if (result.note) lines.push(result.note);
 
       const observed = await observeAfter(
         ctx,
@@ -362,9 +389,9 @@ export const TOOLS: ToolDefinition[] = [
 
       return {
         ok: true,
-        summary: `typed into ${String(args.ref)}`,
+        summary: `typed into ${String(args.ref)}${guard.healed ? " · healed" : ""}`,
         content: observed.content,
-        data: observed.data
+        data: { ...observed.data, healed: guard.healed }
       };
     }
   },
@@ -441,7 +468,9 @@ export const TOOLS: ToolDefinition[] = [
         op: "scroll",
         payload: { direction: args.direction ?? "down", amount: args.amount, ref: args.ref }
       });
-      await delay(350);
+      // Smart settle instead of a fixed 350ms: lazy-loaded content keeps
+      // arriving for a moment after a scroll, so wait until it stops.
+      await settlePage(ctx, args.tabId as number | undefined, (args.frameId as number | undefined) ?? 0, 600, 150);
 
       const where = result.container === "window" ? "the page" : result.container;
       const content = result.moved
@@ -503,19 +532,37 @@ export const TOOLS: ToolDefinition[] = [
       required: ["ref"]
     },
     handler: async (args, ctx) => {
-      const { result } = await ctx.rpc<{ result: Record<string, unknown> }>("page.op", {
-        tabId: args.tabId,
-        frameId: (args.frameId as number | undefined) ?? 0,
-        op: "hover",
-        payload: { ref: args.ref }
-      });
+      const guard = await guardedRefOp(ctx, "page_hover", args, () =>
+        ctx.rpc<{ result: Record<string, unknown> }>("page.op", {
+          tabId: args.tabId,
+          frameId: (args.frameId as number | undefined) ?? 0,
+          op: "hover",
+          payload: { ref: args.ref }
+        }).then((r) => r.result)
+      );
+
+      if (guard.failure) {
+        return {
+          ok: false,
+          summary: `hover failed (${guard.failure.class})`,
+          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
+          error: guard.failure.message,
+          data: { errorClass: guard.failure.class, healed: false }
+        };
+      }
+
       const observed = await observeAfter(
         ctx,
         args.tabId as number | undefined,
         (args.frameId as number | undefined) ?? 0,
-        `Hovered ${String(result.hovered ?? args.ref)}.`
+        `Hovered ${String((guard.result as { hovered?: unknown }).hovered ?? args.ref)}.`
       );
-      return { ok: true, summary: `hovered ${String(args.ref)}`, content: observed.content, data: observed.data };
+      return {
+        ok: true,
+        summary: `hovered ${String(args.ref)}${guard.healed ? " · healed" : ""}`,
+        content: observed.content,
+        data: { ...observed.data, healed: guard.healed }
+      };
     }
   },
 

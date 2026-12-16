@@ -10,6 +10,7 @@ import { TOOLS as CODE_TOOLS } from "./meta/code";
 import { TOOLS as CDP_TOOLS } from "./impl/cdp";
 import { TOOLS as BREADTH_TOOLS } from "./impl/breadth";
 import { schemaToPrompt, validateArgs } from "./schema";
+import { classifyError, isRetryable, NEXT_STEP } from "./errors";
 
 export type OpenAITool = {
   type: "function";
@@ -223,12 +224,14 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
     return { ...outcome, ms: Date.now() - started };
   } catch (error) {
     const message = describeError(error);
+    const cls = classifyError(error);
+    const nextStep = NEXT_STEP[cls];
     return {
       ok: false,
-      summary: "failed",
-      content: `${name} failed: ${message}`,
+      summary: `failed (${cls})`,
+      content: `${name} failed (${cls}): ${message}\nNext: ${nextStep}`,
       error: message,
-      retryable: true,
+      retryable: isRetryable(cls),
       ms: Date.now() - started
     };
   }
