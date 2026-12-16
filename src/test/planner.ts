@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { installIdbShim } from "./idb-shim";
+import { DEFAULT_SETTINGS } from "../shared/types";
+import {
+  loadPlan,
+  savePlan,
+  clearPlan,
+  nextPending,
+  planProgress,
+  planBlock,
+  type Plan
+} from "../runtime/planner";
+import { TOOLS as PLAN_TOOLS } from "../tools/meta/plan";
+
+installIdbShim();
+
+let passed = 0;
+async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    console.error(`FAIL  ${name}`);
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+const planTool = PLAN_TOOLS.find((tool) => tool.name === "plan")!;
+function ctxOf(chatId: string) {
+  return {
+    rpc: (async () => ({})) as unknown as Parameters<typeof planTool.handler>[1]["rpc"],
+    settings: { ...DEFAULT_SETTINGS },
+    signal: new AbortController().signal,
+    run: { id: "run", chatId, source: "panel" as const },
+    toolbox: { load: () => {}, mounted: () => [], catalog: () => [], search: () => [] }
+  } as Parameters<typeof planTool.handler>[1];
+}
+
+function planOf(chatId: string, goal: string, statuses: Array<string>): Plan {
+  return {
+    chatId,
+    goal,
+    items: statuses.map((status, i) => ({
+      id: `s${i + 1}`,
+      text: `step ${i + 1}`,
+      status: status as Plan["items"][number]["status"],
+      updatedAt: 0
+    })),
+    updatedAt: 0
+  };
+}
+
+console.log("planner core");
+
+await check("nextPending returns the first pending item in order", () => {
+  const plan = planOf("c", "goal", ["done", "pending", "pending", "skipped"]);
+  const next = nextPending(plan);
+  assert.ok(next);
+  assert.equal(next!.id, "s2", "the earliest pending item, not the last");
+});
+
+await check("nextPending is null when nothing is pending", () => {
+  assert.equal(nextPending(planOf("c", "g", ["done", "skipped"])), null);
+});
+
+await check("planProgress counts done against the total", () => {
+  const { done, total } = planProgress(planOf("c", "g", ["done", "done", "pending", "skipped"]));
+  assert.equal(done, 2);
+  assert.equal(total, 4);
+});
+
+await check("planBlock is empty for a missing or empty plan", () => {
+  assert.equal(planBlock(null), "");
+  assert.equal(planBlock({ chatId: "c", goal: "g", items: [], updatedAt: 0 }), "");
+});
+
+await check("planBlock shows goal, progress, ticks, and the next item", () => {
+  const block = planBlock(planOf("c", "check out the cart", ["done", "pending", "pending"]));
+  assert.match(block, /check out the cart/);
+  assert.match(block, /1\/3/);
+  assert.match(block, /\[x\] step 1/);
+  assert.match(block, /Next: step 2/);
+});
+
+await check("planBlock clamps to a bounded number of items", () => {
+  const many = planOf("c", "g", Array.from({ length: 40 }, () => "pending"));
+  const block = planBlock(many);
+  // 40 items, 15 injected -> 25 elided.
+  assert.match(block, /25 more sub-goals/);
+  assert.ok(block.length < 4000, "the injected block stays bounded");
+});
+
+console.log("planner persistence");
+
+await check("savePlan/loadPlan round-trips under the chat key", async () => {
+  const plan = await savePlan({ chatId: "chat-a", goal: "book a demo", items: [
+    { id: "s1", text: "open the site", status: "pending", updatedAt: 0 },
+    { id: "s2", text: "click demo", status: "pending", updatedAt: 0 }
+  ], updatedAt: 0 });
+  const loaded = await loadPlan("chat-a");
+  assert.equal(loaded?.items.length, 2);
+  assert.equal(loaded?.goal, "book a demo");
+  // A different chat has no plan.
+  assert.equal(await loadPlan("chat-b"), null);
+  await clearPlan("chat-a");
+  assert.equal(await loadPlan("chat-a"), null);
+});
+
+console.log("plan tool");
+
+await check("set builds a plan; update ticks the next item and reports progress", async () => {
+  const set = await planTool.handler({ action: "set", goal: "compare prices", items: [
+    { text: "open site A" }, { text: "open site B" }, { text: "compare" }
+  ] }, ctxOf("chat-plan"));
+  assert.equal(set.ok, true);
+
+  const update = await planTool.handler({ action: "update", ids: ["s1"], status: "done" }, ctxOf("chat-plan"));
+  assert.equal(update.ok, true);
+  assert.match(String(update.content), /1\/3/);
+  assert.match(String(update.content), /Next: open site B/);
+
+  const show = await planTool.handler({ action: "show" }, ctxOf("chat-plan"));
+  assert.match(String(show.content), /\[x\] open site A/);
+});
+
+await check("update on an empty chat is a clean error, not a crash", async () => {
+  const result = await planTool.handler({ action: "update", ids: ["s1"] }, ctxOf("chat-empty"));
+  assert.equal(result.ok, false);
+  assert.match(result.summary ?? "", /no plan/i);
+  assert.match(result.error ?? "", /nothing to update/i);
+});
+
+await check("set rejects an empty checklist", async () => {
+  const result = await planTool.handler({ action: "set", goal: "x", items: [] }, ctxOf("chat-x"));
+  assert.equal(result.ok, false);
+});
+
+await check("clear drops the plan", async () => {
+  await planTool.handler({ action: "set", goal: "g", items: [{ text: "a" }] }, ctxOf("chat-clr"));
+  const cleared = await planTool.handler({ action: "clear" }, ctxOf("chat-clr"));
+  assert.equal(cleared.ok, true);
+  assert.equal(await loadPlan("chat-clr"), null);
+});
+
+console.log(`\n${passed} planner checks passed${process.exitCode ? " (with failures)" : ""}\n`);

@@ -25,6 +25,7 @@ import {
   SUMMARY_SYSTEM_PROMPT,
   summaryUserPrompt
 } from "./compaction";
+import { planBlock, loadPlan } from "./planner";
 import { buildFreshContext, buildStablePrompt } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
@@ -394,11 +395,13 @@ export class AgentSession {
 
       const tab = await this.activeTab();
 
-      // Fresh observations per step: goal-relevant memory recall and the
-      // skill index. Standing documents come from the run-level cache above.
-      const [memoryBlock, skillBlock] = await Promise.all([
+      // Fresh observations per step: goal-relevant memory recall, the skill
+      // index, and the resumable plan (the recovery anchor). Standing documents
+      // come from the run-level cache above.
+      const [memoryBlock, skillBlock, planBlockText] = await Promise.all([
         memoryContext(run.goal, tab ? hostOf(tab.url) : "", 4000).catch(() => ""),
-        skillIndex(run.goal, 6, [...mounted]).catch(() => "")
+        skillIndex(run.goal, 6, [...mounted]).catch(() => ""),
+        loadPlan(chatId).then((plan) => planBlock(plan)).catch(() => "")
       ]);
 
       // Build the request. Called once per attempt so a native→text fallback
@@ -409,7 +412,8 @@ export class AgentSession {
         const fresh = buildFreshContext({
           activeTab: tab,
           memory: memoryBlock,
-          skills: skillBlock
+          skills: skillBlock,
+          plan: planBlockText
         });
 
         const out: OpenAIMessage[] = [

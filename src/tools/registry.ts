@@ -3,6 +3,7 @@ import { describeError } from "../shared/protocol";
 import { TOOLS as PAGE_TOOLS, type ToolContext, type ToolDefinition, type ToolGroup } from "./defs";
 import { TOOLS as SCHEDULE_TOOLS } from "./meta/schedule";
 import { TOOLS as TASK_TOOLS } from "./meta/task";
+import { TOOLS as PLAN_TOOLS } from "./meta/plan";
 import { TOOLS as MEMORY_TOOLS } from "./meta/memory";
 import { TOOLS as SKILL_TOOLS } from "./meta/skill";
 import { TOOLS as SYSTEM_TOOLS } from "./meta/system";
@@ -38,6 +39,7 @@ export const ALL_TOOLS: ToolDefinition[] = [
   ...PAGE_TOOLS,
   ...SCHEDULE_TOOLS,
   ...TASK_TOOLS,
+  ...PLAN_TOOLS,
   ...MEMORY_TOOLS,
   ...SKILL_TOOLS,
   ...SYSTEM_TOOLS,

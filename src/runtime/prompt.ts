@@ -89,6 +89,7 @@ export function buildFreshContext(options: {
   activeTab?: TabInfo | null;
   memory?: string;
   skills?: string;
+  plan?: string;
 }): string {
   const sections: string[] = ["## Current observation"];
 
@@ -108,6 +109,12 @@ export function buildFreshContext(options: {
   if (options.skills) {
     sections.push(
       `### Skills\nProcedures you have saved for exactly this kind of work. Call skill_get to load the full steps before improvising one.\n${options.skills}`
+    );
+  }
+
+  if (options.plan) {
+    sections.push(
+      `### Plan\nYour resumable sub-goal checklist for this task. Work the next item, tick it with the plan tool, and if this run is resumed later this is where you pick back up.\n${options.plan}`
     );
   }
 
