@@ -64,6 +64,8 @@ const CONTEXT_BUDGET = 40_000;
 const PARALLEL_WAVE = 4;
 /** How many tool calls the model may go quiet on knowledge before a nudge. */
 const NUDGE_EVERY = 8;
+/** Every N steps the model restates goal and position — kills long-run drift. */
+const PROGRESS_EVERY = 6;
 /** Tools that count as the model doing its own consolidation work. */
 const KNOWLEDGE_TOOLS = new Set(["memory_document", "memory_write", "conversation_search", "skill_learn", "skill_save"]);
 
@@ -321,6 +323,13 @@ export class AgentSession {
     let callsSinceKnowledge = 0;
     let nudge = "";
 
+    // --- Progress reflection --------------------------------------------
+    // Long runs fail mostly by drift, not by bad steps: the model quietly
+    // solves a different problem than the one it started. Every PROGRESS_EVERY
+    // steps it is asked to restate the goal and its position and re-plan.
+    let stepsSinceProgress = 0;
+    let progressNote = "";
+
     // --- Cache-friendly head inputs ---
     // Standing documents are fetched once per run, not per step: they only
     // change when the agent writes them (memory_document), and a slightly
@@ -390,6 +399,11 @@ export class AgentSession {
           // so it can re-arm after another quiet stretch.
           nudge = "";
           callsSinceKnowledge = 0;
+        }
+        if (progressNote) {
+          out.push({ role: "system", content: progressNote });
+          progressNote = "";
+          stepsSinceProgress = 0;
         }
         return out;
       };
@@ -763,6 +777,18 @@ export class AgentSession {
             context.evict(plan.evict);
           }
         }
+      }
+
+      // Progress reflection: every PROGRESS_EVERY steps, ask the model to
+      // restate the goal and its position. Long runs fail by drift, not by
+      // bad steps — this is the countermeasure. Armed here so the *next*
+      // step's model call carries it; the final step is skipped because the
+      // loop would end before the note was ever read.
+      stepsSinceProgress += 1;
+      if (stepsSinceProgress >= PROGRESS_EVERY && settings.progressNudge !== false && step < settings.maxSteps - 1) {
+        stepsSinceProgress = 0;
+        progressNote =
+          "Progress check: in one or two lines, restate the user's goal, what you have done so far, and what remains. If you are off track, re-plan now; otherwise continue.";
       }
     }
 

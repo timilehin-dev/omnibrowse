@@ -197,6 +197,15 @@ export class SettingsView {
       this.draft.knowledgeNudge = knowledgeNudge.checked;
     });
 
+    const progressNudge = h("input", {
+      type: "checkbox",
+      id: "progressNudge",
+      checked: this.draft.progressNudge !== false
+    });
+    progressNudge.addEventListener("change", () => {
+      this.draft.progressNudge = progressNudge.checked;
+    });
+
     const fallbacksInput = h("textarea", {
       rows: 3,
       id: "fallbacks",
@@ -274,6 +283,11 @@ export class SettingsView {
             "Consolidation nudges",
             h("label", { class: "check-label" }, knowledgeNudge, h("span", { text: "Prompt the agent to persist knowledge mid-run when it has gone quiet on memory and skills" })),
             "Every 8 tool calls, if the agent has not written a durable note or learned a skill recently, one line reminds it to consolidate. Keeps the standing documents current instead of only at the end of a run."
+          ),
+          this.field(
+            "Progress checks",
+            h("label", { class: "check-label" }, progressNudge, h("span", { text: "Ask the agent to restate the goal and its position every few steps" })),
+            "Every 6 steps the agent restates the goal, what it has done, and what remains — then continues or re-plans. Kills the long-run drift where a task quietly solves a different problem than the one it started."
           ),
 
           this.field(

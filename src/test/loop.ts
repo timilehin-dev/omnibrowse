@@ -319,4 +319,28 @@ await check("the knowledge nudge is suppressed when its setting is off", async (
   assert.equal(anyNudge, false, "no reminder when the toggle is off");
 });
 
+await check("the progress reflection fires after 6 steps and enters the next request", async () => {
+  const capture = await runScenario({
+    chatId: "chat-progress", text: "Walk six views", turns: [...snapshotTurns(6), { text: "All six noted.", finish: "stop" }]
+  });
+
+  // Six tool-carrying steps ran.
+  assert.equal(capture.finalRun?.toolCalls, 6, "all six steps ran");
+  // The seventh model call must carry the progress check.
+  const reflection = capture.fetchBodies.find((m) =>
+    JSON.stringify(m.messages ?? []).includes("Progress check")
+  );
+  assert.ok(reflection, "the progress check reached a model request");
+});
+
+await check("the progress reflection is suppressed when its setting is off", async () => {
+  const capture = await runScenario({
+    chatId: "chat-progress-off", text: "Walk six views",
+    settings: { progressNudge: false }, turns: [...snapshotTurns(6), { text: "Done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.toolCalls, 6);
+  const anyReflection = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("Progress check"));
+  assert.equal(anyReflection, false, "no reflection when the toggle is off");
+});
+
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);
