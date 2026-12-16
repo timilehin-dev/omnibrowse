@@ -9,6 +9,24 @@ import { displayUrl } from "../../lib/url";
 
 const tabIdParam = { type: "number" as const, description: "Target tab id. Defaults to the active tab." };
 
+/**
+ * UTF-8 text to base64, safe for a service worker (no unescape, no
+ * ArrayBuffer spread of a full-size array). Chunked so a multi-megabyte
+ * export does not blow the call stack.
+ */
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Above this the export is split or shrunk by the model instead. */
+const DATA_SAVE_MAX_BYTES = 4 * 1024 * 1024;
+
 async function resolveTab(ctx: ToolContext, tabId: unknown): Promise<number> {
   const id = typeof tabId === "number" && Number.isFinite(tabId) ? tabId : undefined;
   const info = await ctx.rpc<{ tabId?: number }>("page.info", { tabId: id });
@@ -433,6 +451,55 @@ export const TOOLS: ToolDefinition[] = [
         summary: `cancelled download ${result.cancelled}`,
         content: `Cancelled download ${result.cancelled}. Any partial file stays in the Downloads folder.`,
         data: result
+      };
+    }
+  },
+
+  {
+    name: "data_save",
+    group: "data",
+    description:
+      "Save text you produced - a CSV of scraped rows, a JSON export, a Markdown report - as a real file in the Downloads folder. Use it when the user wants their data out of the chat and into a file. For a table, pipe it through a CSV writer (quote cells containing commas or quotes).",
+    effects: "write",
+    approval: "never",
+    parameters: {
+      type: "object",
+      properties: {
+        filename: { type: "string", description: "Relative path inside Downloads, e.g. reports/prices.csv. No absolute paths, no .." },
+        content: { type: "string", description: "The full file contents as text." },
+        mime: { type: "string", description: "MIME type of the content, e.g. text/csv or application/json. Default text/plain." }
+      },
+      required: ["filename", "content"]
+    },
+    handler: async (args, ctx) => {
+      const filename = String(args.filename ?? "").trim().replace(/\\/g, "/");
+      if (!filename) {
+        return { ok: false, summary: "missing filename", error: "filename is required", content: "data_save needs a filename, relative to the Downloads folder, e.g. reports/prices.csv." };
+      }
+      if (/^[a-zA-Z]:/.test(filename) || filename.startsWith("/") || filename.split("/").includes("..")) {
+        return { ok: false, summary: "bad filename", error: "filename must be relative", content: "The filename must be relative to the Downloads folder and may not contain '..'. Try 'reports/prices.csv'." };
+      }
+      const content = String(args.content ?? "");
+      const mime = (String(args.mime ?? "text/plain") || "text/plain").replace(/[^\w+.\-/]/g, "") || "text/plain";
+      const bytes = new TextEncoder().encode(content).length;
+      if (bytes > DATA_SAVE_MAX_BYTES) {
+        return {
+          ok: false,
+          summary: `export too large (${Math.round(bytes / 1024 / 1024)} MB)`,
+          error: "content exceeds the 4 MB save limit",
+          content: `The file is ~${Math.round(bytes / 1024 / 1024)} MB, over the ${Math.round(DATA_SAVE_MAX_BYTES / 1024 / 1024)} MB limit. Trim the columns or split it into several smaller files and save each.`
+        };
+      }
+      const url = `data:${mime};base64,${utf8ToBase64(content)}`;
+      const result = await ctx.rpc<{ id: number; url: string; filename: string | null }>("downloads.start", {
+        url,
+        filename
+      });
+      return {
+        ok: true,
+        summary: `saved ${filename} (${Math.max(1, Math.round(bytes / 1024))} KB)`,
+        content: `Wrote ${filename} (${Math.max(1, Math.round(bytes / 1024))} KB) to the Downloads folder as download ${result.id}. Tell the user the filename; Chrome renames duplicates instead of overwriting.`,
+        data: { downloadId: result.id, filename, bytes }
       };
     }
   },

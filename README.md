@@ -12,7 +12,7 @@ load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key
 
 ## What works today (P0–P8)
 
-The full surface is implemented: **77 tools** across 14 groups.
+The full surface is implemented: **78 tools** across 14 groups.
 
 - **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
 - **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
@@ -78,7 +78,7 @@ Open **Settings** in the panel.
 
 ## The core tools
 
-These 18 are the default-mounted perception and action tools. The full surface is **77 tools across 14 groups** — schedules, detached tasks, memory, skills, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+These 18 are the default-mounted perception and action tools. The full surface is **78 tools across 14 groups** — schedules, detached tasks, memory, skills, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
 
 | Tool | Effect | What it is for |
 |---|---|---|
@@ -147,7 +147,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 295 checks across 26 suites
+npm test             # 302 checks across 27 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 ```
 
@@ -169,9 +169,9 @@ src/
   panel/        main.ts, store.ts, dom.ts, markdown.ts, views/, components/
   shared/       types.ts, bus.ts (host↔panel events), protocol.ts
   lib/          db.ts (IndexedDB), text.ts, url.ts, cron.ts
-  test/         26 suites — smoke, dom, spine, safety, hermes, skills, skills-seed, compaction,
+  test/         27 suites — smoke, dom, spine, safety, hermes, skills, skills-seed, compaction,
                 context-engine, providers, mcp, sandbox, sandbox-runner, memory,
-                pipeline, memory-db, store-db, broker, loop, planner, fanout, report, cdp,
+                pipeline, memory-db, store-db, broker, loop, planner, csv, fanout, report, cdp,
                 manifest, panel, execution
 ```
 

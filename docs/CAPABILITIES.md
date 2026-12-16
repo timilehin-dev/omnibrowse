@@ -111,8 +111,9 @@ Today the extension exposes **77 tools**. This document lists roughly **110 capa
 
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
-| List, start, cancel downloads | `downloads` | `download_*` | ⬜ |
+| List, start, cancel downloads | `downloads` | `download_*` | ✅ |
 | Save page as MHTML | `pageCapture.saveAsMHTML` | `page_save` | ⬜ |
+| Save agent data as a file | UTF-8 → data-URL → `downloads.start` | `data_save` | ✅ |
 | Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | ⬜ |
 | Local workspace files | File System Access API in the panel | `workspace_*` | ⬜ |
 | Attach a file to the conversation | File input + IndexedDB | — | ⬜ |
@@ -159,7 +160,7 @@ This is the group that turns a chat panel into an agent.
 | Load a procedure into context | Progressive disclosure | `skill_get` | ✅ |
 | Distil a skill from a successful run | Trace summarisation | `skill_learn` | ✅ |
 | Parameterised skills | Frontmatter `params` | `skill_run` | ✅ |
-| Starter skill kit on first run | 5 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
+| Starter skill kit on first run | 6 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
 | Sandboxed skill code | `sandbox` page + proxied tools | — | ⬜ |
 | Versioning and success statistics | IndexedDB | — | ⬜ |
 
