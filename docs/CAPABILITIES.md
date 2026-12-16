@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **75 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **76 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -14,6 +14,7 @@ Today the extension exposes **75 tools**. This document lists roughly **110 capa
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
 | Structured page snapshot with stable refs | Content-script DOM walk + ARIA heuristics | `page_snapshot` | ✅ |
+| Cheap on-demand deep-dive into one element's interior | Subtree expand under a ref | `page_node` | ✅ |
 | Shadow DOM traversal | Content script, open roots | `page_snapshot` | ✅ |
 | Readable text extraction | Content script, block-aware | `page_text` | ✅ |
 | Targeted search by text / selector / role | Content script | `page_find` | ✅ |

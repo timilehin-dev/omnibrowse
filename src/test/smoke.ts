@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Message } from "../shared/types";
-import { renderSnapshot } from "../shared/protocol";
+import { renderSnapshot, subtreeOf } from "../shared/protocol";
 import { validateArgs } from "../tools/schema";
 import { parseTextProtocol } from "../providers/text-protocol";
 import { buildTranscript, trimHistory } from "../runtime/context";
@@ -223,6 +223,41 @@ async function main(): Promise<void> {
       { ref: "e2", role: "textbox", name: "Email", depth: 1, value: "a@b.c", flags: ["required"] }
     ]);
     assert.equal(text, '[e1] button "Sign in"\n  [e2] textbox "Email" value="a@b.c" required');
+  });
+
+  test("subtreeOf expands the run of deeper nodes under a ref", () => {
+    const nodes = [
+      { ref: "e1", role: "link", name: "Home", depth: 0, flags: [] },
+      { ref: "e2", role: "article", name: "", depth: 0, flags: [] },
+      { ref: "e3", role: "heading", name: "Title", depth: 1, flags: [] },
+      { ref: "e4", role: "paragraph", name: "Body", depth: 2, flags: [] },
+      { ref: "e5", role: "button", name: "Buy", depth: 1, flags: ["interactive"] },
+      { ref: "e6", role: "link", name: "Next", depth: 0, flags: [] }
+    ];
+    const sub = subtreeOf(nodes, "e2");
+    assert.equal(sub.root?.ref, "e2");
+    assert.deepEqual(sub.nodes.map((n) => n.ref), ["e2", "e3", "e4", "e5"], "the article's children, not the next top-level link");
+    assert.equal(sub.truncated, false);
+  });
+
+  test("subtreeOf returns an empty, untruncated result for an unknown ref", () => {
+    const sub = subtreeOf([{ ref: "e1", role: "link", depth: 0, flags: [] }], "e99");
+    assert.equal(sub.root, null);
+    assert.equal(sub.nodes.length, 0);
+    assert.equal(sub.truncated, false);
+  });
+
+  test("subtreeOf truncates at max and flags it", () => {
+    const nodes = [
+      { ref: "r", role: "article", depth: 0, flags: [] },
+      { ref: "c1", role: "text", depth: 1, flags: [] },
+      { ref: "c2", role: "text", depth: 1, flags: [] },
+      { ref: "c3", role: "text", depth: 1, flags: [] }
+    ];
+    const sub = subtreeOf(nodes, "r", 3);
+    assert.equal(sub.nodes.length, 3, "root + 2 children");
+    assert.equal(sub.truncated, true);
+    assert.deepEqual(sub.nodes.map((n) => n.ref), ["r", "c1", "c2"]);
   });
 
   console.log("\nurl handling");

@@ -1,5 +1,5 @@
 import type { Settings, SnapshotNode, TabInfo, ToolEffect, ToolOutcome } from "../shared/types";
-import { renderSnapshot } from "../shared/protocol";
+import { renderSnapshot, subtreeOf } from "../shared/protocol";
 import { displayUrl, isScriptableUrl } from "../lib/url";
 import type { ObjectSchema } from "./schema";
 import { settlePage } from "./settle";
@@ -194,6 +194,57 @@ export const TOOLS: ToolDefinition[] = [
         summary: `${snap.nodes.length} nodes`,
         content: `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`,
         data: { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url }
+      };
+    }
+  },
+
+  {
+    name: "page_node",
+    description:
+      "Deep-dive into one element of the current page without re-listing the whole page. Give a reference from page_snapshot (e.g. e42) and it returns that element's interior — the child controls and text an interactive snapshot hides — cheaply. Use it when a snapshot line is too shallow to act on (a card, a table row, a collapsed region) and you only need that branch, not the full page.",
+    effects: "read",
+    approval: "never",
+    parameters: {
+      type: "object",
+      properties: {
+        tabId: tabIdParam,
+        frameId: frameIdParam,
+        ref: { type: "string", description: "The element reference to expand, from a recent page_snapshot." },
+        max: { type: "number", description: "Maximum nodes of the subtree to return. Default 120.", minimum: 1, maximum: 800 }
+      },
+      required: ["ref"]
+    },
+    handler: async (args, ctx) => {
+      const ref = String(args.ref ?? "").trim();
+      if (!ref) {
+        return { ok: false, summary: "no ref", error: "ref required", content: "page_node needs a ref from a recent page_snapshot, e.g. e42." };
+      }
+      const tabId = args.tabId as number | undefined;
+      const frameId = (args.frameId as number | undefined) ?? 0;
+      const max = Math.max(1, Math.min(800, Number(args.max ?? 120) || 120));
+
+      // A full snapshot so the element's non-interactive interior is present;
+      // refs are per-element and stable within the document generation.
+      const snap = await snapshotOf(ctx, tabId, frameId, "full", 2500);
+      const sub = subtreeOf(snap.nodes, ref, max);
+
+      if (!sub.root) {
+        return {
+          ok: true,
+          summary: "ref not found",
+          content: `${snap.title}\n${displayUrl(snap.url)}\n\nReference ${ref} is not in the current page. The page may have navigated or re-rendered — call page_snapshot again and use a fresh reference.`,
+          data: { found: false }
+        };
+      }
+
+      const lead = `Interior of [${ref}] ${sub.root.role}${sub.root.name ? ` \"${sub.root.name}\"` : ""}:`;
+      const tree = renderSnapshot(sub.nodes, 12000);
+      const note = sub.truncated ? `\n(subtree truncated at ${sub.nodes.length} nodes.)` : "";
+      return {
+        ok: true,
+        summary: `${sub.nodes.length - 1} nodes under [${ref}]`,
+        content: `${snap.title}\n${displayUrl(snap.url)}\n\n${lead}\n${tree || "(no children)"}${note}`,
+        data: { found: true, nodes: sub.nodes.length, truncated: sub.truncated }
       };
     }
   },
