@@ -110,6 +110,8 @@ export type Settings = {
   costPerMTokOut: number;
   /** Hard stop for a run's estimated cost, in the same currency as the per-million prices. 0 disables the guard. */
   maxSpendPerRun: number;
+  /** How many detached background runs may be in flight at once (fan-out width). Default 2, hard ceiling 8. */
+  maxConcurrentDetached: number;
   /** Token budget for the agent's wire context. Defaults to 40,000. */
   contextBudget?: number;
 };
@@ -137,7 +139,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mcpServers: [],
   costPerMTokIn: 0,
   costPerMTokOut: 0,
-  maxSpendPerRun: 0
+  maxSpendPerRun: 0,
+  maxConcurrentDetached: 2
 };
 
 export type SnapshotNode = {

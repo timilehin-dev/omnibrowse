@@ -34,7 +34,8 @@ Alternates:
 >   or dismissed by you. Starter procedures are bundled so the first run already
 >   knows how to compare sites, fill forms, and extract tables.
 > - **Works while the panel is closed.** Scheduled jobs and detached background
->   tasks run in a resilient host, with a two-way parallel fan-out for
+>   tasks run in a resilient host, with a parallel fan-out (2-8 sub-goals at
+>   once, your call in Settings) for
 >   independent sub-goals, a spend cap for unattended runs, and a resumable
 >   sub-goal plan so a stopped task picks up exactly where it left off.
 > - **Everything is exportable and erasable.** One button downloads your whole

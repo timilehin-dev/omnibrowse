@@ -45,7 +45,18 @@ import { seedStarterSkills } from "../skills/seed";
  * because chrome.runtime.sendMessage never delivers back to its sender.
  */
 
-const DETACHED_LIMIT = 2;
+const DETACHED_CEILING = 8;
+
+/**
+ * How many detached runs may be in flight: the user's setting clamped to a
+ * hard ceiling, so a typo can't spawn a flood of background runs (each is a
+ * full agent loop + provider stream). Below the floor, the default of 2.
+ */
+function detachedLimit(): number {
+  const raw = settings.maxConcurrentDetached;
+  const value = Number.isFinite(raw) ? Math.round(raw as number) : 2;
+  return Math.max(2, Math.min(DETACHED_CEILING, value));
+}
 const APPROVAL_TIMEOUT_MS = 90_000;
 const EXTRACTION_TIMEOUT_MS = 60_000;
 
@@ -397,9 +408,10 @@ const bridge: HostBridge = {
   },
 
   async startTask({ goal, parentTaskId }) {
-    if (detached.size >= DETACHED_LIMIT) {
+    const limit = detachedLimit();
+    if (detached.size >= limit) {
       throw new Error(
-        `Too many detached tasks are already running (limit ${DETACHED_LIMIT}). Wait for one to finish, or cancel one with task_cancel.`
+        `Too many detached tasks are already running (limit ${limit}). Wait for one to finish, or cancel one with task_cancel. If you want more to run at once, raise "Max background runs" in Settings.`
       );
     }
 

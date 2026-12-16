@@ -60,10 +60,10 @@ function makeHost(options: { failSecond?: boolean; keepRunning?: boolean; endSta
   return state;
 }
 
-function ctxOf(host: HostBridge | undefined, parentTaskId?: string): ToolContext {
+function ctxOf(host: HostBridge | undefined, parentTaskId?: string, settings?: Partial<ToolContext["settings"]>): ToolContext {
   return {
     rpc: (async () => ({})) as ToolContext["rpc"],
-    settings: undefined as unknown as ToolContext["settings"],
+    settings: (settings ? ({ maxConcurrentDetached: 2, ...settings } as ToolContext["settings"]) : undefined) as unknown as ToolContext["settings"],
     signal: new AbortController().signal,
     run: { id: "run-x", chatId: "chat-x", taskId: parentTaskId, source: "panel" },
     toolbox: { load: () => {}, mounted: () => [], catalog: () => [], search: () => [] },
@@ -83,7 +83,7 @@ await check("two sub-goals run as parallel detached tasks under the parent", asy
   const state = makeHost();
   const result = await fanout.handler({ ...ARGS }, ctxOf(state.host, "parent-1"));
   assert.equal(result.ok, true);
-  assert.equal(result.summary, "both done");
+  assert.equal(result.summary, "all done");
   assert.equal(state.startInputs.length, 2, "both children were spawned");
   assert.equal(state.startInputs[0].parentTaskId, "parent-1", "the parent task is linked for the journal");
   assert.match(String(result.content), /ran in parallel/);
@@ -91,6 +91,35 @@ await check("two sub-goals run as parallel detached tasks under the parent", asy
   assert.match(String(result.content), /did: open site B and read its pricing/);
   const data = result.data as { started: string[] };
   assert.equal(data.started.length, 2);
+});
+
+// The spec's own example: "check these 5 stores" -> five detached runs in
+// parallel, merged by the parent. The width comes from the user's setting,
+// so this only fans out fully when 'Max background runs' allows it.
+await check("five sub-goals fan out to five detached runs when the width allows", async () => {
+  const state = makeHost();
+  const goals = ["store 1", "store 2", "store 3", "store 4", "store 5"];
+  const result = await fanout.handler(
+    { goal: "check these 5 stores", goals, timeoutMs: 2000 },
+    ctxOf(state.host, undefined, { maxConcurrentDetached: 5 })
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.summary, "all done");
+  assert.equal(state.startInputs.length, 5, "all five children spawned in parallel");
+  const body = String(result.content);
+  for (const g of goals) assert.match(body, new RegExp(`did: ${g}`), `result for ${g} is in the merged report`);
+  assert.match(body, /5 sub-goals ran in parallel/);
+});
+
+await check("a narrower width truncates the sub-goals rather than over-spawning", async () => {
+  const state = makeHost();
+  const result = await fanout.handler(
+    { goal: "check these 5 stores", goals: ["a", "b", "c", "d", "e"], timeoutMs: 2000 },
+    ctxOf(state.host, undefined, { maxConcurrentDetached: 3 })
+  );
+  assert.equal(result.ok, true);
+  assert.equal(state.startInputs.length, 3, "only the width's worth of children spawned");
+  assert.match(String(result.content), /3 sub-goals ran in parallel/);
 });
 
 await check("a child that errors is reported, not swallowed", async () => {

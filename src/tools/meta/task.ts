@@ -62,13 +62,20 @@ function describeTask(task: TaskView): string {
 }
 
 /**
- * The host runs at most two detached runs at once. A panel run's parent is not
- * one of them, so a fan-out of two sub-goals runs them side by side; a deeper
- * (already-detached) parent can add only one more before the cap bites. We
- * therefore offer exactly a two-way split, not an unbounded burst - each child
- * is a full agent run that spends tokens and obeys the same autonomy policy.
+ * A fan-out launches N detached background runs at once. The width is the user's
+ * "Max background runs" setting (settings.maxConcurrentDetached), clamped to a
+ * hard 8 so a typo can't spawn a flood; each child is a full agent run that
+ * spends tokens and obeys the same autonomy policy. A panel parent isn't
+ * counted against the cap, so it may fan out the full width.
  */
-const MAX_SPLITS = 2;
+const FANOUT_CEILING = 8;
+
+/** The live fan-out width for this run's settings, clamped to [2, FANOUT_CEILING]. */
+function fanoutWidth(settings: ToolContext["settings"]): number {
+  const raw = (settings as { maxConcurrentDetached?: number } | undefined)?.maxConcurrentDetached;
+  const value = Number.isFinite(raw as number) ? Math.round(raw as number) : 2;
+  return Math.max(2, Math.min(FANOUT_CEILING, value));
+}
 
 async function startDetached(ctx: ToolContext, goal: string): Promise<{ taskId: string; chatId: string }> {
   return ctx.host!.startTask({ goal, parentTaskId: ctx.run.taskId });
@@ -373,7 +380,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "task_fanout",
     group: "task",
     description:
-      "Split one goal into two independent sub-goals and run both as detached background runs in parallel, then report both results. Use it when a task is genuinely a two-part whole that does not need to know about the other part - \"check both sites and compare\", \"extract the pricing from two pages\". Each sub-goal must be self-contained: the children cannot see this conversation. The host runs at most two detached runs at once, so this is a two-way split, not an unbounded burst. Each child obeys the same autonomy and spend rules as any background run.",
+      "Split one goal into several independent sub-goals and run them all as detached background runs in parallel, then report every result. Use it when a task is a genuinely parallel whole that does not need the parts to know about each other - \"check these five stores and compare\", \"extract the pricing from several pages\". Each sub-goal must be self-contained: the children cannot see this conversation. The host runs at most the \"Max background runs\" width (default 2, up to 8) at once, so send no more sub-goals than that width - it is a bounded parallel fan-out, not an unbounded burst. Each child obeys the same autonomy and spend rules as any background run.",
     effects: "write",
     approval: "never",
     parameters: {
@@ -385,12 +392,12 @@ export const TOOLS: ToolDefinition[] = [
         },
         goals: {
           type: "array",
-          description: `Exactly two self-contained sub-goals, each a complete instruction the child can act on alone (the host runs two at most). Send exactly two.`,
+          description: "The self-contained sub-goals to run in parallel, 2 to 8, each a complete instruction a child can act on alone. Send no more than the host's 'Max background runs' setting (default 2), or the extras will not start.",
           items: { type: "string", description: "One complete, self-contained instruction." }
         },
         timeoutMs: {
           type: "number",
-          description: "How long to wait for both to finish before reporting. Default 30000, capped at 120000.",
+          description: "How long to wait for all of them to finish before reporting. Default 30000, capped at 120000.",
           minimum: 1000,
           maximum: 120000
         }
@@ -402,16 +409,17 @@ export const TOOLS: ToolDefinition[] = [
         return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
       }
       const goal = String(args.goal ?? "").trim();
+      const width = fanoutWidth(ctx.settings);
       const goals = (Array.isArray(args.goals) ? args.goals : [])
         .map((entry) => String(entry ?? "").trim())
         .filter(Boolean)
-        .slice(0, MAX_SPLITS);
+        .slice(0, width);
       if (goals.length < 2) {
         return {
           ok: false,
-          summary: "need two sub-goals",
-          error: "goals must have two entries",
-          content: "task_fanout splits one goal into two self-contained sub-goals. Give two complete instructions the children can each act on alone."
+          summary: "need at least two sub-goals",
+          error: "goals must have two or more entries",
+          content: `task_fanout splits one goal into 2 to ${FANOUT_CEILING} self-contained sub-goals that run in parallel. Give at least two complete instructions the children can each act on alone.`
         };
       }
 
@@ -423,7 +431,7 @@ export const TOOLS: ToolDefinition[] = [
           ok: false,
           summary: `started ${started.length} of ${goals.length}`,
           error: "fan-out partially started",
-          content: `Only ${started.length} of ${goals.length} sub-goals could start (the host caps concurrent background runs at ${MAX_SPLITS}). Started: ${started.join(", ") || "none"}. The rest did not start; retry once a background run frees up.`,
+          content: `Only ${started.length} of ${goals.length} sub-goals could start (the host caps concurrent background runs at ${width}). Started: ${started.join(", ") || "none"}. The rest did not start; retry once a background run frees up, or raise "Max background runs" in Settings.`,
           data: { started, rows, goal }
         };
       }
@@ -446,7 +454,7 @@ export const TOOLS: ToolDefinition[] = [
       const allDone = rows.every((row) => row.status === "done");
       return {
         ok: allDone,
-        summary: finished ? (allDone ? "both done" : "finished with errors") : "still running",
+        summary: finished ? (allDone ? "all done" : "finished with errors") : "still running",
         content: lines.join("\n"),
         data: { started, rows, goal }
       };

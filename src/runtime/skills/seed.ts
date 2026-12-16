@@ -105,6 +105,22 @@ For pages where the data is rendered visually only, take page_fullshot and read 
 5. If the table is paginated or lazy-loaded, page through it (click next / scroll) and keep appending rows before saving - the file must contain the whole table, not one page of it.`
   },
   {
+    name: "Newsletter signup",
+    description:
+      "Find the sign-up form on a site, enter the user's email, submit it, and confirm the subscription actually went through.",
+    whenToUse:
+      "The user says 'sign me up for the newsletter', 'subscribe me', or gives an email to add to a mailing list.",
+    params: [
+      { name: "email", description: "The email address to subscribe with.", required: true }
+    ],
+    tags: ["newsletter", "subscribe", "email", "form"],
+    body: `1. page_snapshot and page_find the newsletter / email / 'join' / 'subscribe' region; expand it with page_node.
+2. Type the email into the address field (the input with type=email or an 'email' label).
+3. If there is a visible submit button ('Subscribe', 'Sign up', 'Join'), click it.
+4. Verify the result: a thank-you message, a confirmation prompt, or the field clearing. If a second confirmation step (double opt-in) appears, tell the user and its link rather than clicking it yourself.
+5. Report exactly what happened - subscribed, needs a confirmation email, or the form was not found. Never invent success.`
+  },
+  {
     name: "Recover a stale reference",
     description:
       "Re-find a replaced element after a navigation or re-render, and retry the action exactly once.",

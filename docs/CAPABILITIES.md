@@ -133,7 +133,7 @@ This is the group that turns a chat panel into an agent.
 | Catch up on runs missed while the browser was closed | `onStartup` + last-run comparison | — | ⬜ |
 | Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ⬜ |
 | Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ⬜ |
-| Two-way parallel sub-goal split, results merged | Two detached background runs, host cap of 2 | `task_fanout` | ✅ |
+| Parallel sub-goal split, results merged | N detached background runs, width from settings (default 2, ceiling 8) | `task_fanout` | ✅ |
 | Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ⬜ |
 | Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection + one-time plan nudge | `plan` | ✅ |
 | Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ⬜ |
@@ -160,7 +160,7 @@ This is the group that turns a chat panel into an agent.
 | Load a procedure into context | Progressive disclosure | `skill_get` | ✅ |
 | Distil a skill from a successful run | Trace summarisation | `skill_learn` | ✅ |
 | Parameterised skills | Frontmatter `params` | `skill_run` | ✅ |
-| Starter skill kit on first run | 6 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
+| Starter skill kit on first run | 7 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
 | Sandboxed skill code | `sandbox` page + proxied tools | — | ⬜ |
 | Versioning and success statistics | IndexedDB | — | ⬜ |
 

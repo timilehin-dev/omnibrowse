@@ -523,6 +523,7 @@ check("builds every field", () => {
     // The Agent-section toggles added for the performance redesign must render.
     "Run independent reads in parallel", "Consolidation nudges", "Progress checks",
     "Sub-goal plans",
+    "Max background runs",
     "Show screenshots to the model",
     "Suggest memories after runs", "Suggest skills after complex runs"
   ]) {

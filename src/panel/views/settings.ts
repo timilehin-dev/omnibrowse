@@ -273,6 +273,9 @@ export class SettingsView {
     const spendCap = this.number("maxSpendPerRun", this.draft.maxSpendPerRun, 0, 1000, 0.01, (value) => {
       this.draft.maxSpendPerRun = value;
     });
+    const maxDetached = this.number("maxConcurrentDetached", this.draft.maxConcurrentDetached, 1, 8, 1, (value) => {
+      this.draft.maxConcurrentDetached = value;
+    });
 
     this.root = h(
       "div",
@@ -362,6 +365,11 @@ export class SettingsView {
             "Max spend per run",
             spendCap,
             "A run stops when its estimated cost reaches this cap (0 disables it). Needs the prices above to be set. Protects unattended runs — schedules and detached tasks — from an open-ended bill."
+          ),
+          this.field(
+            "Max background runs",
+            maxDetached,
+            "How many detached background runs (scheduled jobs, tasks, task_fanout sub-goals) may run at once. task_fanout splits up to this many sub-goals in parallel; the rest will not start until one frees up."
           ),
 
           h("div", { class: "section-title", text: "Safety" }),
