@@ -61,6 +61,42 @@ function describeTask(task: TaskView): string {
   return lines.join("\n");
 }
 
+/**
+ * The host runs at most two detached runs at once. A panel run's parent is not
+ * one of them, so a fan-out of two sub-goals runs them side by side; a deeper
+ * (already-detached) parent can add only one more before the cap bites. We
+ * therefore offer exactly a two-way split, not an unbounded burst - each child
+ * is a full agent run that spends tokens and obeys the same autonomy policy.
+ */
+const MAX_SPLITS = 2;
+
+async function startDetached(ctx: ToolContext, goal: string): Promise<{ taskId: string; chatId: string }> {
+  return ctx.host!.startTask({ goal, parentTaskId: ctx.run.taskId });
+}
+
+async function startFanout(
+  ctx: ToolContext,
+  goals: string[],
+  budget: number
+): Promise<{ started: string[]; rows: Array<{ id: string; status: string; result?: string; error?: string }> }> {
+  // Launch both in parallel; a host cap or missing-host error is caught per
+  // goal so one failed start does not hide the other's id.
+  const starts = await Promise.allSettled(goals.map((goal) => startDetached(ctx, goal)));
+  const started: string[] = [];
+  const rows: Array<{ id: string; status: string; result?: string; error?: string }> = [];
+  for (const settle of starts) {
+    if (settle.status === "fulfilled") {
+      started.push(settle.value.taskId);
+    }
+  }
+  // Wait for every task that did start.
+  const polls = await Promise.all(started.map((id) => pollTask(ctx, id, budget)));
+  for (const view of polls) {
+    rows.push(view ? { id: view.id, status: view.status, result: view.result, error: view.error } : { id: "?", status: "unknown" });
+  }
+  return { started, rows };
+}
+
 const MISSING_HOST =
   "Detached tasks need the background agent host, and this run is not inside it. Tell the user to reload the extension, then retry. " +
   "If the request can be done inline, do it with the page tools instead.";
@@ -329,6 +365,90 @@ export const TOOLS: ToolDefinition[] = [
         content: describeTask(task),
         error: task.status === "done" ? undefined : task.error ?? `task ${task.status}`,
         data: task
+      };
+    }
+  },
+
+  {
+    name: "task_fanout",
+    group: "task",
+    description:
+      "Split one goal into two independent sub-goals and run both as detached background runs in parallel, then report both results. Use it when a task is genuinely a two-part whole that does not need to know about the other part - \"check both sites and compare\", \"extract the pricing from two pages\". Each sub-goal must be self-contained: the children cannot see this conversation. The host runs at most two detached runs at once, so this is a two-way split, not an unbounded burst. Each child obeys the same autonomy and spend rules as any background run.",
+    effects: "write",
+    approval: "never",
+    parameters: {
+      type: "object",
+      properties: {
+        goal: {
+          type: "string",
+          description: "The one goal being split, so the report names what was parallelised."
+        },
+        goals: {
+          type: "array",
+          description: `Exactly two self-contained sub-goals, each a complete instruction the child can act on alone (the host runs two at most). Send exactly two.`,
+          items: { type: "string", description: "One complete, self-contained instruction." }
+        },
+        timeoutMs: {
+          type: "number",
+          description: "How long to wait for both to finish before reporting. Default 30000, capped at 120000.",
+          minimum: 1000,
+          maximum: 120000
+        }
+      },
+      required: ["goal", "goals"]
+    },
+    handler: async (args, ctx) => {
+      if (!ctx.host) {
+        return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
+      }
+      const goal = String(args.goal ?? "").trim();
+      const goals = (Array.isArray(args.goals) ? args.goals : [])
+        .map((entry) => String(entry ?? "").trim())
+        .filter(Boolean)
+        .slice(0, MAX_SPLITS);
+      if (goals.length < 2) {
+        return {
+          ok: false,
+          summary: "need two sub-goals",
+          error: "goals must have two entries",
+          content: "task_fanout splits one goal into two self-contained sub-goals. Give two complete instructions the children can each act on alone."
+        };
+      }
+
+      const budget = waitBudget(args.timeoutMs);
+      const { started, rows } = await startFanout(ctx, goals, budget);
+
+      if (started.length < goals.length) {
+        return {
+          ok: false,
+          summary: `started ${started.length} of ${goals.length}`,
+          error: "fan-out partially started",
+          content: `Only ${started.length} of ${goals.length} sub-goals could start (the host caps concurrent background runs at ${MAX_SPLITS}). Started: ${started.join(", ") || "none"}. The rest did not start; retry once a background run frees up.`,
+          data: { started, rows, goal }
+        };
+      }
+
+      const lines: string[] = [`Fan-out \"${goal}\": ${started.length} sub-goal${started.length === 1 ? "" : "s"} ran in parallel.`];
+      rows.forEach((row, index) => {
+        const which = goals[index] ?? `sub-goal ${index + 1}`;
+        const status = row.status;
+        const tail = isTerminal(status)
+          ? row.result
+            ? `Result: ${row.result}`
+            : row.error
+              ? `Error: ${row.error}`
+              : `Finished (${status}).`
+          : `Still ${status} after ${Math.round(budget / 1000)}s - keep polling with task_wait (${row.id}).`;
+        lines.push(`\n[${index + 1}] ${which.slice(0, 120)}\n  ${status.toUpperCase()}: ${tail}`);
+      });
+
+      const finished = rows.every((row) => isTerminal(row.status));
+      const allDone = rows.every((row) => row.status === "done");
+      return {
+        ok: allDone,
+        summary: finished ? (allDone ? "both done" : "finished with errors") : "still running",
+        content: lines.join("\n"),
+        data: { started, rows, goal }
       };
     }
   }

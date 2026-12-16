@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { installIdbShim } from "./idb-shim";
+import type { ToolContext, HostBridge } from "../tools/defs";
+import { TOOLS } from "../tools/meta/task";
+
+installIdbShim();
+
+let passed = 0;
+async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    console.error(`FAIL  ${name}`);
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+const fanout = TOOLS.find((tool) => tool.name === "task_fanout")!;
+
+type HostState = {
+  host: HostBridge;
+  startInputs: Array<{ goal: string; parentTaskId?: string }>;
+  statuses: Map<string, { status: string; result?: string; error?: string }>;
+};
+
+function makeHost(options: { failSecond?: boolean; keepRunning?: boolean; endStates?: Array<Partial<{ status: string; result?: string; error?: string }>> } = {}): HostState {
+  let seq = 0;
+  const state: HostState = {
+    host: undefined as unknown as HostBridge,
+    startInputs: [],
+    statuses: new Map()
+  };
+  state.host = {
+    async startTask(input: { goal: string; parentTaskId?: string }) {
+      seq += 1;
+      state.startInputs.push(input);
+      if (options.failSecond && seq === 2) throw new Error(`Too many detached tasks are already running (limit 2).`);
+      const id = `f${seq}`;
+      // A test may dictate a child's row exactly; otherwise it finishes done.
+      const seeded = options.endStates?.[seq - 1];
+      if (seeded) {
+        state.statuses.set(id, { status: seeded.status ?? "done", result: seeded.result, error: seeded.error });
+      } else {
+        state.statuses.set(id, options.keepRunning ? { status: "running" } : { status: "done", result: `did: ${input.goal}` });
+      }
+      return { taskId: id, chatId: `chat-${id}` };
+    },
+    async getTask(taskId: string) {
+      const row = state.statuses.get(taskId);
+      return row ? { id: taskId, status: row.status, result: row.result, error: row.error } : undefined;
+    },
+    async cancelTask() {},
+    async runCode() {
+      return { ok: false };
+    }
+  };
+  return state;
+}
+
+function ctxOf(host: HostBridge | undefined, parentTaskId?: string): ToolContext {
+  return {
+    rpc: (async () => ({})) as ToolContext["rpc"],
+    settings: undefined as unknown as ToolContext["settings"],
+    signal: new AbortController().signal,
+    run: { id: "run-x", chatId: "chat-x", taskId: parentTaskId, source: "panel" },
+    toolbox: { load: () => {}, mounted: () => [], catalog: () => [], search: () => [] },
+    host
+  };
+}
+
+const ARGS = {
+  goal: "compare two sites",
+  goals: ["open site A and read its pricing", "open site B and read its pricing"],
+  timeoutMs: 2000
+};
+
+console.log("task fan-out");
+
+await check("two sub-goals run as parallel detached tasks under the parent", async () => {
+  const state = makeHost();
+  const result = await fanout.handler({ ...ARGS }, ctxOf(state.host, "parent-1"));
+  assert.equal(result.ok, true);
+  assert.equal(result.summary, "both done");
+  assert.equal(state.startInputs.length, 2, "both children were spawned");
+  assert.equal(state.startInputs[0].parentTaskId, "parent-1", "the parent task is linked for the journal");
+  assert.match(String(result.content), /ran in parallel/);
+  assert.match(String(result.content), /did: open site A and read its pricing/);
+  assert.match(String(result.content), /did: open site B and read its pricing/);
+  const data = result.data as { started: string[] };
+  assert.equal(data.started.length, 2);
+});
+
+await check("a child that errors is reported, not swallowed", async () => {
+  const state = makeHost({ endStates: [{ status: "error", error: "provider 401" }] });
+  const result = await fanout.handler({ ...ARGS }, ctxOf(state.host));
+  assert.equal(result.ok, false, "not all done -> ok false");
+  assert.match(result.summary, /finished with errors/);
+  assert.match(String(result.content), /Error: provider 401/);
+  // The healthy sibling is still reported with its result.
+  assert.match(String(result.content), /did: open site B/);
+});
+
+await check("a host cap failure reports which children started, without hiding them", async () => {
+  const state = makeHost({ failSecond: true });
+  const result = await fanout.handler({ ...ARGS }, ctxOf(state.host));
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /started 1 of 2/);
+  assert.match(String(result.content), /caps concurrent background runs at 2/);
+  assert.equal(state.startInputs.length, 2, "the second spawn was attempted and rejected by the host");
+});
+
+await check("a child still running is reported with a poll hint, not waited on forever", async () => {
+  const state = makeHost({ keepRunning: true });
+  const startedAt = Date.now();
+  const result = await fanout.handler({ ...ARGS, timeoutMs: 1000 }, ctxOf(state.host));
+  const elapsed = Date.now() - startedAt;
+  assert.equal(result.ok, false);
+  assert.equal(result.summary, "still running");
+  assert.match(String(result.content), /task_wait/);
+  assert.ok(elapsed < 5_000, `the wait is bounded by the budget (took ${elapsed}ms)`);
+});
+
+await check("without a background host it fails with the standard guidance", async () => {
+  const result = await fanout.handler({ ...ARGS }, ctxOf(undefined));
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /host unavailable/);
+});
+
+await check("fewer than two sub-goals is rejected before anything starts", async () => {
+  const state = makeHost();
+  const result = await fanout.handler({ goal: "g", goals: ["only one"] }, ctxOf(state.host));
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /two/);
+  assert.equal(state.startInputs.length, 0, "nothing was spawned");
+});
+
+console.log(`\n${passed} fan-out checks passed${process.exitCode ? " (with failures)" : ""}\n`);

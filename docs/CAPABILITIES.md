@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **76 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **77 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -132,6 +132,7 @@ This is the group that turns a chat panel into an agent.
 | Catch up on runs missed while the browser was closed | `onStartup` + last-run comparison | — | ⬜ |
 | Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ⬜ |
 | Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ⬜ |
+| Two-way parallel sub-goal split, results merged | Two detached background runs, host cap of 2 | `task_fanout` | ✅ |
 | Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ⬜ |
 | Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection + one-time plan nudge | `plan` | ✅ |
 | Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ⬜ |
