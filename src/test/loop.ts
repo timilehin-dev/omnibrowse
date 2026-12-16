@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 
 import { installIdbShim } from "./idb-shim";
 import { AgentSession, type AgentEvents } from "../runtime/agent";
+import { savePlan } from "../runtime/planner";
 import { DEFAULT_SETTINGS, type Settings, type Run, type RunStatus } from "../shared/types";
 
 installIdbShim();
@@ -345,6 +346,35 @@ await check("the progress reflection is suppressed when its setting is off", asy
   assert.equal(capture.finalRun?.toolCalls, 6);
   const anyReflection = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("Progress check"));
   assert.equal(anyReflection, false, "no reflection when the toggle is off");
+});
+
+// The planner is a recovery anchor: a plan saved for this chat must re-enter
+// every model request through the fresh context, so a run resumed after an
+// interruption knows exactly where it left off instead of re-planning.
+await check("a saved plan re-enters the model's fresh context (recovery anchor)", async () => {
+  const chatId = "chat-planner";
+  await savePlan({
+    chatId,
+    goal: "compare the two carts",
+    items: [
+      { id: "s1", text: "open site A", status: "done", updatedAt: 0 },
+      { id: "s2", text: "open site B", status: "pending", updatedAt: 0 }
+    ],
+    updatedAt: 0
+  });
+
+  const capture = await runScenario({
+    chatId,
+    text: "continue the cart comparison",
+    turns: [{ text: "Resumed at step two.", finish: "stop" }]
+  });
+
+  // The fresh-context system message on the very first model call carries the
+  // rendered plan block: the goal, a progress line, and the next item.
+  const first = JSON.stringify(capture.fetchBodies[0]?.messages ?? []);
+  assert.ok(first.includes("sub-goals done"), "the plan progress line reached the model");
+  assert.ok(first.includes("compare the two carts"), "the plan goal reached the model");
+  assert.ok(first.includes("Next: open site B"), "the next pending sub-goal reached the model");
 });
 
 // Each fake turn reports usage {prompt:10, completion:5}, so with $1/M prices
