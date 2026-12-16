@@ -155,10 +155,11 @@ This is the group that turns a chat panel into an agent.
 
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
-| Save a named procedure | Markdown + frontmatter | `skill_save` | ⬜ |
-| Load a procedure into context | Progressive disclosure | `skill_get` | ⬜ |
-| Distil a skill from a successful run | Trace summarisation | `skill_learn` | ⬜ |
-| Parameterised skills | Frontmatter `params` | `skill_run` | ⬜ |
+| Save a named procedure | Markdown + frontmatter | `skill_save` | ✅ |
+| Load a procedure into context | Progressive disclosure | `skill_get` | ✅ |
+| Distil a skill from a successful run | Trace summarisation | `skill_learn` | ✅ |
+| Parameterised skills | Frontmatter `params` | `skill_run` | ✅ |
+| Starter skill kit on first run | 5 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
 | Sandboxed skill code | `sandbox` page + proxied tools | — | ⬜ |
 | Versioning and success statistics | IndexedDB | — | ⬜ |
 

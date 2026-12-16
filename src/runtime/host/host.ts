@@ -36,6 +36,7 @@ import {
   skillExtractionUserPrompt,
   SKILL_EXTRACTION_SYSTEM_PROMPT
 } from "../skills/extraction";
+import { seedStarterSkills } from "../skills/seed";
 
 /**
  * The agent host. Lives in the offscreen document so runs survive the side
@@ -678,6 +679,13 @@ export async function startHost(): Promise<void> {
   chrome.runtime.onMessage.addListener(onBusMessage);
   await refreshSettings();
   void syncMcp(settings);
+
+  // First host start: seed the starter skill kit so the skill index is useful
+  // from step one. Idempotent - the kv marker makes it a once-per-install act,
+  // and a user's own edits or deletions of a starter are never clobbered.
+  void seedStarterSkills().catch((error: unknown) => {
+    console.warn("[host] could not seed starter skills", error);
+  });
 
   // Tell the panel a host is alive so it can stop showing a loading state.
   await publish(busRequest({ kind: "host.ready" }));
