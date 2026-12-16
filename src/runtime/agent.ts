@@ -331,6 +331,14 @@ export class AgentSession {
     let stepsSinceProgress = 0;
     let progressNote = "";
 
+    // --- Vision ------------------------------------------------------------
+    // When Settings.vision is on, a screenshot tool's image is attached to the
+    // *next* model call (transiently, as a user content-array message) so a
+    // vision-capable endpoint can actually see it. It is sent exactly once and
+    // never committed to the persistent context, so it costs tokens for one
+    // step only. Off (the default) and no pending image mean the wire is text-only.
+    let pendingVision: string | null = null;
+
     // --- Cache-friendly head inputs ---
     // Standing documents are fetched once per run, not per step: they only
     // change when the agent writes them (memory_document), and a slightly
@@ -424,6 +432,19 @@ export class AgentSession {
           out.push({ role: "system", content: progressNote });
           progressNote = "";
           stepsSinceProgress = 0;
+        }
+        if (pendingVision) {
+          // Sent as a user content-array so it reaches the provider without
+          // touching the persisted context or the prefix-cache head. One step
+          // only, then the carrier clears so the next call is text-only again.
+          out.push({
+            role: "user",
+            content: [
+              { type: "text", text: `Current tab screenshot from the last ${"screenshot"} step — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas).` },
+              { type: "image_url", image_url: { url: pendingVision, detail: "auto" } }
+            ]
+          });
+          pendingVision = null;
         }
         return out;
       };
@@ -663,6 +684,16 @@ export class AgentSession {
           if (settings.knowledgeNudge !== false && callsSinceKnowledge >= NUDGE_EVERY && !nudge) {
             nudge =
               "Consolidation reminder: you have made several tool calls without persisting anything. If this run taught you something durable, record it now with memory_document or a site-scoped memory_write; if it was a reusable procedure, learn it with skill_learn.";
+          }
+        }
+
+        // Vision carrier: when enabled, a screenshot's bytes ride on the next
+        // model call so a vision endpoint can actually see them. Only the two
+        // screenshot tools surface a dataUrl; the others leave the carrier set.
+        if (settings.vision && (part.name === "page_screenshot" || part.name === "cdp_screenshot")) {
+          const data = outcome.data;
+          if (data && typeof data === "object" && typeof (data as { dataUrl?: unknown }).dataUrl === "string") {
+            pendingVision = (data as { dataUrl: string }).dataUrl;
           }
         }
 

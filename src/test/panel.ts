@@ -522,6 +522,7 @@ check("builds every field", () => {
     "Base URL", "API key", "Model", "Temperature", "Tool calling", "Approvals",
     // The Agent-section toggles added for the performance redesign must render.
     "Run independent reads in parallel", "Consolidation nudges", "Progress checks",
+    "Show screenshots to the model",
     "Suggest memories after runs", "Suggest skills after complex runs"
   ]) {
     assert.match(text, new RegExp(label));

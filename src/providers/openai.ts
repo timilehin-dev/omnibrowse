@@ -2,8 +2,16 @@ import type { ModelTurn, ToolCallRequest } from "../shared/types";
 import { readSse } from "./sse";
 import type { OpenAITool } from "../tools/registry";
 
+export type OpenAIMessageContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
+
+// `user` content may be a string or an array of parts so a vision endpoint can
+// read an image (e.g. a screenshot the agent just took). Tool/system/assistant
+// content stays a string everywhere the provider requires it.
 export type OpenAIMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | OpenAIMessageContentPart[] }
   | { role: "assistant"; content: string | null; tool_calls?: OpenAIToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 

@@ -62,6 +62,7 @@ async function runScenario(opts: {
   turns: Turn[];
   settings?: Partial<Settings>;
   approve?: boolean;
+  screenshot?: boolean;
 }): Promise<Captured> {
   const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", ...opts.settings };
   const capture: Captured = {
@@ -112,6 +113,9 @@ async function runScenario(opts: {
     }
     if (method === "tabs.url") {
       return { url: "https://example.com/" } as unknown;
+    }
+    if (opts.screenshot && method === "page.screenshot") {
+      return { dataUrl: "data:image/png;base64,AAAA", tabId: 1 } as unknown;
     }
     // Default: an empty object.
     return {} as unknown;
@@ -366,6 +370,42 @@ await check("the spend cap is a no-op when unset, so a run runs to completion", 
   });
   assert.equal(capture.finalRun?.toolCalls, 6, "all six steps ran");
   assert.equal(capture.finalRun?.status, "done");
+});
+
+// Vision: when on, a screenshot tool's image rides on the NEXT model call as a
+// user content-array part. Driven through a real loop so we assert it actually
+// reaches the provider request body, not just the wire builder.
+function screenshotTurns(): Turn[] {
+  return [
+    { calls: [{ name: "page_screenshot", args: {} }] },
+    { text: "I can see the page now.", finish: "stop" }
+  ];
+}
+
+await check("a screenshot reaches the next model call when vision is on", async () => {
+  const capture = await runScenario({
+    chatId: "chat-vision", text: "Screenshot and read it",
+    settings: { vision: true }, screenshot: true,
+    turns: screenshotTurns()
+  });
+  assert.equal(capture.finalRun?.toolCalls, 1, "the screenshot tool ran");
+  // The second model call must carry the image part, not just text.
+  const imageCall = capture.fetchBodies.find((m) =>
+    JSON.stringify(m.messages ?? []).includes("image_url")
+  );
+  assert.ok(imageCall, "an image_url content part reached a model request");
+  assert.ok(JSON.stringify(imageCall?.messages ?? []).includes("data:image/png;base64,AAAA"));
+});
+
+await check("no image reaches the model when vision is off", async () => {
+  const capture = await runScenario({
+    chatId: "chat-vision-off", text: "Screenshot, text only",
+    settings: { vision: false }, screenshot: true,
+    turns: screenshotTurns()
+  });
+  assert.equal(capture.finalRun?.toolCalls, 1);
+  const anyImage = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("image_url"));
+  assert.equal(anyImage, false, "vision off keeps the wire text-only");
 });
 
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);

@@ -147,7 +147,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 245 checks across 22 suites
+npm test             # 247 checks across 22 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 ```
 
@@ -184,6 +184,6 @@ src/
 - **Synthetic events are `isTrusted: false`.** Sites that check this need the CDP tier (P7).
 - **File inputs** cannot be set from a content script. P7 uses `DOM.setFileInputFiles`.
 - **`page_eval` is deliberately absent.** Extension CSP forbids `eval`, so arbitrary page JS needs CDP `Runtime.evaluate`.
-- **Screenshots are for you, not the model.** The model is told this and reasons with the snapshot instead.
+- **Screenshots are for you, not the model — unless you turn on vision.** By default the model reasons with the text snapshot. Settings ▸ “Show screenshots to the model” attaches a screenshot tool's image to the next model call so a vision endpoint can see it (one step of extra tokens).
 - **API keys are stored unencrypted** in this profile's IndexedDB.
 - **Cost is estimated, not billed.** Token usage is recorded per run and priced in the panel from your Settings cost-per-million-token figures (or left at “free” if you don’t set them); there is no provider-side billing.

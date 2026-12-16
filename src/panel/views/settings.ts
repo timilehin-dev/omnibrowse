@@ -206,6 +206,15 @@ export class SettingsView {
       this.draft.progressNudge = progressNudge.checked;
     });
 
+    const vision = h("input", {
+      type: "checkbox",
+      id: "vision",
+      checked: this.draft.vision === true
+    });
+    vision.addEventListener("change", () => {
+      this.draft.vision = vision.checked;
+    });
+
     const fallbacksInput = h("textarea", {
       rows: 3,
       id: "fallbacks",
@@ -291,6 +300,12 @@ export class SettingsView {
             "Progress checks",
             h("label", { class: "check-label" }, progressNudge, h("span", { text: "Ask the agent to restate the goal and its position every few steps" })),
             "Every 6 steps the agent restates the goal, what it has done, and what remains — then continues or re-plans. Kills the long-run drift where a task quietly solves a different problem than the one it started."
+          ),
+
+          this.field(
+            "Show screenshots to the model",
+            h("label", { class: "check-label" }, vision, h("span", { text: "Attach screenshot tool results to the next model call so a vision model can see them" })),
+            "Off by default: the agent reasons with the text snapshot. Turn it on when your endpoint is vision-capable and a page needs a real image (charts, layout, captchas). The image costs tokens for one step."
           ),
 
           this.field(

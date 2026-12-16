@@ -98,6 +98,8 @@ export type Settings = {
   knowledgeNudge: boolean;
   /** Periodic progress check: every few steps the model restates goal and position, which kills long-run drift. */
   progressNudge: boolean;
+  /** When a screenshot tool runs, attach its image to the next model call so a vision-capable endpoint can actually see it. Off = text-only reasoning. */
+  vision: boolean;
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
   fallbacks: Array<{ baseUrl: string; apiKey: string; model: string }>;
   /** Remote MCP servers whose tools are registered for every run. */
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   parallelToolCalls: true,
   knowledgeNudge: true,
   progressNudge: true,
+  vision: false,
   fallbacks: [],
   mcpServers: [],
   costPerMTokIn: 0,
