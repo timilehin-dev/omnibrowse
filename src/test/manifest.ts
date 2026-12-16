@@ -25,12 +25,21 @@ function listFiles(root: string, ext: string): string[] {
   return out;
 }
 
-const manifest = JSON.parse(readFileSync("src/manifest.json", "utf8")) as { permissions: string[] };
+const manifest = JSON.parse(readFileSync("src/manifest.json", "utf8")) as { permissions: string[]; description: string };
 const src = listFiles("src", ".ts")
   .map((path) => readFileSync(path, "utf8"))
   .join("\n");
 
 console.log("\nmanifest audit");
+
+// The Web Store short description is the manifest `description` and is capped at
+// 132 characters by Chrome. A manifest whose description grows past that fails
+// the store upload, so pin the limit here rather than discovering it at release.
+await check("the manifest description fits the 132-char Web Store limit", () => {
+  const description = String(manifest.description ?? "");
+  assert.ok(description.length > 0, "the manifest has a description");
+  assert.ok(description.length <= 132, `description is ${description.length} chars, over the 132 limit`);
+});
 
 // The four permissions that had no chrome.<ns> usage anywhere in src. They must
 // stay out of the full manifest so a future feature cannot silently reintroduce
