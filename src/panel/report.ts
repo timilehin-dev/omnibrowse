@@ -1,4 +1,5 @@
 import type { Message, Run, Settings } from "../shared/types";
+import { redactSecrets } from "../lib/redact";
 import { estimateCost, formatCost, spendCap } from "../lib/cost";
 
 /**
@@ -20,7 +21,7 @@ export function runMessagesFor(run: Run, messages: Message[]): Message[] {
 }
 
 function esc(value: unknown): string {
-  return String(value ?? "")
+  return redactSecrets(String(value ?? ""))
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

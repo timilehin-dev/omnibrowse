@@ -13,11 +13,14 @@ import type {
   ToolPart
 } from "../shared/types";
 import { DEFAULT_SETTINGS } from "../shared/types";
-import { chatStore, db, settingsStore } from "../lib/db";
+import { chatStore, db, runStore, settingsStore } from "../lib/db";
 import { busRequest, isBusEnvelope, publish, type HostEvent } from "../shared/bus";
 import { rpc } from "./rpc";
 
-export type View = "chat" | "history" | "settings" | "jobs";
+export type View = "chat" | "history" | "settings" | "jobs" | "ledger" | "clippings" | "rules";
+
+/** Runtime state belongs to a chat, not to the panel: background chats keep working. */
+export type ChatRuntime = { status: AgentStatus; run: Run | null; sending: boolean };
 
 export type State = {
   ready: boolean;
@@ -36,6 +39,7 @@ export type State = {
   jobs: Job[];
   tasks: Task[];
   hostError: string | null;
+  chatStates: Record<string, ChatRuntime>;
 };
 
 let state: State = {
@@ -54,7 +58,8 @@ let state: State = {
   sending: false,
   jobs: [],
   tasks: [],
-  hostError: null
+  hostError: null,
+  chatStates: {}
 };
 
 const listeners = new Set<() => void>();
@@ -62,6 +67,21 @@ const listeners = new Set<() => void>();
 function set(patch: Partial<State>): void {
   state = { ...state, ...patch };
   for (const listener of listeners) listener();
+}
+
+function patchChat(chatId: string, patch: Partial<ChatRuntime>): void {
+  const previous = state.chatStates[chatId] ?? { status: "idle" as AgentStatus, run: null, sending: false };
+  const next = { ...previous, ...patch };
+  const chatStates = { ...state.chatStates, [chatId]: next };
+  if (chatId === state.activeChatId) {
+    set({ chatStates, status: next.status, run: next.run, sending: next.sending });
+  } else {
+    set({ chatStates });
+  }
+}
+
+function activeBusy(): boolean {
+  return state.sending || state.status !== "idle";
 }
 
 export const store = {
@@ -88,7 +108,7 @@ function upsertMessage(message: Message): void {
 
 function appendDelta(messageId: string, chunk: string): void {
   if (!state.messages.some((message) => message.id === messageId)) {
-    scheduleReload();
+    if (activeBusy()) scheduleReload();
     return;
   }
   set({
@@ -105,7 +125,7 @@ function appendDelta(messageId: string, chunk: string): void {
 
 function replacePart(messageId: string, part: ToolPart): void {
   if (!state.messages.some((message) => message.id === messageId)) {
-    scheduleReload();
+    if (activeBusy()) scheduleReload();
     return;
   }
   set({
@@ -153,7 +173,7 @@ function scheduleReload(): void {
 function onHostEvent(event: HostEvent): void {
   switch (event.type) {
     case "message":
-      upsertMessage(event.message);
+      if (event.message.chatId === state.activeChatId) upsertMessage(event.message);
       break;
     case "delta":
       appendDelta(event.messageId, event.chunk);
@@ -162,13 +182,16 @@ function onHostEvent(event: HostEvent): void {
       replacePart(event.messageId, event.part);
       break;
     case "status":
-      set({ status: event.status, ...(event.status === "idle" ? { sending: false } : {}) });
+      patchChat(event.chatId, { status: event.status, ...(event.status === "idle" ? { sending: false } : {}) });
       break;
     case "notice":
       notice(event.text);
       break;
     case "run":
-      set({ run: event.run, ...(event.run.status !== "running" ? { sending: false } : {}) });
+      patchChat(event.run.chatId, {
+        run: event.run,
+        ...(event.run.status !== "running" ? { sending: false } : {})
+      });
       break;
     case "approval":
       set({ approval: event.request });
@@ -231,6 +254,16 @@ export const actions = {
     await refreshMeta();
     const first = chats[0];
     if (first) await actions.openChat(first.id);
+
+    // A keyboard shortcut can ask for a fresh desk while the panel was closed.
+    // The service worker leaves a one-shot marker in session storage.
+    if (chrome.storage?.session) {
+      const pending = await chrome.storage.session.get("pendingNewTask");
+      if (pending?.pendingNewTask) {
+        await chrome.storage.session.remove("pendingNewTask");
+        actions.newChat();
+      }
+    }
   },
 
   setView(view: View): void {
@@ -239,20 +272,42 @@ export const actions = {
   },
 
   newChat(): void {
-    set({ view: "chat", activeChatId: null, messages: [], run: null, notice: null });
+    set({ view: "chat", activeChatId: null, messages: [], run: null, status: "idle", sending: false, notice: null });
   },
 
   async openChat(chatId: string): Promise<void> {
     const messages = await chatStore.messages(chatId);
-    set({ view: "chat", activeChatId: chatId, messages, notice: null });
+    let runtime = state.chatStates[chatId];
+    if (!runtime) {
+      const runs = await runStore.byChat(chatId).catch(() => [] as Run[]);
+      const latest = runs.sort((a, b) => b.startedAt - a.startedAt)[0];
+      runtime = {
+        status: latest?.status === "running" ? "thinking" : "idle",
+        run: latest ?? null,
+        sending: false
+      };
+    }
+    set({
+      view: "chat",
+      activeChatId: chatId,
+      messages,
+      notice: null,
+      chatStates: { ...state.chatStates, [chatId]: runtime },
+      status: runtime.status,
+      run: runtime.run,
+      sending: runtime.sending
+    });
   },
 
   async deleteChat(chatId: string): Promise<void> {
     await chatStore.remove(chatId);
     const isActive = state.activeChatId === chatId;
+    const chatStates = { ...state.chatStates };
+    delete chatStates[chatId];
     set({
       chats: await chatStore.list(),
-      ...(isActive ? { activeChatId: null, messages: [], run: null } : {})
+      chatStates,
+      ...(isActive ? { activeChatId: null, messages: [], run: null, status: "idle", sending: false } : {})
     });
   },
 
@@ -260,6 +315,7 @@ export const actions = {
     const chat = await chatStore.get(chatId);
     if (!chat || !title.trim()) return;
     chat.title = title.trim();
+    chat.titleLocked = true;
     chat.updatedAt = Date.now();
     await chatStore.save(chat);
     await refreshChats();
@@ -275,7 +331,7 @@ export const actions = {
 
   async send(text: string): Promise<void> {
     const trimmed = text.trim();
-    if (!trimmed || state.sending || state.status !== "idle") return;
+    if (!trimmed || activeBusy()) return;
 
     let chatId = state.activeChatId;
     if (!chatId) {
@@ -294,12 +350,13 @@ export const actions = {
       set({ activeChatId: chat.id, messages: [], chats: [chat, ...state.chats] });
     }
 
-    set({ sending: true, notice: null });
+    patchChat(chatId, { sending: true, status: "thinking" });
+    set({ notice: null });
     try {
       await ensureHost();
       await publish(busRequest({ kind: "run.start", chatId, text: trimmed, source: "panel" }));
     } catch (error) {
-      set({ sending: false });
+      patchChat(chatId, { sending: false, status: "idle" });
       const message = error instanceof Error ? error.message : String(error);
       notice(message);
       throw new Error(message);

@@ -22,7 +22,7 @@ The full surface is implemented: **78 tools** across 14 groups.
 - **Interface (P8)** — Jobs view (schedules + tasks), artifacts browser, onboarding, export/import, cost accounting.
 - **Perception, action, loop hardening (P0–P3)** — as before: adaptive clicking, verified typing, per-step tool groups, approval gates, history.
 
-The full intended surface is catalogued in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+The full intended surface is catalogued in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md). The redesigned sidebar Agentic Desk, and the honest answer to the agent's own limitations list, are in [`docs/DESK.md`](docs/DESK.md). The redesigned sidebar Agentic Desk, and the honest answer to the agent's own limitations list, are in [`docs/DESK.md`](docs/DESK.md).
 
 The agent loop runs in the **offscreen host**, not the panel. The panel is a view that publishes `run.start` requests; the host owns every `AgentSession`, so runs, schedules and detached tasks keep going with the panel closed. If a host is ever lost, the transcript is durable: reopening the chat and sending a follow-up resumes from the recorded state, and an interrupted tool's outcome is surfaced to the model as *unknown — re-observe*.
 
@@ -78,7 +78,7 @@ Open **Settings** in the panel.
 
 ## The core tools
 
-These 18 are the default-mounted perception and action tools. The full surface is **78 tools across 14 groups** — schedules, detached tasks, memory, skills, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+These 18 are the default-mounted perception and action tools. The full surface is **88 tools across 14 groups** — schedules, event triggers, detached tasks, memory, skills, document ingestion and web search, audit, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
 
 | Tool | Effect | What it is for |
 |---|---|---|
@@ -147,7 +147,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 304 checks across 27 suites
+npm test             # 407 checks across 40 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 ```
 
@@ -169,10 +169,12 @@ src/
   panel/        main.ts, store.ts, dom.ts, markdown.ts, views/, components/
   shared/       types.ts, bus.ts (host↔panel events), protocol.ts
   lib/          db.ts (IndexedDB), text.ts, url.ts, cron.ts
-  test/         27 suites — smoke, dom, spine, safety, hermes, skills, skills-seed, compaction,
-                context-engine, providers, mcp, sandbox, sandbox-runner, memory,
-                pipeline, memory-db, store-db, broker, loop, planner, csv, fanout, report, cdp,
-                manifest, panel, execution
+  test/         40 suites — smoke, resilience, provenance, diagnostics, documents, attachments,
+                title, navigation, document-tools, triggers, markdown, dom, spine, safety,
+                hermes, skills, skills-seed, compaction, context-engine, providers, mcp,
+                sandbox, sandbox-runner, memory, pipeline, memory-db, store-db, forget, broker,
+                loop, planner, checkpoint, csv, fanout, report, cdp, manifest, panel, multichat,
+                execution
 ```
 
 ---

@@ -100,10 +100,10 @@ Today the extension exposes **77 tools**. This document lists roughly **110 capa
 
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
-| Read, set, delete cookies | `cookies` | `cookie_*` | ⬜ |
-| localStorage / sessionStorage | Content script | `storage_local` | ⬜ |
+| Read, set, delete cookies | `cookies` | `cookie_*` | ✅ |
+| localStorage / sessionStorage | Content script | `storage_local` | ✅ |
 | IndexedDB read | Content script | `storage_idb` | ⬜ |
-| Clear site data | `browsingData` | `site_clear` | ⬜ |
+| Clear site data | `browsingData` | `site_clear` | ✅ |
 | "Am I logged in?" | Cookies + page heuristics | — | ⬜ |
 | OAuth for third-party APIs | `identity.launchWebAuthFlow` | `oauth_connect` | ⬜ |
 
@@ -112,13 +112,16 @@ Today the extension exposes **77 tools**. This document lists roughly **110 capa
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
 | List, start, cancel downloads | `downloads` | `download_*` | ✅ |
-| Save page as MHTML | `pageCapture.saveAsMHTML` | `page_save` | ⬜ |
+| Save page as MHTML | `pageCapture.saveAsMHTML` | `page_save` | ✅ |
 | Save agent data as a file | UTF-8 → data-URL → `downloads.start` | `data_save` | ✅ |
-| Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | ⬜ |
-| Local workspace files | File System Access API in the panel | `workspace_*` | ⬜ |
-| Attach a file to the conversation | File input + IndexedDB | — | ⬜ |
-| Artifact store for oversized tool output | IndexedDB | `artifact_get` | 🟡 |
-| Export transcript or artifacts | Blob download | `export` | ⬜ |
+| Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | 🟡 |
+| Local workspace files | File System Access API in the panel | `workspace_*` | 🟡 |
+| Attach a document to the conversation | User-gesture file input + IndexedDB artifact | panel Attach | ✅ |
+| Ingest txt, md, csv, json, docx, xlsx, pdf | Dependency-free parsers + ZIP/DEFLATE + bounded PDF text extraction | `document_read` | ✅ |
+| Find documents on the open web | Public search endpoint, parsed results | `web_search` | ✅ |
+| Download and read a document from a URL | Bounded service-worker fetch + site policy + artifact store | `document_fetch` | ✅ |
+| Artifact store for oversized tool output | IndexedDB | `artifact_get` | ✅ |
+| Export transcript or artifacts | Blob download | `export` | ✅ |
 | Share a run as a standalone HTML report | Pure report builder + Blob download | panel “Export report” | ✅ |
 
 ## 8. Time and autonomy
@@ -127,30 +130,31 @@ This is the group that turns a chat panel into an agent.
 
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
-| One-off scheduled task | `alarms.create({when})` | `schedule_create` | ⬜ |
-| Recurring cron schedule | `alarms` + own 5-field cron engine | `schedule_create` | ⬜ |
-| Fixed interval | `alarms.create({periodInMinutes})` | `schedule_create` | ⬜ |
-| Catch up on runs missed while the browser was closed | `onStartup` + last-run comparison | — | ⬜ |
-| Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ⬜ |
-| Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ⬜ |
-| Parallel sub-goal split, results merged | N detached background runs, width from settings (default 2, ceiling 8) | `task_fanout` | ✅ |
-| Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ⬜ |
+| One-off scheduled task | `alarms.create({when})` | `schedule_create` | ✅ |
+| Recurring cron schedule | `alarms` + own 5-field cron engine | `schedule_create` | ✅ |
+| Fixed interval | `alarms.create({periodInMinutes})` | `schedule_create` | ✅ |
+| Catch up on runs missed while the browser was closed | `onStartup` + last-run comparison | — | ✅ |
+| Long-running run that survives closing the panel | Offscreen document hosts the loop | `task_create` | ✅ |
+| Task tree, subagents, parent/child results | Journal + `parentRunId` | `task_*` | ✅ |
+| Parallel sub-goal split, results merged | N durable queued detached runs, concurrency from settings (default 2, ceiling 8), no sub-goal dropped | `task_fanout` | ✅ |
+| Pause, resume, cancel a task | Journal + `AbortController` | `task_cancel` | ✅ |
+| Resume an interrupted run after a host restart | Redacted per-step checkpoint + transcript re-seed + plan revision | host `resumePendingRuns` | ✅ |
 | Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection + one-time plan nudge | `plan` | ✅ |
-| Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ⬜ |
-| Watch a page and act on change | Content observer + alarms | `page_watch` | ⬜ |
+| Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ✅ |
+| Watch a page and act on change | Content observer + alarms | `page_watch` | ⬜ — event triggers cover navigation/bookmark/idle, not in-page mutations |
 | Conditional trigger: wait for a selector, then act | Content script + job | `trigger_*` | ⬜ |
-| Desktop notification on completion | `notifications` | `notify` | ⬜ |
+| Desktop notification on completion | `notifications` | `notify` | ✅ |
 
 ## 9. Memory
 
 | Capability | Mechanism | Tool | Status |
 |---|---|---|---|
-| Write and search long-term facts | IndexedDB + BM25 | `memory_write` / `memory_search` | ⬜ |
-| Site-scoped memory | Scope key = hostname | `memory_write` | ⬜ |
-| Automatic extraction after a run | Cheap model call + review card | — | ⬜ |
+| Write and search long-term facts | IndexedDB + BM25 | `memory_write` / `memory_search` | ✅ |
+| Site-scoped memory | Scope key = hostname | `memory_write` | ✅ |
+| Automatic extraction after a run | Cheap model call + review card | — | ✅ |
 | Consolidation and decay | Scheduled maintenance job | — | ⬜ |
-| Semantic retrieval | `/embeddings` + cosine | `memory_search` | ⬜ |
-| Review and delete memories | Chat cards | `memory_list` | ⬜ |
+| Semantic retrieval | `/embeddings` + cosine | `memory_search` | 🟡 |
+| Review and delete memories | Chat cards | `memory_list` | ✅ |
 
 ## 10. Skills
 
@@ -161,8 +165,8 @@ This is the group that turns a chat panel into an agent.
 | Distil a skill from a successful run | Trace summarisation | `skill_learn` | ✅ |
 | Parameterised skills | Frontmatter `params` | `skill_run` | ✅ |
 | Starter skill kit on first run | 7 built-in procedures, idempotent kv-marker seed | host boot | ✅ |
-| Sandboxed skill code | `sandbox` page + proxied tools | — | ⬜ |
-| Versioning and success statistics | IndexedDB | — | ⬜ |
+| Sandboxed skill code | `sandbox` page + proxied tools | — | ✅ |
+| Versioning and success statistics | IndexedDB | — | ✅ |
 
 ## 11. Model layer
 
@@ -172,13 +176,13 @@ This is the group that turns a chat panel into an agent.
 | Native tool calling | `tools` / `tool_calls` | ✅ |
 | Text-protocol fallback for models without tools | Prompt + fenced JSON | ✅ |
 | Automatic capability detection | Lazy fallback on rejection | 🟡 |
-| Multiple provider profiles | Settings | ⬜ |
-| Model routing: cheap model for extraction, strong model for planning | Per-task model id | ⬜ |
+| Multiple provider profiles | Settings | ⬜ — fallbacks exist, named profiles do not |
+| Model routing: cheap model for extraction, strong model for planning | Per-task model id | ✅ |
 | Vision input for screenshots | `image_url` content parts + token cost note | `settings.vision` | ✅ |
-| Embeddings | `/embeddings` | ⬜ |
+| Embeddings | `/embeddings` | 🟡 |
 | Reasoning-model adaptation (no `system`, no `tools`) | Request reshaping | 🟡 |
 | Token and cost accounting | Usage + price table | 🟡 |
-| Prompt caching | Provider-specific headers | ⬜ |
+| Prompt caching | Provider-specific headers | ✅ |
 | Structured output / JSON mode | `response_format` | ⬜ |
 
 ## 12. Interface
@@ -190,12 +194,12 @@ This is the group that turns a chat panel into an agent.
 | Approval cards | Panel | ✅ |
 | History: browse, search, rename, pin, delete | Panel + IndexedDB | ✅ |
 | Settings | Panel | ✅ |
-| Artifact viewer | Panel | ⬜ |
-| Job and schedule cards | Panel | ⬜ |
-| Memory and skill inspector | Panel | ⬜ |
-| Onboarding and permission education | Panel | ⬜ |
-| Keyboard shortcuts | `commands` | ⬜ |
-| Omnibox entry point | `omnibox` | ⬜ |
+| Artifact viewer | Panel | ✅ |
+| Job and schedule cards | Panel | ✅ |
+| Memory and skill inspector | Panel | ✅ |
+| Onboarding and permission education | Panel | ✅ |
+| Keyboard shortcuts | `commands` | ✅ |
+| Omnibox entry point | `omnibox` | ✅ |
 | Context-menu entry | `contextMenus` | 🟡 |
 
 ## 13. Safety and governance
@@ -204,13 +208,13 @@ This is the group that turns a chat panel into an agent.
 |---|---|---|
 | Approval gate for irreversible actions | Policy engine | ✅ |
 | Per-site allow / ask / block | Site policy store + service-worker gate before every capability | ✅ |
-| Exfiltration guard for page-derived data | Outbound-channel gating for unattended runs (heuristic — no string provenance tracking) | 🟡 |
+| Exfiltration guard for page-derived data | Per-run normalised fingerprints of page text; same-host reuse allowed, cross-host/outbound blocked or approved, sandbox parity | ✅ |
 | Prompt-injection delimiting | System prompt + data framing | 🟡 |
-| Secret redaction in logs and artifacts | Pattern scrubber | ⬜ |
+| Secret redaction in logs and artifacts | Pattern scrubber | ✅ |
 | Kill switch | Stop button | ✅ |
 | Step budget | Loop guard | ✅ |
-| Cost budget | Token pricing | ⬜ |
-| Audit log of every action | Journal | 🟡 |
+| Cost budget | Token pricing | ✅ |
+| Audit log of every action | Journal | ✅ |
 | Circuit breaker for failing schedules | Consecutive-failure limit → auto-pause + notification | ✅ |
 
 ## 14. Operations
@@ -219,12 +223,13 @@ This is the group that turns a chat panel into an agent.
 |---|---|---|
 | Build, typecheck, test | esbuild + tsc + Node suites | ✅ |
 | Watch mode | esbuild context | ✅ |
-| Crash-safe resume | Journal + "outcome unknown" | 🟡 |
-| Schema migrations | IndexedDB versioning | ⬜ |
-| Import / export all data | JSON blob | ✅ |
+| Crash-safe resume across host restart | Redacted per-step checkpoint + transcript re-seed + plan revision | ✅ |
+| Schema migrations | IndexedDB versioning | ✅ |
+| Import / export all data | JSON blob (includes standing docs and plans, excludes the API key) | ✅ |
+| Forget one site | Scoped deletion of policies, memories, pending suggestions and document mentions | `site_forget` | ✅ |
 | Erase all data, keeping provider settings | `db.clear` per store + restore settings row | settings “Your data” | ✅ |
-| Opt-in telemetry | — | ⬜ |
-| Store build with reduced permissions | Second manifest | ⬜ |
+| Opt-in telemetry | — | ⬜ — deliberately absent; local-first product decision |
+| Store build with reduced permissions | Second manifest | ✅ |
 
 ---
 

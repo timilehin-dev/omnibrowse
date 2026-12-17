@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 class DomNode {
   children: DomNode[] = [];
@@ -55,6 +56,16 @@ class DomNode {
     if (!this.parent) return;
     this.parent.children = this.parent.children.filter((child) => child !== this);
     this.parent = null;
+  }
+
+  get firstChild(): DomNode | null {
+    return this.children[0] ?? null;
+  }
+
+  removeChild(child: DomNode): DomNode {
+    this.children = this.children.filter((entry) => entry !== child);
+    if (child.parent === this) child.parent = null;
+    return child;
   }
 
   get textContent(): string {
@@ -167,6 +178,7 @@ Object.assign(globalThis, {
 const { renderMarkdown } = await import("../panel/markdown");
 const { ChatView } = await import("../panel/views/chat");
 const { HistoryView } = await import("../panel/views/history");
+const { LedgerView, buildLedgerSections, scopeLabel } = await import("../panel/views/ledger");
 const { SettingsView } = await import("../panel/views/settings");
 const { DEFAULT_SETTINGS } = await import("../shared/types");
 
@@ -513,6 +525,121 @@ check("shows an empty state with no chats", () => {
   assert.match(view.root.textContent ?? "", /No chats yet/);
 });
 
+check("history rows use compact glyph actions, not overflowing text buttons", () => {
+  const view = new HistoryView();
+  view.update({
+    ...baseState,
+    view: "history",
+    activeChatId: "c1",
+    chats: [
+      { id: "c1", title: "Pricing check", createdAt: 0, updatedAt: Date.now(), pinned: false, archived: false, messageCount: 4 },
+      { id: "c2", title: "Find and download a public document online and read it", createdAt: 0, updatedAt: Date.now() - 86_400_000, pinned: false, archived: false, messageCount: 9 },
+      { id: "c3", title: "Pinned task", createdAt: 0, updatedAt: Date.now() - 3 * 86_400_000, pinned: true, archived: false, messageCount: 2 }
+    ]
+  });
+  const text = view.root.textContent ?? "";
+  assert.doesNotMatch(text, /\bEdit\b/, "no wide Edit text button");
+  assert.doesNotMatch(text, /\bDel\b/, "no wide Del text button");
+  const buttons = collectButtons(view.root);
+  const labels = buttons.map((button) => button.getAttribute("aria-label") ?? "").join("|");
+  for (const action of ["Rename", "Pin", "Delete"]) assert.match(labels, new RegExp(action));
+  assert.equal(countByClass(view.root, "act-btn") >= 6, true, "compact action buttons rendered");
+  assert.equal(countByClass(view.root, "history-group-title"), 3, "pinned, today and yesterday groups");
+  assert.match(text, /Pinned/);
+  assert.match(text, /Today/);
+  assert.match(text, /Yesterday/);
+  assert.equal(countByClass(view.root, "active"), 1, "the open chat is highlighted");
+});
+
+check("history shows a count and a clear-search control", () => {
+  const view = new HistoryView();
+  view.update({
+    ...baseState,
+    view: "history",
+    chats: [
+      { id: "c1", title: "Pricing check", createdAt: 0, updatedAt: Date.now(), pinned: false, archived: false, messageCount: 4 }
+    ]
+  });
+  assert.match(view.root.textContent ?? "", /1 chat\b/);
+  assert.equal(countByClass(view.root, "search-clear"), 1, "clear-search button exists");
+  assert.equal(countByClass(view.root, "view-head"), 1, "history has a proper header");
+});
+
+console.log("\nledger view");
+
+check("ledger sections are grouped, sorted and drop empty groups", () => {
+  const now = Date.now();
+  const sections = buildLedgerSections({
+    memories: [
+      { id: "m1", kind: "preference", text: "Prefers compact replies", tags: [], scope: "global", strength: 0.4, createdAt: now - 1000, lastUsedAt: now - 500 },
+      { id: "m2", kind: "fact", text: "Example uses SSO", tags: [], scope: "site:example.com", strength: 0.9, createdAt: now - 2000, lastUsedAt: now - 2000 }
+    ],
+    skills: [
+      { id: "s1", name: "Price scan", description: "Compare prices", whenToUse: "", params: [], body: "", version: 1, tags: [], createdAt: now, updatedAt: now, uses: 3 }
+    ],
+    jobs: [
+      { id: "j1", name: "Paused digest", prompt: "p", schedule: { kind: "interval", everyMs: 60000 }, timezone: "UTC", enabled: false, catchUp: "skip", chatId: "c", createdAt: now, updatedAt: now, runCount: 0, failureCount: 0 },
+      { id: "j2", name: "Morning digest", prompt: "p", schedule: { kind: "interval", everyMs: 60000 }, timezone: "UTC", enabled: true, catchUp: "skip", chatId: "c", createdAt: now, updatedAt: now, runCount: 1, failureCount: 0, lastStatus: "done", nextRunAt: now + 60000 }
+    ],
+    audit: [
+      { id: "a1", at: now, kind: "tool", name: "tab_list", detail: "ok", ok: true },
+      { id: "a2", at: now - 1000, kind: "tool", name: "page_click", detail: "stale ref", ok: false }
+    ]
+  });
+  assert.deepEqual(sections.map((section) => section.key), ["memories", "skills", "schedules", "recent"]);
+  assert.equal(sections[0]?.items[0]?.label, "Example uses SSO", "strongest memory first");
+  assert.equal(sections[0]?.items[0]?.chip, "example.com", "site scope is shortened to the host");
+  assert.equal(sections[0]?.items[1]?.chip, "global");
+  assert.equal(sections[2]?.items[0]?.label, "Morning digest", "enabled schedules first");
+  assert.equal(sections[2]?.items[0]?.tone, "on");
+  assert.equal(sections[2]?.items[1]?.tone, "off");
+  assert.equal(sections[3]?.items[0]?.tone, "ok");
+  assert.equal(sections[3]?.items[1]?.tone, "fail");
+  assert.deepEqual(buildLedgerSections({ memories: [], skills: [], jobs: [], audit: [] }), [], "empty groups are hidden");
+  assert.equal(scopeLabel("project:travel"), "project travel");
+});
+
+check("the ledger view is compact, capped and expandable", () => {
+  const now = Date.now();
+  const view = new LedgerView();
+  const internal = view as unknown as {
+    data: unknown;
+    render(): void;
+  };
+  internal.data = {
+    memories: Array.from({ length: 6 }, (_, index) => ({
+      id: `m${index}`, kind: "fact", text: `Memory ${index}`, tags: [], scope: "global",
+      strength: 1 - index / 10, createdAt: now, lastUsedAt: now
+    })),
+    skills: [],
+    jobs: [],
+    audit: []
+  };
+  internal.render();
+  assert.equal(countByClass(view.root, "desk-card"), 0, "no bulky card per section");
+  assert.equal(countByClass(view.root, "ledger-section"), 1, "empty groups are hidden");
+  assert.equal(countByClass(view.root, "ledger-item"), 5, "rows are capped at five");
+  assert.equal(countByClass(view.root, "ledger-more"), 1, "overflow gets a show-more control");
+  assert.match(view.root.textContent ?? "", /Show 1 more/);
+  assert.match(view.root.textContent ?? "", /6 entries/);
+  const more = collectButtons(view.root).find((button) => button.className.includes("ledger-more"));
+  assert.ok(more, "show-more button exists");
+  more.dispatch("click");
+  assert.equal(countByClass(view.root, "ledger-item"), 6, "expanding reveals all rows");
+  assert.match(view.root.textContent ?? "", /Show less/);
+});
+
+check("ledger styles stay hairline and inline", () => {
+  const css = readFileSync("src/panel/styles.css", "utf8");
+  for (const token of [".ledger-sections", ".ledger-group", ".ledger-item", ".ledger-chip", ".ledger-more", ".ledger-dot"]) {
+    assert.ok(css.includes(token), `missing ${token}`);
+  }
+  assert.equal(css.includes(".ledger-row"), false, "old bulky row style removed");
+  const source = readFileSync("src/panel/views/ledger.ts", "utf8");
+  assert.match(source, /SECTION_LIMIT = 5/, "section cap defined");
+  assert.match(source, /\.filter\(\(section\) => section\.items\.length > 0\)/, "empty sections dropped");
+});
+
 console.log("\nsettings view");
 
 check("builds every field", () => {
@@ -552,6 +679,36 @@ function findByClass(node: DomNode, className: string): DomNode | null {
   }
   return null;
 }
+
+check("the chat view keeps the plan internal and the composer compact", () => {
+  const view = new ChatView();
+  view.update(baseState);
+  assert.equal(countByClass(view.root, "plan-card"), 0, "the plan must not be pinned in the transcript");
+  assert.equal(countByClass(view.root, "composer-hint"), 0, "no token/cost hint row");
+  assert.equal(countByClass(view.root, "attach-icon"), 1, "attachment is a plus button");
+  const box = findByClass(view.root, "composer-box");
+  assert.ok(box, "composer box exists");
+  assert.equal(countByClass(box, "attach-icon"), 1, "the plus button lives inside the input box");
+  assert.equal(countByClass(view.root, "status-pill"), 0, "no status pill next to the input");
+});
+
+check("user messages show file chips instead of raw artifact mentions", () => {
+  const view = new ChatView();
+  view.update({
+    ...baseState,
+    activeChatId: "chat-1",
+    messages: [
+      {
+        id: "m1", chatId: "chat-1", seq: 1, role: "user", createdAt: 1,
+        parts: [{ type: "text", text: "Check this file\n@artifact:12345678-1234-1234-1234-123456789abc (MBA8206 Olajide Timilehin.pdf)" }]
+      }
+    ]
+  } as never);
+  assert.equal(countByClass(view.root, "attachment-chip"), 1);
+  assert.equal(countByClass(view.root, "file-badge"), 1);
+  assert.doesNotMatch(view.root.textContent, /@artifact:/, "raw mention must not be visible");
+  assert.match(view.root.textContent, /MBA8206 Olajide Timilehin\.pdf/);
+});
 
 await new Promise((resolve) => setTimeout(resolve, 50));
 console.log(`\n${passed} panel checks passed${process.exitCode ? " (with failures)" : ""}\n`);

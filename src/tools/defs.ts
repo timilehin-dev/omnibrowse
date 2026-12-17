@@ -19,7 +19,8 @@ export type ToolGroup =
   | "storage"
   | "data"
   | "emulation"
-  | "history";
+  | "history"
+  | "documents";
 
 export type ToolboxAccess = {
   load(group: ToolGroup): void;
@@ -35,6 +36,16 @@ export type ToolboxAccess = {
  */
 export type HostBridge = {
   startTask(input: { goal: string; parentTaskId?: string }): Promise<{ taskId: string; chatId: string }>;
+  /**
+   * Queue several detached runs at once. Every goal gets a durable `queued`
+   * task row immediately; the host starts them as background slots free, so a
+   * fan-out never silently drops sub-goals just because the width is narrow.
+   * Older hosts may lack this — callers should fall back to startTask.
+   */
+  enqueueTasks?(input: {
+    goals: string[];
+    parentTaskId?: string;
+  }): Promise<Array<{ taskId: string; chatId: string }>>;
   cancelTask(taskId: string): Promise<void>;
   getTask(taskId: string): Promise<{ id: string; status: string; result?: string; error?: string } | undefined>;
   /**
@@ -779,7 +790,7 @@ export const TOOLS: ToolDefinition[] = [
 
   {
     name: "tab_new",
-    description: "Open a new tab, optionally at a URL.",
+    description: "Open a new tab, optionally at a URL. Use this for any new page the user did not ask to replace their current tab with.",
     effects: "write",
     approval: "never",
     parameters: {
@@ -850,27 +861,35 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "navigate",
     description:
-      "Navigate the active tab (or a specific tab) to a URL. Use this instead of typing into the address bar. Waits for the page to finish loading.",
+      "Open a URL. By default this opens a NEW tab and leaves the user's current tab untouched — use it for research, lookups, or any task that needs another page. Pass tabId to navigate a specific tab in place, or sameTab: true only when the user explicitly asked to replace the current tab. Use this instead of typing into the address bar. Waits for the page to finish loading.",
     effects: "write",
     approval: "never",
     parameters: {
       type: "object",
       properties: {
         url: { type: "string", description: "Absolute URL, or a domain like example.com." },
-        tabId: tabIdParam
+        tabId: { ...tabIdParam, description: "Navigate this existing tab in place instead of opening a new one." },
+        sameTab: { type: "boolean", description: "Reuse the active tab. Default false: open a new tab and leave the user's page open." }
       },
       required: ["url"]
     },
     handler: async (args, ctx) => {
-      const { tab } = await ctx.rpc<{ tab: TabInfo }>("tabs.navigate", { url: args.url, tabId: args.tabId });
+      const explicitTabId = typeof args.tabId === "number" ? args.tabId : undefined;
+      const reuse = explicitTabId !== undefined || args.sameTab === true;
+      const { tab } = reuse
+        ? await ctx.rpc<{ tab: TabInfo }>("tabs.navigate", { url: args.url, tabId: explicitTabId })
+        : await ctx.rpc<{ tab: TabInfo }>("tabs.create", { url: args.url, active: true });
       const loaded = await waitForComplete(ctx, tab.id);
-      const observed = await observeAfter(ctx, tab.id, 0, `Navigated to ${displayUrl(loaded.url)}.`);
+      const lead = reuse
+        ? `Navigated to ${displayUrl(loaded.url)}.`
+        : `Opened a new tab (${tab.id}) at ${displayUrl(loaded.url)}; the previous tab was left open.`;
+      const observed = await observeAfter(ctx, tab.id, 0, lead);
       const suffix = loaded.complete ? "" : "\nThe page had not finished loading after 12s — treat the content above as partial.";
       return {
         ok: true,
-        summary: `navigated to ${displayUrl(loaded.url)}`,
+        summary: reuse ? `navigated to ${displayUrl(loaded.url)}` : `opened tab ${tab.id} at ${displayUrl(loaded.url)}`,
         content: observed.content + suffix,
-        data: { ...observed.data, complete: loaded.complete }
+        data: { ...observed.data, complete: loaded.complete, newTab: !reuse }
       };
     }
   }

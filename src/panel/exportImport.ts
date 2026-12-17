@@ -10,6 +10,7 @@ import type {
   Skill,
   Task
 } from "../shared/types";
+import type { KvRow } from "../lib/db";
 import { db, SETTINGS_KEY, type StoreName } from "../lib/db";
 
 export const EXPORT_VERSION = 1;
@@ -24,6 +25,8 @@ type ExportData = {
   skills: Skill[];
   sites: SitePolicy[];
   artifacts: Artifact[];
+  /** Standing documents, plans and pending review cards — never provider settings. */
+  kv: KvRow[];
 };
 
 type Envelope = {
@@ -43,7 +46,8 @@ const COLLECTIONS: Array<{ key: RecordKey; store: StoreName; idField: string }> 
   { key: "memories", store: "memories", idField: "id" },
   { key: "skills", store: "skills", idField: "id" },
   { key: "sites", store: "sites", idField: "host" },
-  { key: "artifacts", store: "artifacts", idField: "id" }
+  { key: "artifacts", store: "artifacts", idField: "id" },
+  { key: "kv", store: "kv", idField: "key" }
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,8 +58,14 @@ function stamp(): string {
   return new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
 }
 
-async function gather(): Promise<ExportData> {
-  const [chats, messages, runs, jobs, tasks, memories, skills, sites, artifacts] = await Promise.all([
+/**
+ * Everything the user can legitimately take with them. The `kv` store holds
+ * the standing documents, per-chat plans and pending review cards promised by
+ * the UI and privacy policy — but it also holds the provider settings, whose
+ * API key must never end up in a downloadable file.
+ */
+export async function collectExportData(): Promise<ExportData> {
+  const [chats, messages, runs, jobs, tasks, memories, skills, sites, artifacts, kv] = await Promise.all([
     db.all<Chat>("chats"),
     db.all<Message>("messages"),
     db.all<Run>("runs"),
@@ -64,14 +74,26 @@ async function gather(): Promise<ExportData> {
     db.all<Memory>("memories"),
     db.all<Skill>("skills"),
     db.all<SitePolicy>("sites"),
-    db.all<Artifact>("artifacts")
+    db.all<Artifact>("artifacts"),
+    db.all<KvRow>("kv")
   ]);
 
-  return { chats, messages, runs, jobs, tasks, memories, skills, sites, artifacts };
+  return {
+    chats,
+    messages,
+    runs,
+    jobs,
+    tasks,
+    memories,
+    skills,
+    sites,
+    artifacts,
+    kv: kv.filter((row) => row.key !== SETTINGS_KEY)
+  };
 }
 
 export async function exportAll(): Promise<{ filename: string; bytes: number }> {
-  const data = await gather();
+  const data = await collectExportData();
   const envelope: Envelope = { version: EXPORT_VERSION, exportedAt: new Date().toISOString(), data };
   const json = JSON.stringify(envelope, null, 2);
   const blob = new Blob([json], { type: "application/json" });
@@ -138,6 +160,8 @@ export async function importAll(file: File): Promise<{ imported: number }> {
     }
 
     for (const row of rows as Array<Record<string, unknown>>) {
+      // A hand-edited export must not be able to overwrite the live API key.
+      if (collection.store === "kv" && row.key === SETTINGS_KEY) continue;
       await db.put(collection.store, row);
       imported += 1;
     }

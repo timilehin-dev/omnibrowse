@@ -1,6 +1,9 @@
 import type { AgentStatus, Message, ModelTurn, Part, Run, RunSource, Settings, TabInfo, ToolPart } from "../shared/types";
 import { chatStore, runStore } from "../lib/db";
 import { estimateTokens } from "../lib/text";
+import { parseHeaders } from "../lib/providers-text";
+import { recordAudit } from "./audit";
+import { checkExfiltration, clearProvenance, PAGE_READ_TOOLS, provenanceVerdict, tagPageText } from "./provenance";
 import { describeError } from "../shared/protocol";
 import { ProviderError, streamCompletion, type OpenAIMessage } from "../providers/openai";
 import { streamWithFallback } from "../providers/fallback";
@@ -16,7 +19,8 @@ import {
   toolEffects
 } from "../tools/registry";
 import type { ToolGroup, ToolboxAccess } from "../tools/defs";
-import { buildTranscript, summarizeForTitle, trimHistory } from "./context";
+import { buildTranscript, trimHistory } from "./context";
+import { fallbackTitle } from "./title";
 import {
   summariseRollingSummary,
   summarizeDropped,
@@ -25,7 +29,8 @@ import {
   SUMMARY_SYSTEM_PROMPT,
   summaryUserPrompt
 } from "./compaction";
-import { planBlock, loadPlan } from "./planner";
+import { planBlock, loadPlan, nextPending } from "./planner";
+import { saveCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
 import { buildFreshContext, buildStablePrompt } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
@@ -236,8 +241,10 @@ export class AgentSession {
       this.deps.events.onMessage(userMessage);
 
       const chat = await chatStore.get(chatId);
-      if (chat && chat.messageCount <= 1) {
-        chat.title = summarizeForTitle(text);
+      if (chat && !chat.titleLocked && chat.messageCount <= 1) {
+        // Provisional title until the host asks the model for a concise one
+        // after the first reply; never overwrite a title the user chose.
+        chat.title = fallbackTitle(text);
         await chatStore.save(chat);
       }
 
@@ -257,6 +264,50 @@ export class AgentSession {
     } finally {
       this.running = false;
       this.controller = null;
+      clearProvenance(run.id);
+      void clearCheckpoint(run.id).catch(() => {});
+      this.deps.events.onStatus("idle");
+    }
+  }
+
+  /**
+   * Resume a run that was left `running` when the host died (a browser or
+   * offscreen restart). Re-enters the loop from the persisted transcript —
+   * every committed step and tool result is already in the messages store —
+   * so the last successful tool is not re-executed and the goal is not
+   * re-sent. The checkpoint (if any) is the redacted marker that the run was
+   * in flight; its absence degrades to "resume from the transcript", which is
+   * the same thing.
+   */
+  async resume(run: Run): Promise<void> {
+    if (this.running) throw new Error("A run is already in progress. Stop it first.");
+    const settings = this.deps.getSettings();
+
+    this.running = true;
+    this.controller = new AbortController();
+    run.status = "running";
+    run.endedAt = undefined;
+    run.error = undefined;
+    await runStore.save(run);
+    this.deps.events.onRun(run);
+
+    try {
+      await this.loop(run.chatId, run, settings);
+    } catch (error) {
+      const message = describeError(error);
+      const aborted = this.controller?.signal.aborted ?? false;
+      run.status = aborted ? "cancelled" : "error";
+      run.error = message;
+      run.endedAt = Date.now();
+      await runStore.save(run);
+      this.deps.events.onRun(run);
+      if (!aborted) this.deps.events.onNotice(`Run failed: ${message}`);
+      else this.deps.events.onNotice("Run cancelled.");
+    } finally {
+      this.running = false;
+      this.controller = null;
+      clearProvenance(run.id);
+      void clearCheckpoint(run.id).catch(() => {});
       this.deps.events.onStatus("idle");
     }
   }
@@ -304,9 +355,10 @@ export class AgentSession {
             config: {
               baseUrl: settings.baseUrl,
               apiKey: settings.apiKey,
-              model: settings.model,
+              model: settings.routing?.compaction || settings.model,
               temperature: 0,
-              maxTokens: 400
+              maxTokens: 400,
+              headers: parseHeaders(settings.extraHeaders)
             },
             messages: [
               { role: "system", content: SUMMARY_SYSTEM_PROMPT },
@@ -501,14 +553,16 @@ export class AgentSession {
                 apiKey: settings.apiKey,
                 model: settings.model,
                 temperature: settings.temperature,
-                maxTokens: settings.maxTokens
+                maxTokens: settings.maxTokens,
+                headers: parseHeaders(settings.extraHeaders)
               },
               ...settings.fallbacks.map((fallback) => ({
                 baseUrl: fallback.baseUrl,
                 apiKey: fallback.apiKey || settings.apiKey,
                 model: fallback.model,
                 temperature: settings.temperature,
-                maxTokens: settings.maxTokens
+                maxTokens: settings.maxTokens,
+                headers: parseHeaders(settings.extraHeaders)
               }))
             ],
             messages,
@@ -633,10 +687,35 @@ export class AgentSession {
           return;
         }
 
-        const gate = requiresApproval(part.name, settings, { unattended: run.source !== "panel" });
-        const needsApproval = gate.required || sitePolicy === "ask";
-        const reason =
-          sitePolicy === "ask" && !gate.required
+        const unattended = run.source !== "panel";
+        const provenance = settings.exfiltrationGuard !== false
+          ? checkExfiltration(run.id, part.name, part.args, host)
+          : null;
+        const verdict = provenanceVerdict(provenance, settings, unattended);
+
+        if (verdict === "deny" && provenance) {
+          part.status = "denied";
+          part.finishedAt = Date.now();
+          part.outcome = {
+            ok: false,
+            summary: "blocked by provenance guard",
+            content: `Blocked: page text from ${provenance.sourceHost} would be sent to ${provenance.targetHost} through ${part.name}. Unattended runs may not move page-derived text off its origin. Ask the user to run this in the panel, or change the plan.`,
+            error: "provenance guard"
+          };
+          this.deps.events.onToolUpdate(draft.id, part);
+          await chatStore.update(draft);
+          return;
+        }
+        if (verdict === "notify" && provenance) {
+          this.deps.events.onNotice(`Provenance guard: ${part.name} sends page text from ${provenance.sourceHost} to ${provenance.targetHost}; allowed by Full autonomy.`);
+        }
+
+        const gate = requiresApproval(part.name, settings, { unattended });
+        const provenanceApproval = verdict === "ask";
+        const needsApproval = gate.required || sitePolicy === "ask" || provenanceApproval;
+        const reason = provenanceApproval && provenance
+          ? `Page text from ${provenance.sourceHost} would be sent to ${provenance.targetHost}`
+          : sitePolicy === "ask" && !gate.required
             ? `Site policy asks before automation on ${host}`
             : gate.reason;
 
@@ -687,6 +766,18 @@ export class AgentSession {
 
         this.deps.events.onStatus("acting");
         const outcome = await executeTool(part.name, part.args, toolCtx);
+        if (signal.aborted) throw new Error("Cancelled by the user.");
+
+        if (outcome.ok && PAGE_READ_TOOLS.has(part.name)) {
+          tagPageText(run.id, outcome.content ?? "", host);
+          if (outcome.data) {
+            try {
+              tagPageText(run.id, JSON.stringify(outcome.data), host);
+            } catch {
+              /* non-serialisable data is not page text we can tag */
+            }
+          }
+        }
 
         const streak = outcome.ok ? 0 : (failures.get(part.name) ?? 0) + 1;
         failures.set(part.name, streak);
@@ -701,6 +792,16 @@ export class AgentSession {
         part.outcome = outcome;
         part.finishedAt = Date.now();
         run.toolCalls += 1;
+
+        // Best-effort durable audit record; values are redacted before storage.
+        void recordAudit({
+          kind: "tool",
+          name: part.name,
+          detail: outcome.ok ? outcome.summary || "ok" : outcome.error || outcome.summary || "failed",
+          ok: outcome.ok,
+          runId: run.id,
+          chatId
+        }).catch(() => {});
 
         // Knowledge nudge bookkeeping: consolidation calls reset the meter;
         // quiet stretches eventually trigger one reminder line.
@@ -768,6 +869,25 @@ export class AgentSession {
         }
       }
 
+      if (signal.aborted) throw new Error("Cancelled by the user.");
+
+      // The last successfully-completed tool of this step, for the checkpoint.
+      // Only a completed call is "the last outcome" — a step whose calls all
+      // failed or were denied records no lastOutcome, so a resume re-runs it.
+      let lastOutcome: ToolOutcomeDigest | null = null;
+      for (let index = partsToRun.length - 1; index >= 0; index -= 1) {
+        const part = partsToRun[index];
+        if (part.status === "ok") {
+          lastOutcome = {
+            tool: part.name,
+            ok: true,
+            summary: part.outcome?.summary ?? "ok",
+            callKey: `${part.name}:${JSON.stringify(part.args)}`
+          };
+          break;
+        }
+      }
+
       // --- Roll the finished step into the wire context ------------------
       const wire: OpenAIMessage[] =
         mode === "text"
@@ -797,6 +917,24 @@ export class AgentSession {
             ];
       context.commit(wire);
 
+      // Checkpoint after the step is fully committed (transcript + context are
+      // persisted in the messages store). Best-effort and redacted: a failed
+      // write must not break the loop - it just means this step is not
+      // checkpointed.
+      void saveCheckpoint({
+        runId: run.id,
+        chatId,
+        goal: run.goal,
+        step,
+        planItemId: chatPlan ? nextPending(chatPlan)?.id ?? null : null,
+        lastOutcome,
+        promptTokens: run.promptTokens,
+        completionTokens: run.completionTokens,
+        toolCalls: run.toolCalls,
+        transcriptOffset: 0,
+        updatedAt: 0
+      }).catch(() => {});
+
       // Compaction ladder, in order of cost:
       //  1. prune large tool results in old batches (free, no model call,
       //     keeps more context for the live work);
@@ -817,9 +955,10 @@ export class AgentSession {
                 config: {
                   baseUrl: settings.baseUrl,
                   apiKey: settings.apiKey,
-                  model: settings.model,
+                  model: settings.routing?.compaction || settings.model,
                   temperature: 0,
-                  maxTokens: 400
+                  maxTokens: 400,
+                  headers: parseHeaders(settings.extraHeaders)
                 },
                 messages: [
                   { role: "system", content: SUMMARY_SYSTEM_PROMPT },
@@ -845,9 +984,10 @@ export class AgentSession {
                     config: {
                       baseUrl: settings.baseUrl,
                       apiKey: settings.apiKey,
-                      model: settings.model,
+                      model: settings.routing?.compaction || settings.model,
                       temperature: 0,
-                      maxTokens: 400
+                      maxTokens: 400,
+                      headers: parseHeaders(settings.extraHeaders)
                     },
                     messages: [
                       { role: "system", content: SUMMARY_SYSTEM_PROMPT },

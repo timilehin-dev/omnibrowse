@@ -86,8 +86,21 @@ async function startFanout(
   goals: string[],
   budget: number
 ): Promise<{ started: string[]; rows: Array<{ id: string; status: string; result?: string; error?: string }> }> {
-  // Launch both in parallel; a host cap or missing-host error is caught per
-  // goal so one failed start does not hide the other's id.
+  // A queuing host creates every task row up front and starts them as slots
+  // free — no sub-goal is lost to a narrow width. Older hosts get the legacy
+  // all-at-once path, whose cap failures are reported rather than hidden.
+  if (ctx.host?.enqueueTasks) {
+    const created = await ctx.host.enqueueTasks({ goals, parentTaskId: ctx.run.taskId });
+    const startedIds = created.map((entry) => entry.taskId);
+    const polls = await Promise.all(startedIds.map((id) => pollTask(ctx, id, budget)));
+    const rows = polls.map((view, index) =>
+      view
+        ? { id: view.id, status: view.status, result: view.result, error: view.error }
+        : { id: startedIds[index] ?? "?", status: "queued" }
+    );
+    return { started: startedIds, rows };
+  }
+
   const starts = await Promise.allSettled(goals.map((goal) => startDetached(ctx, goal)));
   const started: string[] = [];
   const rows: Array<{ id: string; status: string; result?: string; error?: string }> = [];
@@ -380,7 +393,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "task_fanout",
     group: "task",
     description:
-      "Split one goal into several independent sub-goals and run them all as detached background runs in parallel, then report every result. Use it when a task is a genuinely parallel whole that does not need the parts to know about each other - \"check these five stores and compare\", \"extract the pricing from several pages\". Each sub-goal must be self-contained: the children cannot see this conversation. The host runs at most the \"Max background runs\" width (default 2, up to 8) at once, so send no more sub-goals than that width - it is a bounded parallel fan-out, not an unbounded burst. Each child obeys the same autonomy and spend rules as any background run.",
+      "Split one goal into several independent sub-goals and run them as detached background runs, then report every result. Use it when a task is a genuinely parallel whole that does not need the parts to know about each other - \"check these five stores and compare\", \"extract the pricing from several pages\". Each sub-goal must be self-contained: the children cannot see this conversation. Send 2 to 8 sub-goals; every one gets a durable queued task and the host starts them as background slots free (at most \"Max background runs\" at once, default 2). Nothing is silently dropped - a narrow width only makes the fan-out take longer. Children still running when the wait budget ends are reported with their task ids so you can poll them with task_wait. Each child obeys the same autonomy and spend rules as any background run.",
     effects: "write",
     approval: "never",
     parameters: {
@@ -392,7 +405,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         goals: {
           type: "array",
-          description: "The self-contained sub-goals to run in parallel, 2 to 8, each a complete instruction a child can act on alone. Send no more than the host's 'Max background runs' setting (default 2), or the extras will not start.",
+          description: "The self-contained sub-goals to run, 2 to 8, each a complete instruction a child can act on alone. All are queued; the host starts up to 'Max background runs' at a time.",
           items: { type: "string", description: "One complete, self-contained instruction." }
         },
         timeoutMs: {
@@ -413,13 +426,13 @@ export const TOOLS: ToolDefinition[] = [
       const goals = (Array.isArray(args.goals) ? args.goals : [])
         .map((entry) => String(entry ?? "").trim())
         .filter(Boolean)
-        .slice(0, width);
+        .slice(0, FANOUT_CEILING);
       if (goals.length < 2) {
         return {
           ok: false,
           summary: "need at least two sub-goals",
           error: "goals must have two or more entries",
-          content: `task_fanout splits one goal into 2 to ${FANOUT_CEILING} self-contained sub-goals that run in parallel. Give at least two complete instructions the children can each act on alone.`
+          content: `task_fanout splits one goal into 2 to ${FANOUT_CEILING} self-contained sub-goals. Give at least two complete instructions the children can each act on alone.`
         };
       }
 
@@ -427,16 +440,27 @@ export const TOOLS: ToolDefinition[] = [
       const { started, rows } = await startFanout(ctx, goals, budget);
 
       if (started.length < goals.length) {
+        // Only an old host without a queue can reach this: the modern host
+        // creates every task row up front. Report exactly what is missing.
+        const missing = goals.slice(started.length);
         return {
           ok: false,
           summary: `started ${started.length} of ${goals.length}`,
           error: "fan-out partially started",
-          content: `Only ${started.length} of ${goals.length} sub-goals could start (the host caps concurrent background runs at ${width}). Started: ${started.join(", ") || "none"}. The rest did not start; retry once a background run frees up, or raise "Max background runs" in Settings.`,
-          data: { started, rows, goal }
+          content:
+            `Only ${started.length} of ${goals.length} sub-goals could start (the host caps concurrent background runs at ${width}). ` +
+            `Not started: ${missing.map((entry) => entry.slice(0, 80)).join(" | ")}. ` +
+            'Retry those once a background run frees up, or raise "Max background runs" in Settings.',
+          data: { started, rows, goal, missing }
         };
       }
 
-      const lines: string[] = [`Fan-out \"${goal}\": ${started.length} sub-goal${started.length === 1 ? "" : "s"} ran in parallel.`];
+      const queued = rows.filter((row) => row.status === "queued").length;
+      const lines: string[] = [
+        `Fan-out "${goal}": ${started.length} sub-goal${started.length === 1 ? "" : "s"} queued; ` +
+          `${Math.min(width, started.length)} run at a time.`
+      ];
+      if (queued > 0) lines.push(`${queued} still queued behind the background-run limit.`);
       rows.forEach((row, index) => {
         const which = goals[index] ?? `sub-goal ${index + 1}`;
         const status = row.status;
@@ -446,7 +470,9 @@ export const TOOLS: ToolDefinition[] = [
             : row.error
               ? `Error: ${row.error}`
               : `Finished (${status}).`
-          : `Still ${status} after ${Math.round(budget / 1000)}s - keep polling with task_wait (${row.id}).`;
+          : status === "queued"
+            ? `Queued, waiting for a background slot (${row.id}).`
+            : `Still ${status} after ${Math.round(budget / 1000)}s - keep polling with task_wait (${row.id}).`;
         lines.push(`\n[${index + 1}] ${which.slice(0, 120)}\n  ${status.toUpperCase()}: ${tail}`);
       });
 

@@ -8,7 +8,7 @@ OmniBrowse is a local-first Chrome extension: an agent that drives your browser 
 
 - **No account, no server, no tracking.** OmniBrowse collects nothing. There is no analytics, telemetry, crash reporting, or advertising of any kind — the code makes exactly two kinds of outbound request, both to endpoints *you* configured (see [Network requests](#network-requests)).
 - **Everything stays in this browser profile.** All data lives in your local IndexedDB and is readable only by this browser profile.
-- **You can leave with all of it.** One button exports everything as a JSON file; one button erases it.
+- **You can leave with all of it.** One button exports everything as a JSON file (excluding your API key); one button erases it. You can also forget a single site.
 
 ## Data we never have
 
@@ -63,6 +63,7 @@ Each permission maps to a feature you can see; the store build requests the redu
 
 - **Export everything** — Settings → Your data → Export data downloads all of the above as one JSON file.
 - **Erase everything** — Settings → Your data → Erase all data wipes all of the above (your provider settings are kept so you are not logged out of your model provider).
+- **Forget one site** — ask the agent to "forget everything about example.com". This removes that host's policy, scoped memories, pending suggestions and mentions in the standing documents. It does not touch chats or browser storage; ask for `site_clear` as well to erase cookies and site storage.
 - **Deny a tool** — the Safety section lists per-site policies; any tool can be set to ask before it runs.
 
 ## Changes

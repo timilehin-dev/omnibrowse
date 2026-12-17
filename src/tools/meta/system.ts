@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolGroup } from "../defs";
 import type { SitePolicy } from "../../shared/types";
+import { searchAudit } from "../../runtime/audit";
 
 export const TOOLS: ToolDefinition[] = [
   {
@@ -158,6 +159,44 @@ export const TOOLS: ToolDefinition[] = [
               ? `${host} now requires approval before each action. Unattended runs will be denied after the approval timeout.`
               : `${host} is allowed again.`,
         data: { host, policy }
+      };
+    }
+  },
+  {
+    name: "audit_search",
+    group: "system",
+    description:
+      "Search the durable, redacted action history. Use it when the user asks what the agent did, which tools it ran, whether an action failed, or to confirm a site was changed — the chat transcript is not a reliable audit trail after compaction.",
+    effects: "read",
+    approval: "never",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Words to match in tool names or outcome summaries. Empty means recent history." },
+        limit: { type: "number", description: "Maximum entries, up to 100. Default 20.", minimum: 1, maximum: 100 }
+      },
+      required: []
+    },
+    handler: async (args) => {
+      const query = String(args.query ?? "");
+      const limit = typeof args.limit === "number" ? args.limit : 20;
+      const entries = await searchAudit(query, limit);
+      if (entries.length === 0) {
+        return {
+          ok: true,
+          summary: "no audit entries",
+          content: query ? `No recorded actions match "${query}".` : "No actions have been recorded yet.",
+          data: { entries: [] }
+        };
+      }
+      const lines = entries.map(
+        (entry) => `- ${new Date(entry.at).toLocaleString()} ${entry.kind}:${entry.name} — ${entry.ok ? "ok" : "failed"} — ${entry.detail}`
+      );
+      return {
+        ok: true,
+        summary: `${entries.length} audit entries`,
+        content: lines.join("\n"),
+        data: { entries }
       };
     }
   }

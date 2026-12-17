@@ -1,7 +1,11 @@
 import { RPC_MARK } from "../shared/protocol";
 import { describeError } from "../shared/protocol";
+import { busRequest, publish } from "../shared/bus";
+import { chatStore } from "../lib/db";
+import { onBookmarkCreated, onIdleStateChanged, onNavigation } from "../runtime/triggers";
 import type { RunStatus } from "../shared/types";
 import { breadthRoutes } from "./routes/breadth";
+import { fetchDocument } from "./http";
 import { enforceSiteGate, invalidatePolicyCache } from "./siteGate";
 import { armJob, disarmJob, handleAlarm, recordResult, rearmAll } from "../runtime/scheduler";
 import { deletePolicy, listPolicies, setPolicy } from "../runtime/sitePolicy";
@@ -31,7 +35,39 @@ function str(params: Params, key: string, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+async function ensureHost(): Promise<boolean> {
+  const existing = await chrome.offscreen.hasDocument();
+  if (existing) return false;
+  await chrome.offscreen.createDocument({
+    url: "offscreen.html",
+    reasons: [chrome.offscreen.Reason.WORKERS],
+    justification: "Runs the agent loop and scheduler so tasks survive the side panel closing."
+  });
+  return true;
+}
+
+async function startPromptRun(text: string, source: "omnibox" | "trigger"): Promise<void> {
+  await ensureHost();
+  const now = Date.now();
+  const chatId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `c${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  await chatStore.save({
+    id: chatId,
+    title: `${source === "omnibox" ? "Omnibox" : "Trigger"} · ${text.slice(0, 42)}`,
+    createdAt: now,
+    updatedAt: now,
+    pinned: false,
+    archived: false,
+    messageCount: 0,
+    model: ""
+  });
+  await publish(busRequest({ kind: "run.start", chatId, text, source }));
+}
+
 const routes: Record<string, Handler> = {
+  "http.fetch": async (params) => fetchDocument(params),
+
   "tabs.list": async () => ({ tabs: await listTabs() }),
 
   "tabs.create": async (params) => ({
@@ -92,17 +128,7 @@ const routes: Record<string, Handler> = {
     at: Date.now()
   }),
 
-  "host.ensure": async () => {
-    const existing = await chrome.offscreen.hasDocument();
-    if (!existing) {
-      await chrome.offscreen.createDocument({
-        url: "offscreen.html",
-        reasons: [chrome.offscreen.Reason.WORKERS],
-        justification: "Runs the agent loop and scheduler so tasks survive the side panel closing."
-      });
-    }
-    return { created: !existing };
-  },
+  "host.ensure": async () => ({ created: await ensureHost() }),
 
   "job.arm": async (params) => armJob(String(params.jobId ?? "")),
 
@@ -215,6 +241,10 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => {
   void configureSidePanel();
   void rearmAll().catch(() => undefined);
+  // A browser restart killed the offscreen host and any run it was driving.
+  // Boot it again so startHost can resume every run left "running" from its
+  // checkpoint - exactly once, since a settled run is no longer running.
+  void ensureHost().catch(() => undefined);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -234,5 +264,44 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     }
   });
 });
+
+/* Keyboard commands: open the sidebar, optionally queuing a fresh task. */
+chrome.commands.onCommand.addListener((command) => {
+  void (async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (typeof tab?.id === "number") await chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
+    if (command === "new-task") await chrome.storage.session.set({ pendingNewTask: Date.now() });
+  })();
+});
+
+/* Omnibox: `ob <task>` starts a normal run with its own chat. */
+chrome.omnibox.onInputChanged.addListener((text, suggest) => {
+  const query = text.trim() || "task";
+  suggest([
+    { content: `Ask OmniBrowse: ${query}`, description: "Start a browser-agent run" },
+    { content: `Find in my history: ${query}`, description: "Search local browsing history" }
+  ]);
+});
+
+chrome.omnibox.onInputEntered.addListener((text) => {
+  const raw = text.trim();
+  if (!raw) return;
+  const prompt = raw.startsWith("Find in my history:")
+    ? `Search my browser history for "${raw.slice("Find in my history:".length).trim()}" and report the matches.`
+    : raw.replace(/^Ask OmniBrowse:\s*/i, "");
+  void startPromptRun(prompt, "omnibox").catch((error) => console.warn("[sw] omnibox run failed", error));
+});
+
+/* Event triggers use the same run path as schedules and tasks. */
+chrome.webNavigation.onCompleted.addListener((details) => {
+  void onNavigation(details).catch(() => undefined);
+});
+chrome.bookmarks.onCreated.addListener((bookmarkId, bookmark) => {
+  void onBookmarkCreated(bookmarkId, bookmark).catch(() => undefined);
+});
+chrome.idle.onStateChanged.addListener((state) => {
+  void onIdleStateChanged(state).catch(() => undefined);
+});
+chrome.idle.setDetectionInterval(60);
 
 void configureSidePanel();

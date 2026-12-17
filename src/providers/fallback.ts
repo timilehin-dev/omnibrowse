@@ -20,6 +20,7 @@ export type ProviderConfig = {
   model: string;
   temperature: number;
   maxTokens: number;
+  headers?: Record<string, string>;
 };
 
 /** True when a different provider could plausibly succeed on this error. */

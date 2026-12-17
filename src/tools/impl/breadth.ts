@@ -1,5 +1,10 @@
 import type { ToolContext, ToolDefinition } from "../defs";
-import { displayUrl } from "../../lib/url";
+import { displayUrl, hostOf } from "../../lib/url";
+import { redactSecrets } from "../../lib/redact";
+import type { Artifact } from "../../shared/types";
+import { db } from "../../lib/db";
+import type { Memory, MemoryReview, SitePolicy, SkillReview } from "../../shared/types";
+import { readDocument, writeDocument, type DocumentName } from "../../runtime/memory/documents";
 
 /**
  * Browser-API breadth: cookies, site storage, history, bookmarks, downloads,
@@ -456,6 +461,44 @@ export const TOOLS: ToolDefinition[] = [
   },
 
   {
+    name: "artifact_get",
+    group: "data",
+    description:
+      "Read a locally attached file from the Clippings notebook. Use it when the user's message contains @artifact:<id>, or when they ask you to work with a file they attached. Returns the stored text, never a network fetch.",
+    effects: "read",
+    approval: "never",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Artifact id from the user's @artifact: mention." },
+        name: { type: "string", description: "Alternative to id: a filename to look up." }
+      },
+      required: []
+    },
+    handler: async (args) => {
+      const id = String(args.id ?? "").trim();
+      const name = String(args.name ?? "").trim();
+      if (!id && !name) throw new Error("id or name is required.");
+      const artifacts = await db.all<Artifact>("artifacts");
+      const found = id ? artifacts.find((entry) => entry.id === id) : artifacts.find((entry) => entry.name === name);
+      if (!found) {
+        return {
+          ok: false,
+          summary: "no such artifact",
+          content: `No attached file matches "${id || name}". Ask the user to re-attach it.`,
+          error: "not found"
+        };
+      }
+      return {
+        ok: true,
+        summary: `${found.name} (${found.size} chars)`,
+        content: `Attached file ${found.name} (${found.kind}, ${found.size} chars):\n${found.text ?? ""}`,
+        data: { artifact: found }
+      };
+    }
+  },
+
+  {
     name: "data_save",
     group: "data",
     description:
@@ -479,7 +522,9 @@ export const TOOLS: ToolDefinition[] = [
       if (/^[a-zA-Z]:/.test(filename) || filename.startsWith("/") || filename.split("/").includes("..")) {
         return { ok: false, summary: "bad filename", error: "filename must be relative", content: "The filename must be relative to the Downloads folder and may not contain '..'. Try 'reports/prices.csv'." };
       }
-      const content = String(args.content ?? "");
+      // A downloaded file is a durable artefact outside the browser: never let
+      // an API key pasted into a prompt leave with it.
+      const content = redactSecrets(String(args.content ?? ""));
       const mime = (String(args.mime ?? "text/plain") || "text/plain").replace(/[^\w+.\-/]/g, "") || "text/plain";
       const bytes = new TextEncoder().encode(content).length;
       if (bytes > DATA_SAVE_MAX_BYTES) {
@@ -736,6 +781,102 @@ export const TOOLS: ToolDefinition[] = [
         summary: `cleared data for ${result.origin}`,
         content: `Erased ${result.cleared.join(", ")} for ${result.origin}. Cookies are cleared for the whole registrable domain, so sibling subdomains may be signed out too. Reload the tab to see the clean state.`,
         data: result
+      };
+    }
+  },
+
+  {
+    name: "site_forget",
+    group: "data",
+    description:
+      "Forget everything OmniBrowse has learned about one site: its site policy, memories scoped to that host, pending memory/skill suggestions about it, and any lines in the standing documents that mention it. This only touches OmniBrowse's local data — it does not clear browser cookies or storage (use site_clear for that). Destructive and irreversible; confirm with the user before calling it.",
+    effects: "destructive",
+    approval: "always",
+    parameters: {
+      type: "object",
+      properties: {
+        site: {
+          type: "string",
+          description: "A host (example.com) or a full URL (https://example.com/page)."
+        }
+      },
+      required: ["site"]
+    },
+    handler: async (args, ctx) => {
+      const raw = String(args.site ?? "").trim();
+      if (!raw) throw new Error("site is required — give a host or a full URL.");
+      const host = (hostOf(raw.includes("://") ? raw : `https://${raw}`) || raw).toLowerCase();
+      if (!host || /\s/.test(host)) throw new Error(`Could not read a host from "${raw}".`);
+
+      const needle = host.toLowerCase();
+      const scoped = (scope: string): boolean => {
+        const value = scope.toLowerCase();
+        return value === needle || value === `site:${needle}`;
+      };
+
+      let policies = 0;
+      for (const policy of await db.all<SitePolicy>("sites")) {
+        if (policy.host.toLowerCase() === needle) {
+          await db.delete("sites", policy.host);
+          policies += 1;
+        }
+      }
+
+      let memories = 0;
+      for (const memory of await db.all<Memory>("memories")) {
+        if (scoped(memory.scope) || memory.tags.some((tag) => tag.toLowerCase().includes(needle))) {
+          await db.delete("memories", memory.id);
+          memories += 1;
+        }
+      }
+
+      let documents = 0;
+      for (const name of ["soul", "memory", "user"] as DocumentName[]) {
+        const document = await readDocument(name);
+        if (!document.text) continue;
+        const kept = document.text
+          .split("\n")
+          .filter((line) => !line.toLowerCase().includes(needle));
+        if (kept.length !== document.text.split("\n").length) {
+          await writeDocument(name, kept.join("\n"));
+          documents += 1;
+        }
+      }
+
+      let suggestions = 0;
+      const reviewKeys = ["pending-reviews", "pending-skill-reviews"] as const;
+      for (const key of reviewKeys) {
+        const row = await db.get<{ key: string; value: MemoryReview[] | SkillReview[] }>("kv", key);
+        if (!row) continue;
+        let removedCandidates = 0;
+        const kept = row.value
+          .map((review) => ({
+            ...review,
+            candidates: review.candidates.filter((candidate) => {
+              const scope = "scope" in candidate ? String(candidate.scope ?? "") : "";
+              const text = "text" in candidate ? String(candidate.text ?? "") : "";
+              const body = "body" in candidate ? String(candidate.body ?? "") : "";
+              const matches = scoped(scope) || `${text} ${body}`.toLowerCase().includes(needle);
+              if (matches) removedCandidates += 1;
+              return !matches;
+            })
+          }))
+          .filter((review) => review.candidates.length > 0);
+        if (removedCandidates === 0) continue;
+        suggestions += removedCandidates;
+        if (kept.length === 0) await db.delete("kv", key);
+        else await db.put("kv", { key, value: kept });
+      }
+
+      void ctx;
+      return {
+        ok: true,
+        summary: `forgot ${host}`,
+        content:
+          `Forgot ${host}: ${policies} site polic${policies === 1 ? "y" : "ies"}, ${memories} scoped memories, ` +
+          `${suggestions} pending suggestion${suggestions === 1 ? "" : "s"}, and site mentions in ${documents} standing document${documents === 1 ? "" : "s"}. ` +
+          "Chats, runs and browser storage were left untouched — use site_clear if you also want cookies and site storage erased.",
+        data: { host, policies, memories, suggestions, documents }
       };
     }
   },

@@ -190,6 +190,9 @@ export const runStore = {
 
 export const SETTINGS_KEY = "settings";
 
+/** Generic row shape of the `kv` store: standing docs, plans, review cards, settings. */
+export type KvRow = { key: string; value: unknown };
+
 export const settingsStore = {
   async load(): Promise<Partial<Settings>> {
     const row = await db.get<{ key: string; value: Partial<Settings> }>("kv", SETTINGS_KEY);

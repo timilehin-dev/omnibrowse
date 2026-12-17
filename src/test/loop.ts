@@ -13,7 +13,8 @@ import assert from "node:assert/strict";
 import { installIdbShim } from "./idb-shim";
 import { AgentSession, type AgentEvents } from "../runtime/agent";
 import { savePlan } from "../runtime/planner";
-import { DEFAULT_SETTINGS, type Settings, type Run, type RunStatus } from "../shared/types";
+import { chatStore, runStore } from "../lib/db";
+import { DEFAULT_SETTINGS, type Message, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
 
 installIdbShim();
 
@@ -491,6 +492,157 @@ await check("no image reaches the model when vision is off", async () => {
   assert.equal(capture.finalRun?.toolCalls, 1);
   const anyImage = capture.fetchBodies.some((m) => JSON.stringify(m.messages ?? []).includes("image_url"));
   assert.equal(anyImage, false, "vision off keeps the wire text-only");
+});
+
+console.log("resume across host restart");
+
+await check("resuming a running run re-seeds the transcript and does not re-run the committed tool", async () => {
+  const chatId = "chat-resume";
+  const runId = "run-resume";
+
+  // Seed the chat as it would exist after a host death: the user's goal and
+  // one assistant turn that already committed a successful tool call.
+  await chatStore.save({
+    id: chatId, title: "Resume me", createdAt: 0, updatedAt: 0,
+    pinned: false, archived: false, messageCount: 0, model: ""
+  });
+  await chatStore.append({
+    id: "m1", chatId, seq: 1, role: "user",
+    parts: [{ type: "text", text: "Read example.com and report the node count" }],
+    createdAt: 0, runId
+  });
+  const toolPart: Part = {
+    type: "tool",
+    callId: "call_committed",
+    name: "page_snapshot",
+    args: { mode: "interactive" },
+    status: "ok",
+    outcome: { ok: true, summary: "50 nodes", content: "50 nodes on example.com" },
+    approval: "not-required",
+    startedAt: 0,
+    finishedAt: 0
+  };
+  await chatStore.append({
+    id: "m2", chatId, seq: 2, role: "assistant",
+    parts: [{ type: "text", text: "" }, toolPart],
+    createdAt: 0, runId
+  });
+
+  // The run is left `running` in the store, at the step where the host died.
+  const run: Run = {
+    id: runId, chatId, goal: "Read example.com and report the node count",
+    status: "running", model: "gpt-4o-mini", startedAt: 0,
+    steps: 1, toolCalls: 1, promptTokens: 10, completionTokens: 5
+  };
+  await runStore.save(run);
+
+  const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test" };
+  const fetchBodies: Array<Record<string, unknown>> = [];
+  const previousFetch = (globalThis as Record<string, unknown>).fetch;
+  (globalThis as Record<string, unknown>).fetch = (async (_url: unknown, init?: Record<string, unknown>) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    fetchBodies.push(body);
+    // The resumed model sees the finished work and gives the final answer — no new tool.
+    const payload = turnPayload({ text: "The page has 50 nodes.", finish: "stop" });
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  }) as typeof fetch;
+
+  const rpc = (async (method: string) => {
+    if (method === "page.info") {
+      return { tabId: 1, windowId: 1, title: "Example", url: "https://example.com/", active: true, status: "complete" };
+    }
+    if (method === "page.op") {
+      return { result: { nodes: [], total: 0, truncated: false, url: "https://example.com/", title: "Example" } };
+    }
+    return {};
+  }) as unknown as <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+
+  const statuses: RunStatus[] = [];
+  let finalRun: Run | undefined;
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: {
+      onDraft: () => undefined,
+      onDelta: () => undefined,
+      onMessage: () => undefined,
+      onToolUpdate: () => undefined,
+      onStatus: (status) => statuses.push(status),
+      onRun: (r) => {
+        finalRun = r;
+      },
+      onNotice: () => undefined
+    },
+    requestApproval: async () => false,
+    source: "panel"
+  });
+
+  try {
+    await session.resume(run);
+  } finally {
+    (globalThis as Record<string, unknown>).fetch = previousFetch;
+  }
+
+  assert.equal(finalRun?.status, "done", "the resumed run finishes");
+  // The committed tool call was NOT re-executed: the run's tool-call count is
+  // still exactly 1 (the one that happened before the restart), so no duplicate.
+  assert.equal(finalRun?.toolCalls, 1, "no duplicate tool call on resume");
+  // The model saw the prior tool result in the re-seeded transcript.
+  const first = JSON.stringify(fetchBodies[0]?.messages ?? []);
+  assert.ok(first.includes("50 nodes on example.com"), "the committed tool result re-entered the context");
+  // Resume issued exactly one model call, then finished — it did not re-run the tool.
+  assert.equal(fetchBodies.length, 1, "resume made one model call, then finished");
+});
+
+await check("a run with no committed step resumes from a clean transcript without crashing", async () => {
+  const chatId = "chat-resume-empty";
+  const runId = "run-resume-empty";
+  await chatStore.save({
+    id: chatId, title: "Fresh", createdAt: 0, updatedAt: 0,
+    pinned: false, archived: false, messageCount: 0, model: ""
+  });
+  const run: Run = {
+    id: runId, chatId, goal: "Just started, died before any step",
+    status: "running", model: "gpt-4o-mini", startedAt: 0, steps: 0, toolCalls: 0,
+    promptTokens: 0, completionTokens: 0
+  };
+  await runStore.save(run);
+
+  const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test" };
+  const previousFetch = (globalThis as Record<string, unknown>).fetch;
+  (globalThis as Record<string, unknown>).fetch = (async () => {
+    const payload = turnPayload({ text: "Nothing to resume; starting over.", finish: "stop" });
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const rpc = (async () => ({})) as unknown as <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+  let finalRun: Run | undefined;
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: {
+      onDraft: () => undefined, onDelta: () => undefined, onMessage: () => undefined,
+      onToolUpdate: () => undefined, onStatus: () => undefined,
+      onRun: (r) => {
+        finalRun = r;
+      },
+      onNotice: () => undefined
+    },
+    requestApproval: async () => false,
+    source: "panel"
+  });
+
+  try {
+    await session.resume(run);
+  } finally {
+    (globalThis as Record<string, unknown>).fetch = previousFetch;
+  }
+
+  assert.equal(finalRun?.status, "done", "an empty resume still settles the run");
+  assert.equal(finalRun?.toolCalls, 0, "no tool was invented for an empty resume");
 });
 
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);

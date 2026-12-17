@@ -33,7 +33,8 @@ const SITE_BOUND = new Set([
   "storage.site",
   "site.clear",
   "page.mhtml",
-  "downloads.start"
+  "downloads.start",
+  "http.fetch"
 ]);
 
 let cache: { rows: SitePolicy[]; at: number } | null = null;

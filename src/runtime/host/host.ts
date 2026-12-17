@@ -37,6 +37,8 @@ import {
   SKILL_EXTRACTION_SYSTEM_PROMPT
 } from "../skills/extraction";
 import { seedStarterSkills } from "../skills/seed";
+import { parseHeaders } from "../../lib/providers-text";
+import { fallbackTitle, generateChatTitle } from "../title";
 
 /**
  * The agent host. Lives in the offscreen document so runs survive the side
@@ -59,14 +61,44 @@ function detachedLimit(): number {
 }
 const APPROVAL_TIMEOUT_MS = 90_000;
 const EXTRACTION_TIMEOUT_MS = 60_000;
+const TITLE_TIMEOUT_MS = 8_000;
 
-type RunSource = "panel" | "schedule" | "task";
+type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox";
 
 type PendingApproval = { resolve: (approved: boolean) => void };
 
 const sessions = new Map<string, AgentSession>();
 const pendingApprovals = new Map<string, PendingApproval>();
 const detached = new Set<string>();
+/** Durable fan-out backlog: task ids waiting for a background slot. */
+const taskQueue: string[] = [];
+/** Slots claimed by pumpDetached before its await resolves. */
+let claimedSlots = 0;
+
+/**
+ * Start queued tasks as background slots free. The claim counter is updated
+ * synchronously so two pumps cannot both reserve the same slot.
+ */
+function pumpDetached(): void {
+  while (taskQueue.length > 0 && detached.size + claimedSlots < detachedLimit()) {
+    const taskId = taskQueue.shift()!;
+    claimedSlots += 1;
+    void (async () => {
+      try {
+        const task = await db.get<Task>("tasks", taskId);
+        if (!task || task.status === "cancelled") return;
+        detached.add(taskId);
+        await runDetachedTask(task);
+      } catch (error) {
+        console.warn("[host] queued task failed", taskId, error);
+      } finally {
+        detached.delete(taskId);
+        claimedSlots -= 1;
+        pumpDetached();
+      }
+    })();
+  }
+}
 
 let settings: Settings = DEFAULT_SETTINGS;
 let started = false;
@@ -312,6 +344,8 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
   if (source === "schedule" && input.jobId) await recordJobResult(input.jobId, status);
   await notifyFinished(source, input.text, status, error);
 
+  // Best-effort, non-blocking: name the conversation from its first exchange.
+  if (run && status === "done") void maybeTitleChat(chatId, input.text);
   // Best-effort, non-blocking: suggest durable memories from the finished run.
   if (run) void maybeExtractMemory(run, status);
   // And, for runs that were long or recovered from a mistake, a reusable skill.
@@ -402,6 +436,39 @@ function buildSandboxContext(chatId: string, source: RunSource): ToolContext {
   };
 }
 
+/** Create the chat + durable task row shared by startTask and enqueueTasks. */
+async function createDetachedTask(
+  goal: string,
+  parentTaskId?: string
+): Promise<{ task: Task; chatId: string }> {
+  const now = Date.now();
+  const chat: Chat = {
+    id: newId(),
+    title: fallbackTitle(goal) || "Background task",
+    createdAt: now,
+    updatedAt: now,
+    pinned: false,
+    archived: false,
+    messageCount: 0,
+    model: settings.model
+  };
+  await chatStore.save(chat);
+
+  const parent = parentTaskId ? await db.get<Task>("tasks", parentTaskId) : undefined;
+  const task: Task = {
+    id: newId(),
+    chatId: chat.id,
+    parentTaskId,
+    goal,
+    status: "queued",
+    createdAt: now,
+    depth: parent ? parent.depth + 1 : 0
+  };
+  await db.put("tasks", task);
+  await publish(busEvent({ type: "task", task }));
+  return { task, chatId: chat.id };
+}
+
 const bridge: HostBridge = {
   async runCode(code, params) {
     return sandboxDriver.runCode(code, params);
@@ -409,47 +476,36 @@ const bridge: HostBridge = {
 
   async startTask({ goal, parentTaskId }) {
     const limit = detachedLimit();
-    if (detached.size >= limit) {
+    if (detached.size + claimedSlots >= limit) {
       throw new Error(
         `Too many detached tasks are already running (limit ${limit}). Wait for one to finish, or cancel one with task_cancel. If you want more to run at once, raise "Max background runs" in Settings.`
       );
     }
 
-    const now = Date.now();
-    const chat: Chat = {
-      id: newId(),
-      title: goal.slice(0, 60) || "Background task",
-      createdAt: now,
-      updatedAt: now,
-      pinned: false,
-      archived: false,
-      messageCount: 0,
-      model: settings.model
-    };
-    await chatStore.save(chat);
-
-    const parent = parentTaskId ? await db.get<Task>("tasks", parentTaskId) : undefined;
-    const task: Task = {
-      id: newId(),
-      chatId: chat.id,
-      parentTaskId,
-      goal,
-      status: "queued",
-      createdAt: now,
-      depth: parent ? parent.depth + 1 : 0
-    };
-    await db.put("tasks", task);
-    await publish(busEvent({ type: "task", task }));
-
+    const { task, chatId } = await createDetachedTask(goal, parentTaskId);
     detached.add(task.id);
     void runDetachedTask(task).finally(() => {
       detached.delete(task.id);
+      pumpDetached();
     });
 
-    return { taskId: task.id, chatId: chat.id };
+    return { taskId: task.id, chatId };
+  },
+
+  async enqueueTasks({ goals, parentTaskId }) {
+    const created: Array<{ taskId: string; chatId: string }> = [];
+    for (const goal of goals) {
+      const { task, chatId } = await createDetachedTask(goal, parentTaskId);
+      taskQueue.push(task.id);
+      created.push({ taskId: task.id, chatId });
+    }
+    pumpDetached();
+    return created;
   },
 
   async cancelTask(taskId) {
+    const queuedIndex = taskQueue.indexOf(taskId);
+    if (queuedIndex >= 0) taskQueue.splice(queuedIndex, 1);
     const task = await db.get<Task>("tasks", taskId);
     if (!task) return;
 
@@ -471,6 +527,160 @@ const bridge: HostBridge = {
 };
 
 /* ------------------------------------------------------------------ */
+/* Resume across host restart                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Re-enter a run that was left `running` when the host died. The transcript
+ * (every committed step and tool result) is already in the messages store, so
+ * the agent resumes from there instead of re-sending the goal or re-running
+ * the last successful tool. The session is registered before the await so a
+ * second resume pass never starts a duplicate run for the same chat.
+ */
+async function resumeRun(run: Run): Promise<void> {
+  const chatId = run.chatId;
+  const source: RunSource = run.source ?? "panel";
+
+  if (sessions.has(chatId)) return; // a live session for this chat already exists
+
+  await refreshSettings();
+  syncMcp(settings);
+
+  let lastRun: Run | undefined;
+
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: eventsFor(chatId, (run) => {
+      lastRun = run;
+    }),
+    requestApproval: (request) => requestApproval(request, source),
+    host: bridge,
+    source
+  });
+
+  // Register before the await so a concurrent pass skips this chat.
+  sessions.set(chatId, session);
+  sandboxDriver.bindContext(buildSandboxContext(chatId, source));
+
+  await publish(
+    busEvent({ type: "notice", text: `Resuming interrupted run: ${run.goal.slice(0, 80) || "task"}` })
+  );
+
+  try {
+    await session.resume(run);
+  } finally {
+    sessions.delete(chatId);
+  }
+
+  const status: RunStatus = lastRun?.status ?? "error";
+  await publish(busEvent({ type: "chat", chatId }));
+
+  // Reconcile a detached task row the host left `running`.
+  if (run.taskId) {
+    const task = await db.get<Task>("tasks", run.taskId);
+    if (task && (task.status === "running" || task.status === "queued")) {
+      task.status = taskStatusFor(status);
+      task.endedAt = Date.now();
+      task.error = status === "error" ? lastRun?.error ?? `Run ended with status ${status}.` : undefined;
+      task.result = status === "done" ? await lastAssistantText(chatId) : undefined;
+      await db.put("tasks", task);
+      await publish(busEvent({ type: "task", task }));
+    }
+  }
+
+  if (run.taskId && source === "schedule") await recordJobResult(run.taskId, status);
+  await notifyFinished(source, run.goal, status, lastRun?.error);
+}
+
+/**
+ * Find every run still marked `running` (left in flight when the host last
+ * died) and resume each one from its checkpoint. Idempotent per host boot:
+ * a run that has already settled is no longer `running`, so a second call
+ * finds nothing. Called from `startHost`, so offscreen re-creation and any
+ * service-worker wake that boots the host both trigger resume exactly once.
+ */
+export async function resumePendingRuns(): Promise<void> {
+  let running: Run[] = [];
+  try {
+    running = (await db.all<Run>("runs")).filter((row) => row.status === "running");
+  } catch (error) {
+    console.warn("[host] could not list running runs", error);
+    return;
+  }
+  if (running.length === 0) return;
+
+  await publish(
+    busEvent({
+      type: "notice",
+      text: `Resuming ${running.length} interrupted run${running.length === 1 ? "" : "s"} from where it left off.`,
+    })
+  );
+
+  for (const run of running) {
+    // Fire-and-forget each resume; one stuck run must not block the others.
+    void resumeRun(run).catch((error: unknown) => {
+      console.warn("[host] resume failed", run.id, error);
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Chat titles                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Replace the provisional title of a brand-new chat with a short model-written
+ * one. Runs once, after the first successful reply, and never touches a chat
+ * the user renamed or a chat that already has more than one user turn.
+ */
+async function maybeTitleChat(chatId: string, prompt: string): Promise<void> {
+  try {
+    const chat = await chatStore.get(chatId);
+    if (!chat || chat.titleLocked) return;
+
+    const messages = await chatStore.messages(chatId);
+    if (messages.filter((message) => message.role === "user").length !== 1) return;
+
+    const reply = await lastAssistantText(chatId);
+    if (!reply) return;
+
+    const complete = async (turns: Parameters<typeof streamCompletion>[0]["messages"]): Promise<string> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), TITLE_TIMEOUT_MS);
+      try {
+        const turn = await streamCompletion({
+          config: {
+            baseUrl: settings.baseUrl,
+            apiKey: settings.apiKey,
+            model: settings.routing?.extraction || settings.model,
+            temperature: 0,
+            maxTokens: 32,
+            headers: parseHeaders(settings.extraHeaders)
+          },
+          messages: turns,
+          signal: controller.signal
+        });
+        return turn.text;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
+    const title = await generateChatTitle({ text: prompt, reply, complete });
+    const fresh = await chatStore.get(chatId);
+    if (!fresh || fresh.titleLocked) return;
+    if (!title || title === fresh.title) return;
+
+    fresh.title = title;
+    await chatStore.save(fresh);
+    await publish(busEvent({ type: "chat", chatId }));
+  } catch (error) {
+    console.warn("[host] chat title failed", error);
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Memory extraction                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -486,9 +696,10 @@ async function maybeExtractMemory(run: Run, status: RunStatus): Promise<void> {
         config: {
           baseUrl: settings.baseUrl,
           apiKey: settings.apiKey,
-          model: settings.model,
+          model: settings.routing?.extraction || settings.model,
           temperature: 0,
-          maxTokens: 512
+          maxTokens: 512,
+          headers: parseHeaders(settings.extraHeaders)
         },
         messages: [
           { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
@@ -533,9 +744,10 @@ async function maybeExtractSkill(run: Run, status: RunStatus): Promise<void> {
         config: {
           baseUrl: settings.baseUrl,
           apiKey: settings.apiKey,
-          model: settings.model,
+          model: settings.routing?.extraction || settings.model,
           temperature: 0,
-          maxTokens: 700
+          maxTokens: 700,
+          headers: parseHeaders(settings.extraHeaders)
         },
         messages: [
           { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
@@ -636,7 +848,14 @@ async function handleRequest(request: BusRequest): Promise<void> {
     }
 
     case "run.cancel": {
-      sessions.get(request.chatId)?.cancel();
+      const session = sessions.get(request.chatId);
+      if (session) {
+        session.cancel();
+      } else {
+        // The host may have restarted or the run may already be gone. Tell
+        // the panel this chat is idle so Stop can never leave a stuck state.
+        await publish(busEvent({ type: "status", chatId: request.chatId, status: "idle" }));
+      }
       return;
     }
 
@@ -706,4 +925,11 @@ export async function startHost(): Promise<void> {
   for (const review of await loadPendingReviews()) {
     await publish(busEvent({ type: "memory", review }));
   }
+
+  // Resume any run that was still "running" when the host last died (a browser
+  // or offscreen restart). Idempotent: a settled run is no longer running, so a
+  // second boot finds none and a run resumes exactly once.
+  void resumePendingRuns().catch((error: unknown) => {
+    console.warn("[host] could not resume pending runs", error);
+  });
 }

@@ -26,29 +26,69 @@ type HostState = {
   statuses: Map<string, { status: string; result?: string; error?: string }>;
 };
 
-function makeHost(options: { failSecond?: boolean; keepRunning?: boolean; endStates?: Array<Partial<{ status: string; result?: string; error?: string }>> } = {}): HostState {
+function makeHost(options: {
+  failSecond?: boolean;
+  keepRunning?: boolean;
+  legacy?: boolean;
+  width?: number;
+  endStates?: Array<Partial<{ status: string; result?: string; error?: string }>>;
+} = {}): HostState {
   let seq = 0;
+  const queue: Array<{ id: string; goal: string; parentTaskId?: string }> = [];
   const state: HostState = {
     host: undefined as unknown as HostBridge,
     startInputs: [],
     statuses: new Map()
   };
+
+  const finishRow = (id: string, goal: string) => {
+    const seeded = options.endStates?.[state.startInputs.length];
+    if (seeded) {
+      state.statuses.set(id, { status: seeded.status ?? "done", result: seeded.result, error: seeded.error });
+    } else {
+      state.statuses.set(id, options.keepRunning ? { status: "running" } : { status: "done", result: `did: ${goal}` });
+    }
+  };
+
+  // The real host pumps the backlog as slots free; simulate that on each read.
+  const pump = () => {
+    const width = options.width ?? 8;
+    let active = [...state.statuses.values()].filter((row) => row.status === "running").length;
+    while (queue.length > 0 && active < width) {
+      const entry = queue.shift()!;
+      seq += 1;
+      finishRow(entry.id, entry.goal);
+      state.startInputs.push({ goal: entry.goal, parentTaskId: entry.parentTaskId });
+      if (state.statuses.get(entry.id)?.status === "running") active += 1;
+    }
+  };
+
   state.host = {
     async startTask(input: { goal: string; parentTaskId?: string }) {
       seq += 1;
       state.startInputs.push(input);
       if (options.failSecond && seq === 2) throw new Error(`Too many detached tasks are already running (limit 2).`);
       const id = `f${seq}`;
-      // A test may dictate a child's row exactly; otherwise it finishes done.
-      const seeded = options.endStates?.[seq - 1];
-      if (seeded) {
-        state.statuses.set(id, { status: seeded.status ?? "done", result: seeded.result, error: seeded.error });
-      } else {
-        state.statuses.set(id, options.keepRunning ? { status: "running" } : { status: "done", result: `did: ${input.goal}` });
-      }
+      finishRow(id, input.goal);
       return { taskId: id, chatId: `chat-${id}` };
     },
+    ...(!options.legacy
+      ? {
+          async enqueueTasks(input: { goals: string[]; parentTaskId?: string }) {
+            const created = input.goals.map((goal) => {
+              seq += 1;
+              const id = `f${seq}`;
+              state.statuses.set(id, { status: "queued" });
+              queue.push({ id, goal, parentTaskId: input.parentTaskId });
+              return { taskId: id, chatId: `chat-${id}` };
+            });
+            pump();
+            return created;
+          }
+        }
+      : {}),
     async getTask(taskId: string) {
+      pump();
       const row = state.statuses.get(taskId);
       return row ? { id: taskId, status: row.status, result: row.result, error: row.error } : undefined;
     },
@@ -86,7 +126,7 @@ await check("two sub-goals run as parallel detached tasks under the parent", asy
   assert.equal(result.summary, "all done");
   assert.equal(state.startInputs.length, 2, "both children were spawned");
   assert.equal(state.startInputs[0].parentTaskId, "parent-1", "the parent task is linked for the journal");
-  assert.match(String(result.content), /ran in parallel/);
+  assert.match(String(result.content), /queued/);
   assert.match(String(result.content), /did: open site A and read its pricing/);
   assert.match(String(result.content), /did: open site B and read its pricing/);
   const data = result.data as { started: string[] };
@@ -108,18 +148,22 @@ await check("five sub-goals fan out to five detached runs when the width allows"
   assert.equal(state.startInputs.length, 5, "all five children spawned in parallel");
   const body = String(result.content);
   for (const g of goals) assert.match(body, new RegExp(`did: ${g}`), `result for ${g} is in the merged report`);
-  assert.match(body, /5 sub-goals ran in parallel/);
+  assert.match(body, /5 sub-goals queued/);
 });
 
-await check("a narrower width truncates the sub-goals rather than over-spawning", async () => {
-  const state = makeHost();
+await check("a narrower width queues the rest instead of dropping sub-goals", async () => {
+  const state = makeHost({ width: 2 });
+  const goals = ["a", "b", "c", "d", "e"];
   const result = await fanout.handler(
-    { goal: "check these 5 stores", goals: ["a", "b", "c", "d", "e"], timeoutMs: 2000 },
-    ctxOf(state.host, undefined, { maxConcurrentDetached: 3 })
+    { goal: "check these 5 stores", goals, timeoutMs: 2000 },
+    ctxOf(state.host, undefined, { maxConcurrentDetached: 2 })
   );
-  assert.equal(result.ok, true);
-  assert.equal(state.startInputs.length, 3, "only the width's worth of children spawned");
-  assert.match(String(result.content), /3 sub-goals ran in parallel/);
+  assert.equal(result.ok, true, "all five eventually complete");
+  assert.equal(state.startInputs.length, 5, "all five children were created, none truncated");
+  const body = String(result.content);
+  assert.match(body, /5 sub-goals queued/);
+  assert.match(body, /2 run at a time/);
+  for (const goal of goals) assert.match(body, new RegExp(`did: ${goal}`), `result for ${goal} is merged`);
 });
 
 await check("a child that errors is reported, not swallowed", async () => {
@@ -133,11 +177,11 @@ await check("a child that errors is reported, not swallowed", async () => {
 });
 
 await check("a host cap failure reports which children started, without hiding them", async () => {
-  const state = makeHost({ failSecond: true });
+  const state = makeHost({ failSecond: true, legacy: true });
   const result = await fanout.handler({ ...ARGS }, ctxOf(state.host));
   assert.equal(result.ok, false);
   assert.match(result.summary, /started 1 of 2/);
-  assert.match(String(result.content), /caps concurrent background runs at 2/);
+  assert.match(String(result.content), /Not started: open site B/);
   assert.equal(state.startInputs.length, 2, "the second spawn was attempted and rejected by the host");
 });
 

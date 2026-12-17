@@ -12,6 +12,8 @@ The full intended surface, with the Chrome API behind each capability and its st
 
 Alignment with Hermes Agent (skills standard, layered memory, closed learning loop) is tracked in [`HERMES-ALIGNMENT.md`](HERMES-ALIGNMENT.md).
 
+The next five builds, in need order with deliverables and tests, are scoped in [`PHASES.md`](PHASES.md).
+
 | Phase | State | Notes |
 |---|---|---|
 | P0 Spine | **done** | Build, manifest, panel, SW router, IndexedDB, provider streaming, chat |

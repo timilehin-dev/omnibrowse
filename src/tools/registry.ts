@@ -2,12 +2,14 @@ import type { ToolOutcome } from "../shared/types";
 import { describeError } from "../shared/protocol";
 import { TOOLS as PAGE_TOOLS, type ToolContext, type ToolDefinition, type ToolGroup } from "./defs";
 import { TOOLS as SCHEDULE_TOOLS } from "./meta/schedule";
+import { TOOLS as TRIGGER_TOOLS } from "./meta/trigger";
 import { TOOLS as TASK_TOOLS } from "./meta/task";
 import { TOOLS as PLAN_TOOLS } from "./meta/plan";
 import { TOOLS as MEMORY_TOOLS } from "./meta/memory";
 import { TOOLS as SKILL_TOOLS } from "./meta/skill";
 import { TOOLS as SYSTEM_TOOLS } from "./meta/system";
 import { TOOLS as CODE_TOOLS } from "./meta/code";
+import { TOOLS as DOCUMENT_TOOLS } from "./impl/documents";
 import { TOOLS as CDP_TOOLS } from "./impl/cdp";
 import { TOOLS as BREADTH_TOOLS } from "./impl/breadth";
 import { schemaToPrompt, validateArgs } from "./schema";
@@ -32,18 +34,21 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
   storage: "Cookies, localStorage, site data",
   data: "Downloads, clipboard, artifacts",
   emulation: "Viewport, user agent, timezone, geolocation, throttling",
-  history: "Browsing history, bookmarks, reading list"
+  history: "Browsing history, bookmarks, reading list",
+  documents: "Read local attachments and documents found online"
 };
 
 export const ALL_TOOLS: ToolDefinition[] = [
   ...PAGE_TOOLS,
   ...SCHEDULE_TOOLS,
+  ...TRIGGER_TOOLS,
   ...TASK_TOOLS,
   ...PLAN_TOOLS,
   ...MEMORY_TOOLS,
   ...SKILL_TOOLS,
   ...SYSTEM_TOOLS,
   ...CODE_TOOLS,
+  ...DOCUMENT_TOOLS,
   ...CDP_TOOLS,
   ...BREADTH_TOOLS
 ];
@@ -57,6 +62,7 @@ export const DEFAULT_GROUPS: ToolGroup[] = [
   "schedule",
   "memory",
   "skill",
+  "documents",
   "mcp"
 ];
 
@@ -212,16 +218,30 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
     return { ok: false, summary: "cancelled", content: "The run was cancelled before this tool executed.", error: "cancelled" };
   }
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     const timeoutMs = 45_000;
+    const cancelled = new Promise<ToolOutcome>((resolve) => {
+      onAbort = () =>
+        resolve({
+          ok: false,
+          summary: "cancelled",
+          content: `${name} was cancelled before it finished. The run was stopped by the user.`,
+          error: "cancelled"
+        });
+      if (ctx.signal.aborted) onAbort();
+      else ctx.signal.addEventListener("abort", onAbort, { once: true });
+    });
     const outcome = await Promise.race([
       tool.handler(validation.value, ctx),
-      new Promise<ToolOutcome>((resolve) =>
-        setTimeout(
+      new Promise<ToolOutcome>((resolve) => {
+        timer = setTimeout(
           () => resolve({ ok: false, summary: "timeout", content: `${name} did not finish within ${timeoutMs / 1000}s.`, error: "timeout" }),
           timeoutMs
-        )
-      )
+        );
+      }),
+      cancelled
     ]);
     return { ...outcome, ms: Date.now() - started };
   } catch (error) {
@@ -236,5 +256,8 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
       retryable: isRetryable(cls),
       ms: Date.now() - started
     };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (onAbort) ctx.signal.removeEventListener("abort", onAbort);
   }
 }

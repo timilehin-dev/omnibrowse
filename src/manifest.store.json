@@ -21,9 +21,12 @@
     "downloads",
     "clipboardRead",
     "clipboardWrite",
-    "offscreen"
+    "offscreen",
+    "idle"
   ],
-  "host_permissions": ["<all_urls>"],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "service-worker.js",
     "type": "module"
@@ -42,16 +45,42 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*", "file:///*"],
-      "js": ["content.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }
   ],
   "sandbox": {
-    "pages": ["sandbox.html"]
+    "pages": [
+      "sandbox.html"
+    ]
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src *"
+  },
+  "commands": {
+    "open-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+O"
+      },
+      "description": "Open the OmniBrowse side panel"
+    },
+    "new-task": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Open the panel with a new task"
+    }
+  },
+  "omnibox": {
+    "keyword": "ob",
+    "description": "Type ob then a task to start OmniBrowse"
   }
 }

@@ -3,7 +3,9 @@ import { actions, store } from "../store";
 import { clear, h } from "../dom";
 import { rpc } from "../rpc";
 import { listModels } from "../../providers/openai";
-import { formatFallbacks, parseFallbacks, formatMcpServers, parseMcpServers } from "../../lib/providers-text";
+import {
+  formatFallbacks, parseFallbacks, formatMcpServers, parseMcpServers, formatHeaders, parseHeaders
+} from "../../lib/providers-text";
 import { exportAll, eraseAllData } from "../exportImport";
 
 function policySelect(label: string): HTMLSelectElement {
@@ -179,6 +181,15 @@ export class SettingsView {
       }
     );
 
+    const exfiltrationGuard = h("input", {
+      type: "checkbox",
+      id: "exfiltrationGuard",
+      checked: this.draft.exfiltrationGuard !== false
+    });
+    exfiltrationGuard.addEventListener("change", () => {
+      this.draft.exfiltrationGuard = exfiltrationGuard.checked;
+    });
+
     const memoryExtraction = h("input", {
       type: "checkbox",
       id: "memoryExtraction",
@@ -262,6 +273,25 @@ export class SettingsView {
     mcpInput.value = formatMcpServers(this.draft.mcpServers);
     mcpInput.addEventListener("change", () => {
       this.draft.mcpServers = parseMcpServers(mcpInput.value);
+    });
+
+    const extractionModel = this.input("", this.draft.routing?.extraction ?? "", (value) => {
+      this.draft.routing = { ...(this.draft.routing ?? {}), extraction: value };
+    });
+    const compactionModel = this.input("", this.draft.routing?.compaction ?? "", (value) => {
+      this.draft.routing = { ...(this.draft.routing ?? {}), compaction: value };
+    });
+
+    const headersInput = h("textarea", {
+      rows: 2,
+      id: "extraHeaders",
+      "aria-label": "Provider request headers",
+      placeholder: "Anthropic-Beta: prompt-caching-2024-07-31"
+    });
+    headersInput.value = formatHeaders(this.draft.extraHeaders ? parseHeaders(this.draft.extraHeaders) : {});
+    if (!headersInput.value && this.draft.extraHeaders) headersInput.value = this.draft.extraHeaders;
+    headersInput.addEventListener("change", () => {
+      this.draft.extraHeaders = headersInput.value;
     });
 
     const costIn = this.number("costPerMTokIn", this.draft.costPerMTokIn, 0, 1000, 0.01, (value) => {
@@ -354,6 +384,37 @@ export class SettingsView {
             "One per line: name | URL | headers (Header:Value;Header2:Value2). Their tools appear in every run as mcp_<name>_<tool>."
           ),
 
+          this.field(
+            "Internal models",
+            h("div", { class: "field-row" }, extractionModel, compactionModel),
+            "Blank uses the primary model. Extraction (memory and skill proposals) and compaction (summarising old turns) are cheap, repetitive jobs — point them at a smaller model to cut cost and latency."
+          ),
+          this.field(
+            "Provider request headers",
+            headersInput,
+            "One Header: value per line for gateways that need prompt-caching or routing hints. Authorization, Host and Content-Length are ignored."
+          ),
+
+          h("div", { class: "section-title", text: "Appearance" }),
+          h(
+            "div",
+            { class: "help" },
+            h("span", {
+              text:
+                "Use the Dark ink / Paper button in the nameplate to switch themes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings and Rules — shares this design."
+            })
+          ),
+
+          h("div", { class: "section-title", text: "Appearance" }),
+          h(
+            "div",
+            { class: "help" },
+            h("span", {
+              text:
+                "Use the Dark ink / Paper button in the nameplate to switch themes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings and Rules — shares this design."
+            })
+          ),
+
           h("div", { class: "section-title", text: "Cost" }),
           h(
             "div",
@@ -369,17 +430,22 @@ export class SettingsView {
           this.field(
             "Max background runs",
             maxDetached,
-            "How many detached background runs (scheduled jobs, tasks, task_fanout sub-goals) may run at once. task_fanout splits up to this many sub-goals in parallel; the rest will not start until one frees up."
+            "How many detached background runs (scheduled jobs, tasks, task_fanout sub-goals) may run at once. task_fanout queues up to 8 sub-goals and starts this many at a time; the rest begin as slots free, so none are dropped."
           ),
 
           h("div", { class: "section-title", text: "Safety" }),
+          this.field(
+            "Page-text exfiltration guard",
+            h("label", { class: "check-label" }, exfiltrationGuard, h("span", { text: "Stop page text from being sent to another host or an outbound channel" })),
+            "Tracks excerpts returned by page-reading tools for the run. Re-typing them on the same host is allowed; sending them to another site, the clipboard, a download or a search query needs approval, and is denied in unattended runs unless autonomy is Full."
+          ),
           this.sites.root,
 
           h("div", { class: "section-title", text: "Your data" }),
           this.field(
             "Export everything",
             h("div", { class: "row" }, this.exportButton, this.eraseButton),
-            "Download every chat, run, job, task, memory, skill, policy and document as one JSON file. Erase removes all of that from this browser and reloads the panel. Your provider settings are kept so you are not logged out."
+            "Download every chat, run, job, task, memory, skill, policy, standing document and plan as one JSON file — never your API key. Erase removes all of that from this browser and reloads the panel; provider settings are kept so you are not logged out. To forget just one site, ask the agent: forget everything about example.com."
           ),
 
           h(

@@ -7,7 +7,7 @@ installIdbShim();
 const { chatStore, runStore, settingsStore, db } = await import("../lib/db");
 const { DEFAULT_SETTINGS } = await import("../shared/types");
 import type { Chat, Message, Run, Task } from "../shared/types";
-import { eraseAllData } from "../panel/exportImport";
+import { collectExportData, eraseAllData, EXPORT_VERSION, importAll } from "../panel/exportImport";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -190,6 +190,44 @@ await check("erase is idempotent: a second pass leaves user data empty and keeps
   assert.equal(await chatStore.get("c-erase"), undefined);
   assert.equal((await chatStore.messages("c-erase")).length, 0);
   assert.equal((await settingsStore.load()).apiKey, "sk-test");
+});
+
+console.log("\nexport / import");
+
+await check("export includes standing documents and plans but never the API key", async () => {
+  await db.put("kv", { key: "doc:soul", value: { text: "Be concise.", updatedAt: 1 } });
+  await db.put("kv", { key: "plan:c-erase", value: { chatId: "c-erase", steps: [] } });
+  await settingsStore.save({ ...DEFAULT_SETTINGS, apiKey: "sk-secret" });
+
+  const data = await collectExportData();
+  const keys = data.kv.map((row) => row.key);
+  assert.ok(keys.includes("doc:soul"), "standing documents are exported");
+  assert.ok(keys.includes("plan:c-erase"), "plans are exported");
+  assert.equal(keys.includes("settings"), false, "provider settings with the API key are excluded");
+  assert.equal(JSON.stringify(data).includes("sk-secret"), false, "no secret leaks into the envelope");
+});
+
+await check("import restores documents without overwriting live settings", async () => {
+  await settingsStore.save({ ...DEFAULT_SETTINGS, apiKey: "sk-live", model: "live-model" });
+  const data = await collectExportData();
+  data.kv.push({ key: "settings", value: { apiKey: "sk-attacker", model: "bad" } });
+  const envelope = { version: EXPORT_VERSION, exportedAt: new Date().toISOString(), data };
+  const file = { text: async () => JSON.stringify(envelope) } as File;
+
+  const result = await importAll(file);
+  assert.ok(result.imported > 0);
+  assert.equal((await db.get("kv", "doc:soul"))?.value?.text, "Be concise.");
+  const live = await settingsStore.load();
+  assert.equal(live.apiKey, "sk-live", "a tampered export cannot replace the provider key");
+  assert.equal(live.model, "live-model");
+});
+
+await check("import rejects a malformed envelope before touching the database", async () => {
+  await assert.rejects(importAll({ text: async () => "not json" } as File), /not valid JSON/);
+  await assert.rejects(
+    importAll({ text: async () => JSON.stringify({ version: 99, data: {} }) } as File),
+    /Unsupported export version/
+  );
 });
 
 console.log(`\n${passed} store checks passed${process.exitCode ? " (with failures)" : ""}\n`);

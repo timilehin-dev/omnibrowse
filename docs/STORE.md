@@ -34,12 +34,14 @@ Alternates:
 >   or dismissed by you. Starter procedures are bundled so the first run already
 >   knows how to compare sites, fill forms, and extract tables.
 > - **Works while the panel is closed.** Scheduled jobs and detached background
->   tasks run in a resilient host, with a parallel fan-out (2-8 sub-goals at
->   once, your call in Settings) for
->   independent sub-goals, a spend cap for unattended runs, and a resumable
+>   tasks run in a resilient host, with a queued fan-out (2-8 sub-goals;
+>   concurrency is your call in Settings) for independent sub-goals, a spend cap
+>   for unattended runs, and a resumable
 >   sub-goal plan so a stopped task picks up exactly where it left off.
 > - **Everything is exportable and erasable.** One button downloads your whole
->   history as JSON; one button erases it. No account, no sync, no cloud.
+>   history, memories, skills and standing notes as JSON (never your API key);
+>   one button erases it. Ask the agent to forget a single site. No account, no
+>   sync, no cloud.
 >
 > **Local-first, in plain words.** All data lives in this browser profile's local
 > database. The only network requests OmniBrowse makes are to the model endpoint
@@ -63,7 +65,7 @@ Alternates:
 - Chat-driven browser agent with visible, verifiable steps
 - Built-in memories, skills, and scheduled jobs that survive the panel closing
 - BYO model: any OpenAI-compatible endpoint, with fallbacks and a spend cap
-- Local-first: zero telemetry; export-all and erase-all in Settings → Your data
+- Local-first: zero telemetry; export-all and erase-all in Settings → Your data; site-scoped forget
 - Starter skill kit: compare sites, fill forms, extract tables, recover refs
 
 ## Notes for submission

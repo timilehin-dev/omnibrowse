@@ -9,28 +9,118 @@ function when(timestamp: number): string {
     : date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function startOfDay(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/** Bucket a chat into a readable section heading. */
+export function historyGroup(timestamp: number, now = Date.now()): string {
+  const today = startOfDay(now);
+  if (timestamp >= today) return "Today";
+  if (timestamp >= today - DAY_MS) return "Yesterday";
+  if (timestamp >= today - 7 * DAY_MS) return "Previous 7 days";
+  return "Older";
+}
+
+type Section = { label: string; chats: State["chats"] };
+
+function sectionChats(chats: State["chats"]): Section[] {
+  const pinned = chats.filter((chat) => chat.pinned);
+  const rest = chats.filter((chat) => !chat.pinned);
+  const buckets = new Map<string, State["chats"]>();
+  for (const chat of rest) {
+    const label = historyGroup(chat.updatedAt);
+    const list = buckets.get(label) ?? [];
+    list.push(chat);
+    buckets.set(label, list);
+  }
+  const sections: Section[] = [];
+  if (pinned.length > 0) sections.push({ label: "Pinned", chats: pinned });
+  for (const label of ["Today", "Yesterday", "Previous 7 days", "Older"]) {
+    const list = buckets.get(label);
+    if (list && list.length > 0) sections.push({ label, chats: list });
+  }
+  return sections;
+}
+
 export class HistoryView {
   readonly root: HTMLElement;
   private readonly listHost: HTMLElement;
   private readonly search: HTMLInputElement;
+  private readonly searchClear: HTMLButtonElement;
+  private readonly count = h("span", { class: "desk-mono", text: "" });
   private query = "";
   private signature = "";
   private renaming: string | null = null;
+  private pendingDelete: string | null = null;
+  private deleteTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.search = h("input", { placeholder: "Search chats", "aria-label": "Search chats" });
+    this.search = h("input", {
+      class: "search",
+      placeholder: "Search chats",
+      "aria-label": "Search chats",
+      type: "search"
+    });
     this.search.addEventListener("input", () => {
       this.query = this.search.value;
+      this.searchClear.hidden = this.query.length === 0;
       this.signature = "";
       this.render(this.lastState);
+    });
+    this.search.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key === "Escape" && this.query) {
+        this.query = "";
+        this.search.value = "";
+        this.searchClear.hidden = true;
+        this.signature = "";
+        this.render(this.lastState);
+      }
+    });
+
+    this.searchClear = h("button", {
+      class: "search-clear",
+      type: "button",
+      text: "✕",
+      title: "Clear search",
+      "aria-label": "Clear search"
+    });
+    this.searchClear.hidden = true;
+    this.searchClear.addEventListener("click", () => {
+      this.query = "";
+      this.search.value = "";
+      this.searchClear.hidden = true;
+      this.signature = "";
+      this.render(this.lastState);
+      this.search.focus();
     });
 
     this.listHost = h("div", { class: "list" });
 
     this.root = h(
       "div",
-      { class: "view-root" },
-      h("div", { class: "scroller" }, h("div", { class: "search" }, this.search), this.listHost)
+      { class: "view-root history-view" },
+      h(
+        "div",
+        { class: "view-head" },
+        h(
+          "div",
+          {},
+          h("h2", { class: "view-title", text: "History" }),
+          h("p", { class: "view-hint", text: "Every conversation, grouped by when you last worked on it." })
+        ),
+        this.count
+      ),
+      h(
+        "div",
+        { class: "scroller" },
+        h("div", { class: "search-wrap" }, this.search, this.searchClear),
+        this.listHost
+      )
     );
   }
 
@@ -41,11 +131,35 @@ export class HistoryView {
     const signature = [
       this.query,
       state.activeChatId ?? "",
+      this.renaming ?? "",
+      this.pendingDelete ?? "",
       ...state.chats.map((chat) => `${chat.id}:${chat.updatedAt}:${chat.title}:${chat.pinned ? 1 : 0}:${chat.messageCount}`)
     ].join("|");
     if (signature === this.signature) return;
     this.signature = signature;
     this.render(state);
+  }
+
+  private rerender(): void {
+    this.signature = "";
+    this.render(this.lastState);
+  }
+
+  private armDelete(chatId: string): void {
+    if (this.deleteTimer) clearTimeout(this.deleteTimer);
+    if (this.pendingDelete === chatId) {
+      this.pendingDelete = null;
+      this.deleteTimer = null;
+      void actions.deleteChat(chatId);
+      return;
+    }
+    this.pendingDelete = chatId;
+    this.deleteTimer = setTimeout(() => {
+      this.pendingDelete = null;
+      this.deleteTimer = null;
+      this.rerender();
+    }, 3000);
+    this.rerender();
   }
 
   private render(state: State | null): void {
@@ -54,102 +168,121 @@ export class HistoryView {
 
     const needle = this.query.trim().toLowerCase();
     const chats = needle ? state.chats.filter((chat) => chat.title.toLowerCase().includes(needle)) : state.chats;
+    this.count.textContent = `${chats.length} chat${chats.length === 1 ? "" : "s"}`;
 
     if (chats.length === 0) {
+      const searching = state.chats.length > 0;
       this.listHost.append(
         h(
           "div",
           { class: "empty" },
-          h("h2", { text: state.chats.length === 0 ? "No chats yet" : "Nothing matches" }),
-          h("p", {
-            text: state.chats.length === 0 ? "Start a conversation and it will appear here." : "Try a different search."
-          })
+          h("h2", { text: searching ? "Nothing matches" : "No chats yet" }),
+          h("p", { text: searching ? `No conversation contains “${this.query.trim()}”.` : "Start a conversation and it will appear here." })
         )
       );
       return;
     }
 
-    for (const chat of chats) {
-      const titleArea =
-        this.renaming === chat.id
-          ? (() => {
-              const input = h("input", { value: chat.title });
-              input.addEventListener("click", (event) => event.stopPropagation());
-              input.addEventListener("blur", () => {
-                void actions.renameChat(chat.id, input.value);
-                this.renaming = null;
-                this.signature = "";
-                this.render(this.lastState);
-              });
-              input.addEventListener("keydown", (event) => {
-                event.stopPropagation();
-                if (event.key === "Enter") input.blur();
-                if (event.key === "Escape") {
-                  this.renaming = null;
-                  this.signature = "";
-                  this.render(this.lastState);
-                }
-              });
-              queueMicrotask(() => input.focus());
-              return input;
-            })()
-          : h("span", { class: "list-title", text: `${chat.pinned ? "★ " : ""}${chat.title}` });
+    for (const section of sectionChats(chats)) {
+      this.listHost.append(
+        h(
+          "div",
+          { class: "history-group" },
+          h("div", { class: "history-group-title", text: section.label }),
+          ...section.chats.map((chat) => this.row(chat, state))
+        )
+      );
+    }
+  }
 
-      const row = h(
-        "div",
-        {
-          class: `list-row${chat.id === state.activeChatId ? " active" : ""}`,
-          role: "button",
-          tabindex: 0,
-          onclick: () => void actions.openChat(chat.id),
-          onkeydown: (event: KeyboardEvent) => {
-            if (event.key === "Enter") void actions.openChat(chat.id);
-          }
-        },
-        h(
+  private row(chat: State["chats"][number], state: State): HTMLElement {
+    const active = chat.id === state.activeChatId;
+    const renaming = this.renaming === chat.id;
+    const confirming = this.pendingDelete === chat.id;
+
+    let titleArea: HTMLElement;
+    if (renaming) {
+      const input = h("input", { class: "history-rename", value: chat.title, "aria-label": `Rename ${chat.title}` });
+      input.addEventListener("click", (event: Event) => event.stopPropagation());
+      input.addEventListener("blur", () => {
+        if (this.renaming !== chat.id) return;
+        this.renaming = null;
+        void actions.renameChat(chat.id, input.value);
+        this.rerender();
+      });
+      input.addEventListener("keydown", (event: KeyboardEvent) => {
+        event.stopPropagation();
+        if (event.key === "Enter") input.blur();
+        if (event.key === "Escape") {
+          this.renaming = null;
+          this.rerender();
+        }
+      });
+      queueMicrotask(() => input.focus());
+      titleArea = input;
+    } else {
+      titleArea = h("span", { class: "list-title", text: chat.title, title: chat.title });
+    }
+
+    const actionsHost = renaming
+      ? null
+      : h(
           "div",
-          { class: "list-main" },
-          titleArea,
-          h(
-            "span",
-            { class: "list-meta" },
-            h("span", { text: when(chat.updatedAt) }),
-            h("span", { text: "·" }),
-            h("span", { text: `${chat.messageCount} message${chat.messageCount === 1 ? "" : "s"}` })
-          )
-        ),
-        h(
-          "div",
-          { class: "list-actions", onclick: (event: Event) => event.stopPropagation() },
+          { class: "row-actions", onclick: (event: Event) => event.stopPropagation() },
           h("button", {
-            class: "icon-btn",
+            class: "act-btn",
             type: "button",
-            title: "Rename",
-            text: "Edit",
+            text: "✎",
+            title: "Rename chat",
+            "aria-label": `Rename ${chat.title}`,
             onclick: () => {
               this.renaming = chat.id;
-              this.signature = "";
-              this.render(this.lastState);
+              this.rerender();
             }
           }),
           h("button", {
-            class: "icon-btn",
+            class: `act-btn${chat.pinned ? " on" : ""}`,
             type: "button",
-            title: "Pin",
-            text: chat.pinned ? "Unpin" : "Pin",
+            text: chat.pinned ? "★" : "☆",
+            title: chat.pinned ? "Unpin chat" : "Pin chat",
+            "aria-label": chat.pinned ? `Unpin ${chat.title}` : `Pin ${chat.title}`,
             onclick: () => void actions.togglePin(chat.id)
           }),
           h("button", {
-            class: "icon-btn",
+            class: `act-btn${confirming ? " danger" : ""}`,
             type: "button",
-            title: "Delete",
-            text: "Del",
-            onclick: () => void actions.deleteChat(chat.id)
+            text: confirming ? "✓" : "🗑",
+            title: confirming ? "Click again to delete" : "Delete chat",
+            "aria-label": confirming ? `Confirm deleting ${chat.title}` : `Delete ${chat.title}`,
+            onclick: () => this.armDelete(chat.id)
           })
-        )
-      );
+        );
 
-      this.listHost.append(row);
-    }
+    return h(
+      "div",
+      {
+        class: `list-row history-row${active ? " active" : ""}`,
+        role: "button",
+        tabindex: 0,
+        "aria-current": active ? "true" : undefined,
+        onclick: () => void actions.openChat(chat.id),
+        onkeydown: (event: KeyboardEvent) => {
+          if (event.key === "Enter" && !renaming) void actions.openChat(chat.id);
+        }
+      },
+      h(
+        "div",
+        { class: "list-main" },
+        titleArea,
+        h(
+          "span",
+          { class: "list-meta" },
+          h("span", { text: when(chat.updatedAt) }),
+          h("span", { text: " · " }),
+          h("span", { text: `${chat.messageCount} message${chat.messageCount === 1 ? "" : "s"}` })
+        )
+      ),
+      actionsHost
+    );
   }
 }

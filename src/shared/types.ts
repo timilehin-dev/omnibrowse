@@ -45,6 +45,8 @@ export type Message = {
 export type Chat = {
   id: string;
   title: string;
+  /** Set when the user renames the chat, so auto-titling never overwrites it. */
+  titleLocked?: boolean;
   createdAt: number;
   updatedAt: number;
   pinned: boolean;
@@ -56,7 +58,20 @@ export type Chat = {
 export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget" | "over-budget";
 
 /** Where a run was started. Unattended runs get the stricter safety rules. */
-export type RunSource = "panel" | "schedule" | "task";
+export type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox";
+
+/** A browser event that starts a run without a human at the panel. */
+export type Trigger = {
+  id: string;
+  name: string;
+  event: "navigation" | "bookmark" | "idle";
+  prompt: string;
+  pattern: string;
+  cooldownMs: number;
+  enabled: boolean;
+  createdAt: number;
+  lastFiredAt?: number;
+};
 
 export type Run = {
   id: string;
@@ -102,8 +117,12 @@ export type Settings = {
   planNudge: boolean;
   /** When a screenshot tool runs, attach its image to the next model call so a vision-capable endpoint can actually see it. Off = text-only reasoning. */
   vision: boolean;
+  /** Block page-derived text from being sent to another host or outbound channel. */
+  exfiltrationGuard: boolean;
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
   fallbacks: Array<{ baseUrl: string; apiKey: string; model: string }>;
+  routing: { extraction?: string; compaction?: string };
+  extraHeaders: string;
   /** Remote MCP servers whose tools are registered for every run. */
   mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;
   costPerMTokIn: number;
@@ -135,7 +154,10 @@ export const DEFAULT_SETTINGS: Settings = {
   progressNudge: true,
   planNudge: true,
   vision: false,
+  exfiltrationGuard: true,
   fallbacks: [],
+  routing: {},
+  extraHeaders: "",
   mcpServers: [],
   costPerMTokIn: 0,
   costPerMTokOut: 0,
@@ -341,6 +363,9 @@ export type Artifact = {
   kind: "text" | "json" | "image" | "file";
   size: number;
   text?: string;
+  /** Raw bytes for binary documents (docx/xlsx/pdf); decoded on ingestion. */
+  base64?: string;
+  sourceUrl?: string;
   createdAt: number;
 };
 

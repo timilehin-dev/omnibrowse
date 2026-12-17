@@ -27,6 +27,7 @@ export type ProviderConfig = {
   model: string;
   temperature: number;
   maxTokens: number;
+  headers?: Record<string, string>;
 };
 
 export class ProviderError extends Error {
@@ -106,7 +107,8 @@ export async function streamCompletion(options: StreamOptions): Promise<ModelTur
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey.trim()}`
+        Authorization: `Bearer ${config.apiKey.trim()}`,
+        ...(config.headers ?? {})
       },
       body: JSON.stringify(body),
       signal: controller.signal

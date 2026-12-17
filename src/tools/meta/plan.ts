@@ -1,13 +1,6 @@
 import { db } from "../../lib/db";
 import type { PlanItem, PlanItemStatus } from "../../runtime/planner";
-import {
-  clearPlan,
-  loadPlan,
-  nextPending,
-  planBlock,
-  planProgress,
-  savePlan
-} from "../../runtime/planner";
+import { clearPlan, loadPlan, nextPending, planBlock, planProgress, revisePlan, savePlan } from "../../runtime/planner";
 import type { ToolDefinition } from "../defs";
 
 const STATUSES: PlanItemStatus[] = ["pending", "done", "skipped"];
@@ -63,9 +56,9 @@ export const TOOLS: ToolDefinition[] = [
       properties: {
         action: {
           type: "string",
-          enum: ["set", "add", "update", "show", "clear"],
+          enum: ["set", "add", "update", "revise", "show", "clear"],
           description:
-            "set replaces the whole plan; add appends items; update marks item ids as done/skipped; show prints the plan; clear drops it."
+            "set replaces the whole plan; add appends items; update marks item ids as done/skipped; revise drops, splits or reorders items (use after a re-plan or a resume); show prints the plan; clear drops it."
         },
         goal: {
           type: "string",
@@ -86,7 +79,12 @@ export const TOOLS: ToolDefinition[] = [
           enum: ["pending", "done", "skipped"],
           description: "For update: the state to set the listed ids to. Default done."
         },
-        note: { type: "string", description: "For update: a short note to attach to the items you are changing." }
+        note: { type: "string", description: "For update: a short note to attach to the items you are changing." },
+        revision: {
+          type: "object",
+          description:
+            'For revise only. A JSON object, exactly one of: { "op": "obsolete", "ids": [item ids] } to drop stale sub-goals; { "op": "split", "id": ..., "into": ["new sub-goal", ...] } to replace one item with several; or { "op": "reorder", "order": [item ids] } to move those items to the front in that order.'
+        }
       },
       required: ["action"]
     },
@@ -151,6 +149,41 @@ export const TOOLS: ToolDefinition[] = [
 
         case "show":
           return { ok: true, summary: existing ? "plan shown" : "no plan", content: render(existing), data: { plan: existing } };
+
+        case "revise": {
+          if (!existing) {
+            return { ok: false, summary: "no plan", error: "nothing to revise", content: "There is no plan yet. Use action \"set\" first, then revise." };
+          }
+          const rev = (args.revision ?? {}) as Record<string, unknown>;
+          const op = String(rev.op ?? "").trim();
+          if (op === "obsolete") {
+            const ids = Array.isArray(rev.ids) ? rev.ids.map(String) : [];
+            if (ids.length === 0) {
+              return { ok: false, summary: "no ids", error: "ids required", content: 'plan revise obsolete needs the item ids in the "ids" field.' };
+            }
+            const plan = await savePlan(revisePlan(existing, { op: "obsolete", ids }));
+            const { obsolete } = planProgress(plan);
+            return { ok: true, summary: `dropped ${ids.length} as obsolete`, content: `Revised the plan. ${obsolete} sub-goal${obsolete === 1 ? "" : "s"} now obsolete — they will not be retried.\n\n${planBlock(plan)}`, data: { plan } };
+          }
+          if (op === "split") {
+            const id = String(rev.id ?? "").trim();
+            const into = Array.isArray(rev.into) ? rev.into.map((entry) => String(entry)).filter(Boolean) : [];
+            if (!id || into.length === 0) {
+              return { ok: false, summary: "bad split", error: "id and into required", content: 'plan revise split needs the item id and at least one replacement text in "into".' };
+            }
+            const plan = await savePlan(revisePlan(existing, { op: "split", id, into }));
+            return { ok: true, summary: `split ${id} into ${into.length}`, content: `Replaced sub-goal ${id} with ${into.length} steps.\n\n${planBlock(plan)}`, data: { plan } };
+          }
+          if (op === "reorder") {
+            const order = Array.isArray(rev.order) ? rev.order.map(String) : [];
+            if (order.length === 0) {
+              return { ok: false, summary: "bad reorder", error: "order required", content: 'plan revise reorder needs the item ids in the new leading order in the "order" field.' };
+            }
+            const plan = await savePlan(revisePlan(existing, { op: "reorder", order }));
+            return { ok: true, summary: `reordered ${order.length}`, content: `Reordered the plan.\n\n${planBlock(plan)}`, data: { plan } };
+          }
+          return { ok: false, summary: "unknown revision", error: op, content: `plan revise op must be obsolete, split or reorder — got "${op}".` };
+        }
 
         case "clear": {
           await clearPlan(chatId);

@@ -98,4 +98,49 @@ await check("the store manifest is a subset of the full manifest", () => {
   assert.ok(!store.permissions.includes("debugger"), "store build must not request the debugger");
 });
 
+await check("a panel error never leaves a blank surface", () => {
+  const main = readFileSync("src/panel/main.ts", "utf8");
+  assert.match(main, /showFatal/);
+  assert.match(main, /unhandledrejection/);
+  assert.match(main, /app\.start\(\)\.catch\(showFatal\)/);
+  const css = readFileSync("src/panel/styles.css", "utf8");
+  assert.match(css, /\.fatal \{/);
+});
+
+await check("the panel exposes the sanitised diagnostics export", () => {
+  const app = readFileSync("src/panel/app.ts", "utf8");
+  assert.match(app, /Download diagnostics/);
+  assert.match(app, /downloadDiagnostics\(\{ state: store\.get\(\) \}\)/);
+  const diag = readFileSync("src/panel/diagnostics.ts", "utf8");
+  assert.match(diag, /redactSecrets/);
+  assert.equal(diag.includes("apiKey: settings.apiKey"), false, "the key must never be copied into the report");
+});
+
+await check("the step card fits five header cells in one row", () => {
+  const css = readFileSync("src/panel/styles.css", "utf8");
+  assert.match(css, /grid-template-columns:\s*10px auto minmax\(0, 1fr\) auto 6px/, "the step header must define all five columns");
+  assert.match(css, /\.step-summary \{[^}]*text-overflow:\s*ellipsis/, "long step summaries truncate");
+});
+
+await check("view switching uses one compact dropdown", () => {
+  const app = readFileSync("src/panel/app.ts", "utf8");
+  assert.match(app, /view-select/, "the header uses a view dropdown");
+  assert.match(app, /addEventListener\("change"/, "the dropdown switches views");
+  assert.match(app, /actions\.setView\(this\.viewSelect\.value/, "the selected view is applied");
+  assert.doesNotMatch(app, /class: "notebooks"/, "the oversized tab strip is gone");
+  for (const view of ["history", "jobs", "ledger", "clippings", "rules", "settings"]) {
+    assert.ok(app.includes(`view: "${view}"`), `${view} must be reachable`);
+  }
+});
+
+await check("the panel is the only extension UI surface", () => {
+  const html = readFileSync("src/panel/index.html", "utf8");
+  assert.match(html, /panel\.js/);
+  assert.match(html, /panel\.css/);
+  const panel = readFileSync("src/panel/app.ts", "utf8");
+  assert.doesNotMatch(panel, /getURL\("desk\.html"\)/, "no full-page desk is linked from the panel");
+  const chat = readFileSync("src/panel/views/chat.ts", "utf8");
+  assert.match(chat, /renderMarkdown/, "the redesigned panel still renders rich chat content");
+});
+
 console.log(`\n${passed} manifest checks passed${process.exitCode ? " (with failures)" : ""}\n`);

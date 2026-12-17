@@ -1,6 +1,7 @@
 import type { Message, Part, ToolPart } from "../shared/types";
 import type { OpenAIMessage, OpenAIToolCall } from "../providers/openai";
 import { estimateTokens } from "../lib/text";
+import { fallbackTitle } from "./title";
 
 function textOf(parts: Part[]): string {
   return parts
@@ -99,8 +100,7 @@ export function trimHistory(
   return { messages: kept, trimmed: true, dropped };
 }
 
+/** Kept for callers that predate the dedicated title helper. */
 export function summarizeForTitle(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) return "New chat";
-  return clean.length > 64 ? `${clean.slice(0, 64)}…` : clean;
+  return fallbackTitle(text);
 }

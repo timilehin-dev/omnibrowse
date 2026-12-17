@@ -22,6 +22,7 @@ import type { ToolOutcome } from "../../shared/types";
 import { requiresApproval } from "../policy";
 import { getPolicyForHost, resolveTargetHost } from "../sitePolicy";
 import { hostOf } from "../../lib/url";
+import { checkExfiltration, PAGE_READ_TOOLS, tagPageText } from "../provenance";
 
 /**
  * Host-side cap. The runner imposes its own 20s cap internally; this is the
@@ -159,7 +160,16 @@ export class SandboxDriver {
           this.replyToSandbox(data.id, { ok: false, summary: "refused", error: refusal, content: refusal });
           break;
         }
-        const outcome = await executeTool(data.tool, (data.args ?? {}) as Record<string, unknown>, this.toolContext);
+        const args = (data.args ?? {}) as Record<string, unknown>;
+        const outcome = await executeTool(data.tool, args, this.toolContext);
+        if (outcome.ok && PAGE_READ_TOOLS.has(data.tool)) {
+          try {
+            const host = await resolveTargetHost(data.tool, args, this.toolContext, "");
+            tagPageText(this.toolContext.run.id, outcome.content ?? "", host || hostOf(String((await this.toolContext.rpc<{ url?: string }>("page.info", {}))?.url ?? "")));
+          } catch {
+            /* provenance tagging is best-effort */
+          }
+        }
         this.replyToSandbox(data.id, outcome);
         break;
       }
@@ -213,6 +223,11 @@ export class SandboxDriver {
       const policy = await getPolicyForHost(host);
       if (policy === "block") return `Site policy blocks automation on ${host}.`;
       if (policy === "ask") return `Site policy requires approval for ${host}, and the sandbox cannot ask for it.`;
+    }
+
+    const provenance = checkExfiltration(ctx.run.id, tool, args, host);
+    if (provenance) {
+      return `Blocked by the provenance guard: page text from ${provenance.sourceHost} would be sent to ${provenance.targetHost}. The sandbox cannot move page-derived text off its origin.`;
     }
 
     return null;

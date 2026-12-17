@@ -77,3 +77,22 @@ export function sanitizeServerName(value: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 }
+
+
+/** Parse plain `Header: value` lines for gateway-specific request headers. */
+export function parseHeaders(text: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const blocked = new Set(["authorization", "content-length", "host", "connection"]);
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const match = /^([A-Za-z0-9-]+)\s*:\s*(.+)$/.exec(line.trim());
+    if (!match) continue;
+    const name = match[1] ?? "";
+    if (blocked.has(name.toLowerCase())) continue;
+    headers[name] = match[2]?.trim() ?? "";
+  }
+  return headers;
+}
+
+export function formatHeaders(headers: Record<string, string> | undefined): string {
+  return Object.entries(headers ?? {}).map(([name, value]) => `${name}: ${value}`).join("\n");
+}
