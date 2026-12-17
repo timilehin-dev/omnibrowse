@@ -4,7 +4,8 @@
  * Long tasks fail mostly by quietly solving a different problem than the one
  * they started. This module is a cheap, periodic check: the run's goal, the
  * recent transcript and the plan are distilled to a bounded digest, and a cheap
- * model (settings.routing.extraction, falling back to the main model) answers
+ * model (settings.routing.drift, falling back to routing.extraction then the
+ * main model) answers
  * a three-way verdict — on-track, drifted, or goal-unclear — plus one line of
  * reasoning. The loop injects that verdict; a "drifted" result re-arms the
  * plan nudge so the model re-plans against the original goal.

@@ -281,6 +281,9 @@ export class SettingsView {
     const compactionModel = this.input("", this.draft.routing?.compaction ?? "", (value) => {
       this.draft.routing = { ...(this.draft.routing ?? {}), compaction: value };
     });
+    const driftModel = this.input("", this.draft.routing?.drift ?? "", (value) => {
+      this.draft.routing = { ...(this.draft.routing ?? {}), drift: value };
+    });
 
     const headersInput = h("textarea", {
       rows: 2,
@@ -386,8 +389,8 @@ export class SettingsView {
 
           this.field(
             "Internal models",
-            h("div", { class: "field-row" }, extractionModel, compactionModel),
-            "Blank uses the primary model. Extraction (memory and skill proposals) and compaction (summarising old turns) are cheap, repetitive jobs — point them at a smaller model to cut cost and latency."
+            h("div", { class: "field-row" }, extractionModel, compactionModel, driftModel),
+            "Blank uses the primary model. Extraction (memory and skill proposals), compaction (summarising old turns) and drift (the goal-drift re-check) are cheap, repetitive jobs — point them at a smaller model to cut cost and latency. A blank drift falls back to the extraction model, then the primary."
           ),
           this.field(
             "Provider request headers",

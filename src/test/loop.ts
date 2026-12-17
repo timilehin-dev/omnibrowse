@@ -728,6 +728,32 @@ await check("a single drift is nudged, not stopped - the run continues", async (
   assert.equal(capture.finalRun?.status, "done", "a single drift does not stop the run");
 });
 
+await check("the drift check uses the dedicated drift routing slot, then extraction, then primary", async () => {
+  // Force a short interval so the drift check fires, and set the routing slots.
+  const withDrift = await runScenario({
+    chatId: "chat-routes-drift",
+    text: "Compare the two carts",
+    settings: { driftEvery: 2, maxSteps: 30, routing: { drift: "cheap-drift-model", extraction: "cheap-extract" } },
+    driftVerdicts: ["on-track\nback to comparing the carts"],
+    turns: [...snapshotTurns(4), { text: "All four done.", finish: "stop" }]
+  });
+  const driftBody = withDrift.fetchBodies.find((body) => body.max_tokens === 160);
+  assert.ok(driftBody, "a drift check request was made");
+  assert.equal(driftBody.model, "cheap-drift-model", "a dedicated drift slot wins over extraction and primary");
+
+  // With only an extraction slot set, the drift check falls back to it.
+  const withFallback = await runScenario({
+    chatId: "chat-routes-fallback",
+    text: "Compare the two carts",
+    settings: { driftEvery: 2, maxSteps: 30, routing: { extraction: "cheap-extract" } },
+    driftVerdicts: ["on-track\nback to comparing the carts"],
+    turns: [...snapshotTurns(4), { text: "All four done.", finish: "stop" }]
+  });
+  const fallbackBody = withFallback.fetchBodies.find((body) => body.max_tokens === 160);
+  assert.ok(fallbackBody, "a drift check request was made");
+  assert.equal(fallbackBody.model, "cheap-extract", "a blank drift slot falls back to the extraction model");
+});
+
 console.log("\nphase 5: a watch-fired run");
 
 await check("a diff-triggered watch run executes exactly once under the unattended path", async () => {

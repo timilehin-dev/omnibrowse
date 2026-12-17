@@ -144,7 +144,7 @@ export type Settings = {
   exfiltrationGuard: boolean;
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
   fallbacks: Array<{ baseUrl: string; apiKey: string; model: string }>;
-  routing: { extraction?: string; compaction?: string };
+  routing: { extraction?: string; compaction?: string; drift?: string };
   extraHeaders: string;
   /** Remote MCP servers whose tools are registered for every run. */
   mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;

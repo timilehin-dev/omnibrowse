@@ -1129,7 +1129,7 @@ export class AgentSession {
       // extraction routing model.
       if (stepsSinceDrift >= driftEvery && step < settings.maxSteps - 1 && driftTurns.length > 0) {
         stepsSinceDrift = 0;
-        const driftModel = settings.routing?.extraction || settings.model;
+        const driftModel = settings.routing?.drift || settings.routing?.extraction || settings.model;
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 20_000);
         let report: DriftReport | null = null;
