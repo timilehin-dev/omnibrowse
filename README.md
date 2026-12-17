@@ -147,7 +147,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 450 checks across 45 suites
+npm test             # 453 checks across 45 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 ```
 

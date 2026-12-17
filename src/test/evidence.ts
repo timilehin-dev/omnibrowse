@@ -3,7 +3,9 @@ import {
   recordEvidence,
   clearEvidence,
   evidenceBlock,
-  auditAnswer
+  evidenceFor,
+  auditAnswer,
+  EXPIRY_MS
 } from "../runtime/evidence";
 
 let passed = 0;
@@ -78,6 +80,35 @@ await check("clearing a run drops its evidence ring", () => {
   recordEvidence("r7", { sourceUrl: "https://z.example", tool: "page_text", excerpt: "Refundable fare is $600." });
   clearEvidence("r7");
   assert.equal(evidenceBlock("r7"), "", "the ring is gone");
+});
+
+console.log("evidence: expiry - a fact is only citable while fresh");
+
+await check("a fact older than the expiry window no longer backs a claim", () => {
+  clearEvidence("rx1");
+  // Recorded 20 minutes ago, well past EXPIRY_MS (10).
+  recordEvidence("rx1", { sourceUrl: "https://z.example", tool: "page_text", excerpt: "The total is $1,200.", at: Date.now() - 20 * 60_000 });
+  const now = Date.now();
+  assert.equal(evidenceFor("rx1", now).length, 0, "the stale record is excluded");
+  assert.equal(evidenceBlock("rx1", now), "", "nothing fresh reaches the final-answer model");
+  const audit = auditAnswer("The total is $1,200.", "rx1", now);
+  assert.ok(audit.unverified.some((line) => line.includes("$1,200")), "the stale figure is unverified");
+});
+
+await check("a fresh fact is still citable; the same fact re-gathered later refreshes it", () => {
+  clearEvidence("rx2");
+  const t0 = Date.now();
+  // First gather it 15 minutes ago - that is stale on its own.
+  recordEvidence("rx2", { sourceUrl: "https://z.example", tool: "page_text", excerpt: "The total is $900.", at: t0 - 15 * 60_000 });
+  assert.equal(evidenceBlock("rx2", t0), "", "a 15-minute-old fact is outside the window");
+  // The page shows it again now: re-gathering the same fact refreshes its age.
+  recordEvidence("rx2", { sourceUrl: "https://z.example", tool: "page_text", excerpt: "The total is $900.", at: t0 });
+  assert.ok(evidenceBlock("rx2", t0 + 1_000).includes("$900"), "after the refresh the fact reaches the block");
+  assert.equal(auditAnswer("The total is $900.", "rx2", t0 + 1_000).unverified.length, 0, "a refreshed fact backs its claim");
+});
+
+await check("the expiry window is a real, exported knob (not a hardcoded 0 or Infinity)", () => {
+  assert.ok(Number.isFinite(EXPIRY_MS) && EXPIRY_MS > 0, "EXPIRY_MS is a finite positive window");
 });
 
 console.log(`\n${passed} evidence checks passed${process.exitCode ? " (with failures)" : ""}\n`);

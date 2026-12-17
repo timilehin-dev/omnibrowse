@@ -10,7 +10,10 @@
  * labelled as such instead of passing as grounded truth.
  *
  * Like the provenance guard, it is in-memory per run and holds no secrets:
- * every excerpt is redacted and clipped before it is kept.
+ * every excerpt is redacted and clipped before it is kept. A fact also expires:
+ * it is citable only while younger than EXPIRY_MS, so a marathon run never
+ * grounds a final answer on a page state it has long since stopped showing.
+ * Re-gathering a fact refreshes its freshness.
  */
 
 import { redactClip } from "../lib/redact";
@@ -29,6 +32,8 @@ const MAX_RECORDS = 40;
 const MAX_EXCERPT = 280;
 /** The evidence block shown to the final-answer model stays small. */
 const MAX_BLOCK = 2_000;
+/** How long a page fact stays citable before it is treated as stale. */
+export const EXPIRY_MS = 10 * 60_000;
 
 const runs = new Map<string, EvidenceRecord[]>();
 let seq = 0;
@@ -52,22 +57,28 @@ function hostOfUrl(url: string): string {
 /** Remember a page-derived fact for this run. Idempotent on identical rows. */
 export function recordEvidence(
   runId: string,
-  input: { sourceUrl: string; tool: string; excerpt: string }
+  input: { sourceUrl: string; tool: string; excerpt: string; at?: number }
 ): EvidenceRecord | null {
   if (!runId || !input.excerpt) return null;
   const host = hostOfUrl(input.sourceUrl);
   const excerpt = redactClip(input.excerpt, MAX_EXCERPT);
   if (normalizeForEvidence(excerpt).length < 8) return null; // too short to be a fact
+  const at = input.at ?? Date.now();
 
   const ring = runs.get(runId) ?? [];
-  if (ring.some((row) => row.tool === input.tool && row.excerpt === excerpt && row.host === host)) return ring.at(-1) ?? null;
+  const dup = ring.find((row) => row.tool === input.tool && row.excerpt === excerpt && row.host === host);
+  if (dup) {
+    // Re-gathering the same fact refreshes its freshness - the page showed it now.
+    dup.at = at;
+    return dup;
+  }
   ring.push({
     id: `ev${++seq}`,
     sourceUrl: input.sourceUrl,
     host,
     tool: input.tool,
     excerpt,
-    at: Date.now()
+    at
   });
   if (ring.length > MAX_RECORDS) ring.splice(0, ring.length - MAX_RECORDS);
   runs.set(runId, ring);
@@ -78,13 +89,19 @@ export function clearEvidence(runId: string): void {
   runs.delete(runId);
 }
 
-export function evidenceFor(runId: string): EvidenceRecord[] {
-  return runs.get(runId) ?? [];
+/** The run's records, excluding any older than `expiryMs` as of `now`. */
+function liveNow(runId: string, now: number, expiryMs: number): EvidenceRecord[] {
+  const ring = runs.get(runId) ?? [];
+  return Number.isFinite(expiryMs) ? ring.filter((row) => now - row.at < expiryMs) : ring;
+}
+
+export function evidenceFor(runId: string, now = Date.now(), expiryMs = EXPIRY_MS): EvidenceRecord[] {
+  return liveNow(runId, now, expiryMs);
 }
 
 /** A compact, bounded block the model can cite when it writes the final answer. */
-export function evidenceBlock(runId: string): string {
-  const ring = runs.get(runId) ?? [];
+export function evidenceBlock(runId: string, now = Date.now(), expiryMs = EXPIRY_MS): string {
+  const ring = liveNow(runId, now, expiryMs);
   if (ring.length === 0) return "";
   const lines = ring
     .slice(-24)
@@ -132,8 +149,8 @@ export type ClaimAudit = {
  * every specific factual sentence that no recorded excerpt backs is reported
  * as unverified, with the reason being "no matching evidence".
  */
-export function auditAnswer(answer: string, runId: string): ClaimAudit {
-  const ring = runs.get(runId) ?? [];
+export function auditAnswer(answer: string, runId: string, now = Date.now(), expiryMs = EXPIRY_MS): ClaimAudit {
+  const ring = liveNow(runId, now, expiryMs);
   const sentences = String(answer ?? "")
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.trim())
