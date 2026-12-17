@@ -58,7 +58,30 @@ export type Chat = {
 export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget" | "over-budget" | "drift";
 
 /** Where a run was started. Unattended runs get the stricter safety rules. */
-export type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox";
+export type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch";
+
+/**
+ * A page watch: watch a selector (or a text pattern) on a matching page and
+ * start a run when its text actually changes. The content observer detects the
+ * change, debounces it, and this record keeps the cooldown, the last-seen text
+ * and the fire history. Managed from the Ledger notebook.
+ */
+export type Watch = {
+  id: string;
+  name: string;
+  /** CSS selector to observe, or a visible-text pattern to search for. */
+  target: string;
+  /** URL substring to match; empty means every page. */
+  pattern: string;
+  /** Self-contained instruction for the run started on a change. */
+  prompt: string;
+  cooldownMs: number;
+  enabled: boolean;
+  createdAt: number;
+  lastFiredAt?: number;
+  /** The text snapshot that triggered the last fire, so identical repeats don't re-fire. */
+  lastSeen?: string;
+};
 
 /** A browser event that starts a run without a human at the panel. */
 export type Trigger = {

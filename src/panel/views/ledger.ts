@@ -1,8 +1,9 @@
 import { clear, h } from "../dom";
 import { db } from "../../lib/db";
-import type { Job, Memory, Skill } from "../../shared/types";
+import type { Job, Memory, Skill, Watch } from "../../shared/types";
 import type { State } from "../store";
 import { searchAudit, type AuditEntry } from "../../runtime/audit";
+import { listWatches, setWatchEnabled } from "../../runtime/watches";
 
 export type LedgerTone = "ok" | "fail" | "on" | "off";
 
@@ -13,6 +14,8 @@ export type LedgerItem = {
   title?: string;
   tone?: LedgerTone;
   chip?: string;
+  /** Present on watches: lets the view render a pause/resume toggle. */
+  toggle?: { id: string; enabled: boolean };
 };
 
 export type LedgerSection = {
@@ -26,6 +29,7 @@ export type LedgerData = {
   skills: Skill[];
   jobs: Job[];
   audit: AuditEntry[];
+  watches?: Watch[];
 };
 
 const SECTION_LIMIT = 5;
@@ -94,10 +98,24 @@ export function buildLedgerSections(data: LedgerData): LedgerSection[] {
     tone: entry.ok ? "ok" : "fail"
   }));
 
+  const watches: LedgerItem[] = [...(data.watches ?? [])]
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || b.createdAt - a.createdAt)
+    .map((watch) => ({
+      label: watch.name,
+      meta:
+        [watch.enabled ? "watching" : "paused", watch.target, watch.lastFiredAt ? `last ${when(watch.lastFiredAt)}` : "never fired"]
+          .filter(Boolean)
+          .join(" · "),
+      title: `${watch.name} — watching ${watch.target}${watch.pattern ? ` on ${watch.pattern}` : ""}. ${watch.prompt}`,
+      tone: watch.enabled ? "on" : "off",
+      toggle: { id: watch.id, enabled: watch.enabled }
+    }));
+
   return [
     { key: "memories", title: "Memories", items: memories },
     { key: "skills", title: "Skills", items: skills },
     { key: "schedules", title: "Schedules", items: jobs },
+    { key: "watches", title: "Watches", items: watches },
     { key: "recent", title: "Recent actions", items: audit }
   ].filter((section) => section.items.length > 0);
 }
@@ -108,7 +126,7 @@ export class LedgerView {
   private readonly counts = h("span", { class: "desk-mono", text: "" });
   private readonly sections = h("div", { class: "ledger-sections" });
   private signature = "";
-  private data: LedgerData = { memories: [], skills: [], jobs: [], audit: [] };
+  private data: LedgerData = { memories: [], skills: [], jobs: [], audit: [], watches: [] };
   private readonly expanded = new Set<string>();
 
   constructor() {
@@ -131,22 +149,31 @@ export class LedgerView {
   }
 
   async refresh(): Promise<void> {
-    const [memories, skills, jobs, audit] = await Promise.all([
+    const [memories, skills, jobs, audit, watches] = await Promise.all([
       db.all<Memory>("memories").catch(() => [] as Memory[]),
       db.all<Skill>("skills").catch(() => [] as Skill[]),
       db.all<Job>("jobs").catch(() => [] as Job[]),
-      searchAudit("", 12).catch(() => [] as AuditEntry[])
+      searchAudit("", 12).catch(() => [] as AuditEntry[]),
+      listWatches().catch(() => [] as Watch[])
     ]);
     const signature = JSON.stringify([
       memories.map((m) => `${m.id}:${m.strength.toFixed(2)}:${m.lastUsedAt}`),
       skills.map((s) => `${s.id}:${s.uses}:${s.updatedAt}`),
       jobs.map((j) => `${j.id}:${j.lastStatus}:${j.enabled}:${j.nextRunAt ?? 0}`),
-      audit.map((entry) => entry.id)
+      audit.map((entry) => entry.id),
+      watches.map((w) => `${w.id}:${w.enabled}:${w.lastFiredAt ?? 0}`)
     ]);
     if (signature === this.signature) return;
     this.signature = signature;
-    this.data = { memories, skills, jobs, audit };
+    this.data = { memories, skills, jobs, audit, watches };
     this.render();
+  }
+
+  /** Pause or resume a watch from its ledger row; the refresh timer picks up the new state. */
+  private async toggleWatch(watchId: string, enabled: boolean): Promise<void> {
+    await setWatchEnabled(watchId, enabled).catch(() => undefined);
+    this.signature = "";
+    await this.refresh();
   }
 
   private render(): void {
@@ -207,6 +234,20 @@ export class LedgerView {
       : item.tone
         ? h("span", { class: `ledger-dot ${item.tone}`, "aria-hidden": "true" })
         : null;
+    const toggle = item.toggle
+      ? h("button", {
+          class: "ledger-toggle",
+          type: "button",
+          text: item.toggle.enabled ? "Pause" : "Resume",
+          "aria-label": `${item.toggle.enabled ? "Pause" : "Resume"} watch ${item.label}`
+        })
+      : null;
+    if (toggle) {
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (item.toggle) void this.toggleWatch(item.toggle.id, !item.toggle.enabled);
+      });
+    }
     return h(
       "div",
       { class: "ledger-item" },
@@ -216,7 +257,8 @@ export class LedgerView {
         { class: "list-main" },
         h("span", { class: "list-title", text: item.label, title: item.title ?? item.label }),
         h("span", { class: "list-meta", text: item.meta, title: item.meta })
-      )
+      ),
+      toggle
     );
   }
 

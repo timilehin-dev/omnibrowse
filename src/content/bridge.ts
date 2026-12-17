@@ -13,6 +13,8 @@ import {
   type WaitCondition
 } from "./actions";
 import { buildSnapshot, createRegistry, findNodes, type RefRegistry } from "./snapshot";
+// Pull in the page-watch observer so it is installed with the content bridge.
+import "./observer";
 
 declare global {
   interface Window {

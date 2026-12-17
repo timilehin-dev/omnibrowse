@@ -63,7 +63,7 @@ const APPROVAL_TIMEOUT_MS = 90_000;
 const EXTRACTION_TIMEOUT_MS = 60_000;
 const TITLE_TIMEOUT_MS = 8_000;
 
-type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox";
+type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch";
 
 type PendingApproval = { resolve: (approved: boolean) => void };
 

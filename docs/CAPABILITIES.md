@@ -142,7 +142,7 @@ This is the group that turns a chat panel into an agent.
 | Resume an interrupted run after a host restart | Redacted per-step checkpoint + transcript re-seed + plan revision | host `resumePendingRuns` | ✅ |
 | Multi-step task with a resumable sub-goal checklist | `kv` plan store + fresh-context injection + one-time plan nudge | `plan` | ✅ |
 | Event triggers: navigation, bookmark, idle | `webNavigation`, `bookmarks`, `idle` | `trigger_*` | ✅ |
-| Watch a page and act on change | Content observer + alarms | `page_watch` | ⬜ — event triggers cover navigation/bookmark/idle, not in-page mutations |
+| Watch a page and act on change | Content observer + debounced diff + kv store/cooldown; a real text change starts one run | `watch_*` + `runtime/watches` + `content/observer` | ✅ |
 | Conditional trigger: wait for a selector, then act | Content script + job | `trigger_*` | ⬜ |
 | Desktop notification on completion | `notifications` | `notify` | ✅ |
 

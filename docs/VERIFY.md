@@ -172,6 +172,12 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 42. Point `structured_extract` at a page instead of a file — give it the page text and a schema for a table visible on the page.
     - **Expected:** the same core extracts the rows; if the first line names the fields it is read as a header, otherwise fields map positionally. The result validates against the declared schema.
     - **Failure signature:** the extraction rejects every row, or returns fields that are not the ones you declared.
+43. In the panel, ask the agent to create a page watch on a changing element (e.g. a live counter or a stock line) with an instruction for what to do when it changes. Then change that element on the page.
+    - **Expected:** the watch fires exactly one run carrying the text diff when the watched value actually changes. Rapid mutation bursts on the same value produce no duplicate runs (the debounce + "unchanged" check suppresses them), and a repeat change within the cooldown is held rather than queued.
+    - **Failure signature:** the watch starts a run for every mutation, or fires for a value that never changed.
+44. In the Ledger notebook, find the watch under the Watches section and pause it. Change the watched element again.
+    - **Expected:** the paused watch stays listed as paused and no run is started. Resuming it re-arms it; a later real change fires again.
+    - **Failure signature:** a disabled watch still starts a run.
 
 ---
 

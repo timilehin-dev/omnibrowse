@@ -29,7 +29,7 @@ export type HostEvent =
   | { type: "skill"; review: SkillReview };
 
 export type BusRequest =
-  | { kind: "run.start"; chatId: string; text: string; source?: "panel" | "schedule" | "task" | "trigger" | "omnibox"; jobId?: string }
+  | { kind: "run.start"; chatId: string; text: string; source?: "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch"; jobId?: string }
   | { kind: "run.cancel"; chatId: string }
   | { kind: "approval.respond"; requestId: string; approved: boolean }
   | { kind: "memory.save"; reviewId: string; selected: string[] }
