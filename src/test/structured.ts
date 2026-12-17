@@ -119,4 +119,21 @@ await check("tab-separated worksheet rows extract through the same path", () => 
   ]);
 });
 
+await check("an attached .xlsx's sheet-marker line does not poison header detection", () => {
+  const fields: FieldSpec[] = [
+    { name: "item", type: "string" },
+    { name: "stock", type: "number" }
+  ];
+  // This is the exact shape parseDocument emits for an .xlsx: one `# sheet1.xml`
+  // marker line per worksheet, then the tab-separated rows (header + data).
+  const xlsxText = "# sheet1.xml\nitem\tstock\nwidget\t120\nwidget, deluxe\t40";
+  const result = extractRows({ format: "tsv", text: xlsxText }, fields);
+  assert.equal(result.usedHeader, true, "the marker line must not be read as data");
+  assert.deepEqual(result.rows, [
+    { item: "widget", stock: 120 },
+    { item: "widget, deluxe", stock: 40 }
+  ]);
+  assert.equal(result.rejected, 0, "the marker must not reject the real header");
+});
+
 console.log(`\n${passed} structured checks passed${process.exitCode ? " (with failures)" : ""}\n`);

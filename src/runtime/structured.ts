@@ -162,7 +162,14 @@ function rowsFromSource(source: RawSource, fields: FieldSpec[]): { records: Arra
   }
 
   const delimiter = source.format === "tsv" ? "\t" : ",";
-  const grid = parseDelimited(text, delimiter);
+  let grid = parseDelimited(text, delimiter);
+  // An attached .xlsx flattens to TSV with one `# sheetN.xml` marker line per
+  // worksheet ahead of its data (office.parseXlsx). Those markers are not data
+  // and would otherwise poison header detection, so drop them before reading
+  // the first row as a header. A marker is always a single leading cell.
+  if (source.format === "tsv") {
+    grid = grid.filter((row) => !(row.length === 1 && /^\s*#\s/.test(row[0])));
+  }
   if (grid.length === 0) return { records: [], usedHeader: false };
 
   const headerMap = detectHeaderMap(grid[0], fields);
