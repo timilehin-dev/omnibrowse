@@ -12,6 +12,7 @@ import { TOOLS as CODE_TOOLS } from "./meta/code";
 import { TOOLS as DOCUMENT_TOOLS } from "./impl/documents";
 import { TOOLS as CDP_TOOLS } from "./impl/cdp";
 import { TOOLS as BREADTH_TOOLS } from "./impl/breadth";
+import { TOOLS as EXTRACT_TOOLS } from "./impl/extract";
 import { schemaToPrompt, validateArgs } from "./schema";
 import { classifyError, isRetryable, NEXT_STEP } from "./errors";
 
@@ -50,7 +51,8 @@ export const ALL_TOOLS: ToolDefinition[] = [
   ...CODE_TOOLS,
   ...DOCUMENT_TOOLS,
   ...CDP_TOOLS,
-  ...BREADTH_TOOLS
+  ...BREADTH_TOOLS,
+  ...EXTRACT_TOOLS
 ];
 
 /** Mounted on every request. Everything else is one toolbox_load away. */

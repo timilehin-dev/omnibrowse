@@ -164,6 +164,17 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 
 ---
 
+## L. Structured extraction
+
+41. Attach a CSV or XLSX (a small spreadsheet with a header row and a few data rows), then ask the agent to list the rows where a column is above some value, and to save them back as a tidy table.
+    - **Expected:** the agent calls `structured_extract` with a field schema; the returned JSON has clean typed values (numbers as numbers, booleans as booleans) and any row that failed the schema is listed under rejects with a reason, not silently dropped.
+    - **Failure signature:** the numbers come back as strings, or a bad row vanishes with no explanation.
+42. Point `structured_extract` at a page instead of a file — give it the page text and a schema for a table visible on the page.
+    - **Expected:** the same core extracts the rows; if the first line names the fields it is read as a header, otherwise fields map positionally. The result validates against the declared schema.
+    - **Failure signature:** the extraction rejects every row, or returns fields that are not the ones you declared.
+
+---
+
 ## Notes
 
 - `file://` tabs need **Allow access to file URLs** in the extension's details page.
