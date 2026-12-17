@@ -67,6 +67,7 @@ async function runScenario(opts: {
   approve?: boolean;
   screenshot?: boolean;
   driftVerdicts?: string[];
+  source?: import("../shared/types").RunSource;
 }): Promise<Captured> {
   const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", ...opts.settings };
   const capture: Captured = {
@@ -166,7 +167,7 @@ async function runScenario(opts: {
     rpc,
     events,
     requestApproval: async () => opts.approve ?? false,
-    source: "panel"
+    source: opts.source ?? "panel"
   });
 
   try {
@@ -725,6 +726,33 @@ await check("a single drift is nudged, not stopped - the run continues", async (
     turns: [...snapshotTurns(4), { text: "All four done.", finish: "stop" }]
   });
   assert.equal(capture.finalRun?.status, "done", "a single drift does not stop the run");
+});
+
+console.log("\nphase 5: a watch-fired run");
+
+await check("a diff-triggered watch run executes exactly once under the unattended path", async () => {
+  // The run a watch starts looks like any other detached run, but is tagged
+  // source "watch" so it takes the stricter unattended safety rules. The
+  // fire-once / no-duplicate guarantee itself is proven in the watch store
+  // (test/watch.ts); here we confirm that the run such a diff triggers settles
+  // cleanly, is tagged watch, and produces exactly one settled run record.
+  const capture = await runScenario({
+    chatId: "chat-watch",
+    source: "watch",
+    text: 'Watch "Price" on https://shop - the watched text changed:\n- $42\n+ $39',
+    settings: { autonomy: "full" },
+    turns: [
+      { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
+      { text: "The price dropped to $39.", finish: "stop" }
+    ]
+  });
+
+  assert.equal(capture.finalRun?.source, "watch", "the run is tagged as watch-fired");
+  assert.equal(capture.finalRun?.status, "done", "the watch-fired run settles done");
+  // onRun fires on every journal save (creation and each status change), so the
+  // emitted array is long - but it must all be the SAME run. No duplicates.
+  const ids = new Set(capture.runs.map((run) => run.id));
+  assert.equal(ids.size, 1, "exactly one run was produced, not duplicates");
 });
 
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);
