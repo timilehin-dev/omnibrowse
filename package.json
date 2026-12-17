@@ -1,0 +1,22 @@
+{
+  "name": "omnibrowse",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent-native Chrome side panel. The browser is the tool surface.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:store": "node scripts/build.mjs --store",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
+    "verify": "node scripts/verify.mjs",
+    "check": "tsc --noEmit && node scripts/build.mjs",
+    "vendor": "node scripts/offline-install.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.0.287",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  }
+}

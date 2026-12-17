@@ -1,0 +1,7 @@
+node_modules/
+.tmp/
+dist/
+dist-store/
+*.log
+.gate.out.txt
+.workbuddy-ai/
