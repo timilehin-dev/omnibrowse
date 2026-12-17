@@ -1,4 +1,5 @@
 import type { TabInfo } from "../shared/types";
+import type { OpenAIMessage } from "../providers/openai";
 import { displayUrl } from "../lib/url";
 
 const CORE = `You are OmniBrowse, an agent that operates the user's Chrome browser for them.
@@ -120,6 +121,26 @@ export function buildFreshContext(options: {
   }
 
   return sections.join("\n\n");
+}
+
+/**
+ * The Phase-4 verification/drift/budget notes. Each is a short system line that
+ * rides on exactly one model call (evidence is re-derived each call from the run's
+ * evidence ring; drift and budget fire once then clear in the loop, which owns
+ * that state). Keeping the line assembly here — next to every other
+ * system-prompt section — is what the spec assigns to prompt.ts; the loop just
+ * feeds it the strings and clears them after.
+ */
+export function ephemeralNoteLines(input: {
+  evidence: string;
+  drift: string;
+  budget: string;
+}): OpenAIMessage[] {
+  const lines: OpenAIMessage[] = [];
+  if (input.evidence) lines.push({ role: "system", content: input.evidence });
+  if (input.drift) lines.push({ role: "system", content: input.drift });
+  if (input.budget) lines.push({ role: "system", content: input.budget });
+  return lines;
 }
 
 /**

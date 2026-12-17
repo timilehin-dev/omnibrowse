@@ -39,7 +39,7 @@ import {
 import { driftUserPrompt, DRIFT_SYSTEM_PROMPT, parseDriftReport, recentDigest, type DriftReport } from "./drift";
 import { budgetLine } from "./budget";
 import { saveCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
-import { buildFreshContext, buildStablePrompt } from "./prompt";
+import { buildFreshContext, buildStablePrompt, ephemeralNoteLines } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
 import { estimateCost, formatCost, spendCap } from "../lib/cost";
@@ -543,19 +543,16 @@ export class AgentSession {
           planNudged = true;
         }
         // Phase 4: evidence, drift and budget ride as system lines on the next
-        // model call, like the progress and plan notes. Each fires once, then
-        // clears; the drift meter restarts after the check.
-        const evBlock = evidenceBlock(run.id);
-        if (evBlock) {
-          out.push({ role: "system", content: evBlock });
-        }
+        // model call, like the progress and plan notes. prompt.ts assembles the
+        // lines (its home for every system-prompt section); the loop owns the
+        // clear-once state - drift and budget fire once then reset, and the
+        // drift meter restarts after the check.
+        out.push(...ephemeralNoteLines({ evidence: evidenceBlock(run.id), drift: driftNote, budget: budgetNote }));
         if (driftNote) {
-          out.push({ role: "system", content: driftNote });
           driftNote = "";
           stepsSinceDrift = 0;
         }
         if (budgetNote) {
-          out.push({ role: "system", content: budgetNote });
           budgetNote = "";
         }
         if (pendingVision) {
