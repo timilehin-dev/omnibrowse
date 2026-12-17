@@ -98,6 +98,9 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
     - **Expected:** a desktop notification when the run finishes.
 20. **Stop a run mid-flight**.
     - **Expected:** status returns to idle; no step stays on "running".
+20b. **Resume after a host restart.** Start a multi-step task (e.g. "compare the prices on two sites"), let it get a few steps in, then close the offscreen host mid-run (or restart Chrome while it is running) and reopen the panel.
+    - **Expected:** a notice says the interrupted run is resuming; the run continues from the next step (its `run.steps` count continues rather than resetting to 1), the last successful tool is not executed again, and the plan checklist is re-shown with the next pending item. A run left `running` resumes once — never two copies of the same chat.
+    - **Failure signature:** the run restarts from step 1 and repeats its first tool call, stays stuck on "running", or two runs start for the same chat.
 
 ## G. CDP tier
 
@@ -187,4 +190,6 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 - The debugger infobar is expected for CDP tools. If it appears for an ordinary `page_click`, that is a bug.
 - The `documents` group is mounted by default. Other groups load on demand; "call toolbox_load" is correct behaviour, not a failure.
 - **Phase 1 exit gate:** every section PASS (or a recorded failure with a fix), `node scripts/verify.mjs` green, and no P0/P1 failure left open.
+- **Phase 3 exit gate:** check 20b passes (same-step resume, no duplicate tool call or duplicate run), `verify.mjs` green, and `src/test/checkpoint.ts`, `src/test/planner.ts` and the loop resume fixtures pass.
 - **Phase 4 exit gate:** sections K.38–40 pass (claims backed or flagged, drift check reaches the model, budget line reaches the model), `verify.mjs` green, and the evidence/drift/budget modules are pure and unit-tested headlessly.
+- **Phase 5 exit gate:** sections L.41–44 pass (schema-valid extraction with explained rejects, a watch fires once per real change, pausing stops it), `verify.mjs` green, and `src/test/structured.ts` / `src/test/watch.ts` pass.

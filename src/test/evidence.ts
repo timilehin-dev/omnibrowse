@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   recordEvidence,
+  recordEvidenceText,
   clearEvidence,
   evidenceBlock,
   evidenceFor,
@@ -109,6 +111,63 @@ await check("a fresh fact is still citable; the same fact re-gathered later refr
 
 await check("the expiry window is a real, exported knob (not a hardcoded 0 or Infinity)", () => {
   assert.ok(Number.isFinite(EXPIRY_MS) && EXPIRY_MS > 0, "EXPIRY_MS is a finite positive window");
+});
+
+console.log("evidence: paraphrases, numbers and long page text");
+
+await check("a clause or paraphrase of the excerpt is backed; a changed number is not", () => {
+  clearEvidence("rp1");
+  recordEvidence("rp1", {
+    sourceUrl: "https://shop.example/p",
+    tool: "page_text",
+    excerpt: "Flights from Lagos to Abuja start at $45 each way, departing daily at 07:00 from Terminal 2."
+  });
+  const clause = auditAnswer("The flight from Lagos to Abuja costs $45 each way.", "rp1");
+  assert.equal(clause.unverified.length, 0, "a paraphrase carrying the same figure is grounded");
+  const wrong = auditAnswer("Flights from Lagos to Abuja cost $99 each way.", "rp1");
+  assert.ok(wrong.unverified.some((line) => line.includes("$99")), "a different figure is never grounded by the excerpt");
+  const noNumber = auditAnswer("The fare from Lagos to Abuja is $0 for members.", "rp1");
+  assert.ok(noNumber.unverified.length >= 1, "a claim whose figure is absent from the excerpt is unverified");
+});
+
+await check("a long page snapshot is chunked so claims about later lines are backed", () => {
+  clearEvidence("rp2");
+  const navigation =
+    "Home | About | Contact | Login | Cart | Categories: Phones, Laptops, Tablets, Audio, Wearables, Accessories, Deals, " +
+    "Support, Help Centre, Track Order, Returns, Gift Cards, Store Locator, Careers, Press, Blog, Community, Affiliates, " +
+    "Partner With Us, Advertise, Privacy, Terms, Cookies, Sitemap";
+  const snapshot = [
+    navigation,
+    "Welcome to Example Shop",
+    "Today's deals",
+    "Laptop Pro - $999",
+    "Phone X - $499",
+    "Free shipping over $50"
+  ].join("\n");
+  const recorded = recordEvidenceText("rp2", { sourceUrl: "https://shop.example/", tool: "page_snapshot", text: snapshot });
+  assert.ok(recorded.length >= 2, "the snapshot produced several excerpts, not one clipped head");
+  const block = evidenceBlock("rp2");
+  assert.match(block, /shop\.example/, "the host is labelled");
+  assert.match(block, /499/);
+  const claim = auditAnswer("The Phone X costs $499.", "rp2");
+  assert.equal(claim.unverified.length, 0, "a figure from the lower half of the page is grounded");
+  const wrong = auditAnswer("The Phone X costs $399.", "rp2");
+  assert.ok(wrong.unverified.some((line) => line.includes("$399")), "a figure absent from the snapshot stays unverified");
+});
+
+await check("recordEvidenceText caps how many chunks one read can add", () => {
+  clearEvidence("rp3");
+  const long = Array.from({ length: 30 }, (_, i) => `Row ${i} has a value of $${100 + i} in the table.`).join("\n");
+  const recorded = recordEvidenceText("rp3", { sourceUrl: "https://a.example/", tool: "page_snapshot", text: long, maxChunks: 4 });
+  assert.equal(recorded.length <= 4, true, "maxChunks bounds a single read");
+  assert.equal(evidenceFor("rp3").length <= 40, true, "the ring stays bounded");
+});
+
+await check("the loop records real URLs for evidence and chunks page text", () => {
+  const agent = readFileSync("src/runtime/agent.ts", "utf8");
+  assert.match(agent, /recordEvidenceText\(run\.id/, "page reads go through the chunking recorder");
+  assert.match(agent, /evidenceUrlFor\(host, targetHost, tab\?\.url\)/, "the active tab URL is used when the tool ran there");
+  assert.match(agent, /return `https:\/\/\$\{host\}\/`/, "a resolved host still becomes a URL-shaped source");
 });
 
 console.log(`\n${passed} evidence checks passed${process.exitCode ? " (with failures)" : ""}\n`);

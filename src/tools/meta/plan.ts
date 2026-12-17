@@ -191,7 +191,7 @@ export const TOOLS: ToolDefinition[] = [
         }
 
         default:
-          return { ok: false, summary: "unknown action", error: action, content: `plan supports set, add, update, show, clear - got "${action}".` };
+          return { ok: false, summary: "unknown action", error: action, content: `plan supports set, add, update, revise, show, clear - got "${action}".` };
       }
     }
   }

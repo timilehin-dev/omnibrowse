@@ -89,6 +89,73 @@ export function clearEvidence(runId: string): void {
   runs.delete(runId);
 }
 
+/**
+ * Record every distinct, reasonably sized chunk of a page's text as evidence.
+ * A page snapshot is far longer than one excerpt, so a single clipped record
+ * would only ever ground claims about the top of the page. Chunks are split on
+ * line/sentence boundaries, bounded per call, and go through the same
+ * dedupe/redaction/clip path as a single record.
+ */
+export function recordEvidenceText(
+  runId: string,
+  input: { sourceUrl: string; tool: string; text: string; at?: number; maxChunks?: number }
+): EvidenceRecord[] {
+  const text = String(input.text ?? "");
+  if (!text) return [];
+  const max = Math.max(1, Math.min(12, input.maxChunks ?? 8));
+  const recorded: EvidenceRecord[] = [];
+  for (const excerpt of splitExcerpts(text, MAX_EXCERPT).slice(0, max)) {
+    const row = recordEvidence(runId, {
+      sourceUrl: input.sourceUrl,
+      tool: input.tool,
+      excerpt,
+      at: input.at
+    });
+    if (row) recorded.push(row);
+  }
+  return recorded;
+}
+
+/** Split long page text into bounded excerpts, preferring line/sentence breaks. */
+function splitExcerpts(text: string, max: number): string[] {
+  const parts = text
+    .split(/\r?\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const chunks: string[] = [];
+  let current = "";
+  const flush = () => {
+    const clean = current.trim();
+    if (clean) chunks.push(clean);
+    current = "";
+  };
+
+  for (const part of parts) {
+    if (part.length > max) {
+      flush();
+      let rest = part;
+      while (rest.length > max) {
+        let cut = Math.max(rest.lastIndexOf(". ", max), rest.lastIndexOf("! ", max), rest.lastIndexOf("? ", max));
+        if (cut < max * 0.4) cut = rest.lastIndexOf(" ", max);
+        if (cut < max * 0.4) cut = max;
+        chunks.push(rest.slice(0, cut + 1).trim());
+        rest = rest.slice(cut + 1).trim();
+      }
+      if (rest) current = rest;
+      continue;
+    }
+    const joined = current ? `${current} ${part}` : part;
+    if (joined.length > max) {
+      flush();
+      current = part;
+    } else {
+      current = joined;
+    }
+  }
+  flush();
+  return chunks.filter((chunk) => normalizeForEvidence(chunk).length >= 8);
+}
+
 /** The run's records, excluding any older than `expiryMs` as of `now`. */
 function liveNow(runId: string, now: number, expiryMs: number): EvidenceRecord[] {
   const ring = runs.get(runId) ?? [];
@@ -111,14 +178,42 @@ export function evidenceBlock(runId: string, now = Date.now(), expiryMs = EXPIRY
   return block;
 }
 
-/** Does any recorded excerpt back this text? (normalized substring match.) */
+const STOPWORDS = new Set([
+  "the", "and", "for", "are", "was", "were", "with", "that", "this", "from", "has", "have", "had",
+  "its", "you", "your", "but", "not", "can", "will", "all", "any", "our", "their", "they", "them",
+  "then", "than", "into", "over", "per", "each", "also", "just", "about", "more", "most", "some",
+  "such", "very", "only", "been", "being", "other", "which", "while", "when", "where", "what",
+  "who", "how", "it", "of", "to", "in", "on", "at", "by", "is", "as", "or", "be", "if", "we", "i"
+]);
+
+function contentTokens(text: string): string[] {
+  return normalizeForEvidence(text)
+    .split(" ")
+    .filter((token) => token.length > 0 && !STOPWORDS.has(token));
+}
+
+/**
+ * Does any recorded excerpt back this text? Exact containment either way is a
+ * match; otherwise a clause or paraphrase matches when the excerpt contains
+ * every number the claim states and covers enough of the claim's content words.
+ * Numbers are strict so "costs $99" is never grounded by a page that says $45.
+ */
 function isBacked(text: string, ring: EvidenceRecord[]): boolean {
   const norm = normalizeForEvidence(text);
   if (norm.length < 8) return false;
+  const claimTokens = contentTokens(text);
+  const claimNumbers = claimTokens.filter((token) => /^\d/.test(token));
   for (const row of ring) {
     const exc = normalizeForEvidence(row.excerpt);
     if (exc.length >= 8 && (norm.includes(exc) || exc.includes(norm))) return true;
     if (row.sourceUrl && text.includes(row.sourceUrl)) return true;
+    if (claimTokens.length < 2) continue;
+    const excTokens = new Set(contentTokens(row.excerpt));
+    if (!claimNumbers.every((token) => excTokens.has(token))) continue;
+    const matched = claimTokens.filter((token) => excTokens.has(token)).length;
+    const ratio = matched / claimTokens.length;
+    const minimum = claimNumbers.length > 0 ? 0.5 : claimTokens.length <= 3 ? 0.75 : 0.6;
+    if (ratio >= minimum) return true;
   }
   return false;
 }

@@ -6,7 +6,7 @@ OmniBrowse is a local-first Chrome extension: an agent that drives your browser 
 
 ## The short version
 
-- **No account, no server, no tracking.** OmniBrowse collects nothing. There is no analytics, telemetry, crash reporting, or advertising of any kind — the code makes exactly two kinds of outbound request, both to endpoints *you* configured (see [Network requests](#network-requests)).
+- **No account, no server, no tracking.** OmniBrowse collects nothing. There is no analytics, telemetry, crash reporting, or advertising of any kind — the code contacts only your model endpoint, MCP servers you add, and the pages or documents a task explicitly asks it to read (see [Network requests](#network-requests)).
 - **Everything stays in this browser profile.** All data lives in your local IndexedDB and is readable only by this browser profile.
 - **You can leave with all of it.** One button exports everything as a JSON file (excluding your API key); one button erases it. You can also forget a single site.
 
@@ -24,17 +24,18 @@ All of the following is stored in the browser's IndexedDB, per browser profile:
 | Durable memories and learned skills | `memories`, `skills` | What the agent chose to remember; you save or dismiss each one |
 | Site policies | `sites` | Per-host allow/ask/block rules you set |
 | Oversized tool outputs | `artifacts` | Large results kept out of the transcript |
-| Standing documents, plans, settings | `kv` | Agent's notes, run plans, and your provider settings |
+| Standing documents, plans, run checkpoints, page watches, triggers, audit trail, settings | `kv` | Agent's notes, run plans, redacted per-step checkpoints, watch definitions, event triggers, the redacted action log, and your provider settings |
 | Provider settings | `kv` | Base URL, model name, and **API keys, stored only in this profile and never sent to anyone but the endpoint you configured** |
 
 ## Network requests
 
-The extension initiates outbound requests to exactly two kinds of destination, both configured by you in Settings:
+The extension initiates outbound requests to exactly three kinds of destination:
 
 1. **Your model endpoint** (and optional fallback endpoints) — chat, completion, and embedding requests to your OpenAI-compatible provider. This includes your API key for that endpoint, in the form the provider's API expects.
 2. **MCP servers you add** — their configured URLs, with the headers you supply.
+3. **Pages and documents you ask the agent to read** — normal browser navigation, plus direct fetches made by the document tools (`web_search` queries `html.duckduckgo.com`, `document_fetch` / `http.fetch` download a URL the run asks for). These carry no API key and no conversation data beyond the query or URL itself.
 
-If you have configured neither, the extension makes **no** outbound network requests at all.
+If you have configured neither a model endpoint nor an MCP server, the agent does not run; no other destination is ever contacted.
 
 The extension does **not** send page content, prompts, or results to any other destination.
 
@@ -58,6 +59,7 @@ Each permission maps to a feature you can see; the store build requests the redu
 - `downloads` — save what a run produces
 - `clipboardRead`, `clipboardWrite` — copy/paste as tool actions
 - `offscreen` — the background host that keeps scheduled jobs and detached tasks running with the panel closed
+- `idle` — detects browser idle state so idle-based event triggers can fire
 
 ## Your controls
 

@@ -541,7 +541,8 @@ async function resumeRun(run: Run): Promise<void> {
   const chatId = run.chatId;
   const source: RunSource = run.source ?? "panel";
 
-  if (sessions.has(chatId)) return; // a live session for this chat already exists
+  if (sessions.has(chatId) || resuming.has(chatId)) return; // a live session for this chat already exists
+  resuming.add(chatId);
 
   await refreshSettings();
   syncMcp(settings);
@@ -571,6 +572,7 @@ async function resumeRun(run: Run): Promise<void> {
     await session.resume(run);
   } finally {
     sessions.delete(chatId);
+    resuming.delete(chatId);
   }
 
   const status: RunStatus = lastRun?.status ?? "error";
@@ -600,28 +602,40 @@ async function resumeRun(run: Run): Promise<void> {
  * finds nothing. Called from `startHost`, so offscreen re-creation and any
  * service-worker wake that boots the host both trigger resume exactly once.
  */
+/** Chats with a resume in flight, and a guard so two scans never overlap. */
+const resuming = new Set<string>();
+let resumeScan: Promise<void> | null = null;
+
 export async function resumePendingRuns(): Promise<void> {
-  let running: Run[] = [];
+  if (resumeScan) return resumeScan;
+  resumeScan = (async () => {
+    let running: Run[] = [];
+    try {
+      running = (await db.all<Run>("runs")).filter((row) => row.status === "running");
+    } catch (error) {
+      console.warn("[host] could not list running runs", error);
+      return;
+    }
+    if (running.length === 0) return;
+
+    await publish(
+      busEvent({
+        type: "notice",
+        text: `Resuming ${running.length} interrupted run${running.length === 1 ? "" : "s"} from where it left off.`,
+      })
+    );
+
+    for (const run of running) {
+      // Fire-and-forget each resume; one stuck run must not block the others.
+      void resumeRun(run).catch((error: unknown) => {
+        console.warn("[host] resume failed", run.id, error);
+      });
+    }
+  })();
   try {
-    running = (await db.all<Run>("runs")).filter((row) => row.status === "running");
-  } catch (error) {
-    console.warn("[host] could not list running runs", error);
-    return;
-  }
-  if (running.length === 0) return;
-
-  await publish(
-    busEvent({
-      type: "notice",
-      text: `Resuming ${running.length} interrupted run${running.length === 1 ? "" : "s"} from where it left off.`,
-    })
-  );
-
-  for (const run of running) {
-    // Fire-and-forget each resume; one stuck run must not block the others.
-    void resumeRun(run).catch((error: unknown) => {
-      console.warn("[host] resume failed", run.id, error);
-    });
+    await resumeScan;
+  } finally {
+    resumeScan = null;
   }
 }
 

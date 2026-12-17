@@ -9,7 +9,7 @@ import { fetchDocument } from "./http";
 import { enforceSiteGate, invalidatePolicyCache } from "./siteGate";
 import { armJob, disarmJob, handleAlarm, recordResult, rearmAll } from "../runtime/scheduler";
 import { deletePolicy, listPolicies, setPolicy } from "../runtime/sitePolicy";
-import { getWatch, observe, watchesForUrl } from "../runtime/watches";
+import { decideWatch, getWatch, observe, watchesForUrl } from "../runtime/watches";
 import {
   activateTab,
   callPage,
@@ -195,23 +195,27 @@ const routes: Record<string, Handler> = {
   },
 
   "watch.observe": async (params) => {
-    const result = await observeWatch({
-      watchId: str(params, "watchId"),
-      url: str(params, "url"),
-      observed: str(params, "observed")
-    });
+    const watchId = str(params, "watchId");
+    const url = str(params, "url");
+    const observed = str(params, "observed");
+    const watch = await getWatch(watchId);
+    if (!watch) return { action: "skip", started: false, reason: "unknown-watch" };
+
+    // Only boot the offscreen host when this observation is actually about to
+    // fire: a mutation burst on an unchanged value must not create a host. A
+    // freshly created host needs a moment to register its listener before the
+    // run.start request is published (same wait the scheduler uses).
+    if (decideWatch(watch, url, observed, Date.now()).action === "fire") {
+      const created = await ensureHost();
+      if (created) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+
+    const result = await observe(watch, url, observed);
     return { action: result.action, started: result.started };
   }
 };
 
 Object.assign(routes, breadthRoutes);
-
-/** Resolve a watch by id and hand an observation to the tested store decision. */
-async function observeWatch(params: { watchId: string; url: string; observed: string }) {
-  const watch = await getWatch(params.watchId);
-  if (!watch) return { action: "skip" as const, started: false, reason: "unknown-watch" };
-  return observe(watch, params.url, params.observed);
-}
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse: (response: unknown) => void) => {
   if (typeof message !== "object" || message === null) return false;

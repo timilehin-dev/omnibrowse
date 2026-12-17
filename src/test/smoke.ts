@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { Message } from "../shared/types";
 import { renderSnapshot, subtreeOf } from "../shared/protocol";
 import { validateArgs } from "../tools/schema";
@@ -312,6 +313,18 @@ async function main(): Promise<void> {
     const frames: string[] = [];
     for await (const frame of readSse(stream)) frames.push(frame.data);
     assert.deepEqual(frames, ["{}"]);
+  });
+
+  await test("the documented tool count matches the live registry", () => {
+    const count = ALL_TOOLS.length;
+    const names = ALL_TOOLS.map((tool) => tool.name);
+    assert.equal(new Set(names).size, count, "tool names are unique");
+    const readme = readFileSync("README.md", "utf8");
+    const capabilities = readFileSync("docs/CAPABILITIES.md", "utf8");
+    assert.ok(readme.includes(`${count} tools`), `README must state the live count (${count} tools)`);
+    assert.ok(capabilities.includes(`${count} tools`), `CAPABILITIES must state the live count (${count} tools)`);
+    const stale = readme.match(/\b(?:77|78|88) tools\b/);
+    assert.equal(stale, null, "no stale tool count remains in README");
   });
 
   await new Promise((resolve) => setTimeout(resolve, 60));

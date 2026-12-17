@@ -117,7 +117,7 @@ export function diffText(before: string, after: string, maxLines = 24): string {
 }
 
 export type WatchDecision =
-  | { action: "skip"; reason: "disabled" | "url-mismatch" | "in-cooldown" | "unchanged" }
+  | { action: "skip"; reason: "disabled" | "url-mismatch" | "in-cooldown" | "unchanged" | "in-flight" }
   | { action: "seed" }
   | { action: "fire"; diff: string };
 
@@ -154,12 +154,34 @@ export function decideWatch(
  * Record an observation. Seeds the baseline or, when the text genuinely
  * changed, starts one run carrying the diff and persists the new baseline and
  * fire time. Returns what happened so the caller can report or log it.
+ *
+ * Overlapping observations of the same watch (two frames, a mutation burst
+ * racing a debounce timer, a retried RPC) are serialised through an in-flight
+ * set: only the first runs the read-decide-write sequence, the rest are told
+ * "in-flight" instead of both deciding to fire from the same stale row.
  */
+const inFlight = new Set<string>();
+
 export async function observe(
   watch: Watch,
   url: string,
   observed: string,
   now = Date.now()
+): Promise<WatchDecision & { started: boolean }> {
+  if (inFlight.has(watch.id)) return { action: "skip", reason: "in-flight", started: false };
+  inFlight.add(watch.id);
+  try {
+    return await observeNow(watch, url, observed, now);
+  } finally {
+    inFlight.delete(watch.id);
+  }
+}
+
+async function observeNow(
+  watch: Watch,
+  url: string,
+  observed: string,
+  now: number
 ): Promise<WatchDecision & { started: boolean }> {
   const decision = decideWatch(watch, url, observed, now);
 

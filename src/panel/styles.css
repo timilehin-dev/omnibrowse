@@ -600,6 +600,18 @@ button:disabled { cursor: default; opacity: 0.45; }
   color: var(--ink-muted);
 }
 .ledger-more:hover { background: var(--accent-soft); color: var(--accent); }
+.ledger-toggle {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper-warm);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.ledger-toggle:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .policy-block { border-left: 2px solid var(--rose); }
 .policy-ask { border-left: 2px solid var(--accent); }
 .policy-allow { border-left: 2px solid var(--sage); }

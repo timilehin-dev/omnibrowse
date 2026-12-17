@@ -599,6 +599,36 @@ check("ledger sections are grouped, sorted and drop empty groups", () => {
   assert.equal(scopeLabel("project:travel"), "project travel");
 });
 
+check("ledger groups watches with a pause/resume toggle", () => {
+  const now = Date.now();
+  const sections = buildLedgerSections({
+    memories: [],
+    skills: [],
+    jobs: [],
+    audit: [{ id: "a1", at: now, kind: "tool", name: "tab_list", detail: "ok", ok: true }],
+    watches: [
+      {
+        id: "w1", name: "Price watch", target: "#price", prompt: "Report it", pattern: "shop.example",
+        cooldownMs: 60000, enabled: true, createdAt: now, lastFiredAt: now - 5000
+      },
+      {
+        id: "w2", name: "Paused watch", target: "In stock", prompt: "Tell me", pattern: "",
+        cooldownMs: 60000, enabled: false, createdAt: now - 1000
+      }
+    ]
+  });
+  assert.deepEqual(sections.map((section) => section.key), ["watches", "recent"]);
+  const watches = sections[0]!;
+  assert.equal(watches.title, "Watches");
+  assert.equal(watches.items[0]?.label, "Price watch", "enabled watch first");
+  assert.equal(watches.items[0]?.tone, "on");
+  assert.deepEqual(watches.items[0]?.toggle, { id: "w1", enabled: true });
+  assert.match(watches.items[0]?.meta ?? "", /watching · #price · last/);
+  assert.equal(watches.items[1]?.toggle?.enabled, false);
+  const css = readFileSync("src/panel/styles.css", "utf8");
+  assert.match(css, /\.ledger-toggle\s*\{/, "the pause/resume button is styled");
+});
+
 check("the ledger view is compact, capped and expandable", () => {
   const now = Date.now();
   const view = new LedgerView();

@@ -64,7 +64,8 @@ export function parseDriftReport(text: string): DriftReport {
     .filter(Boolean);
 
   let status: DriftStatus = "goal-unclear";
-  const first = (lines[0] ?? "").toLowerCase();
+  const firstRaw = lines[0] ?? "";
+  const first = firstRaw.toLowerCase();
   if (/\bon[- ]?track\b/.test(first)) status = "on-track";
   else if (/\bdrif?t/i.test(first)) status = "drifting";
   else if (/\bgoal[- ]?unclear|unclear|ambiguous/i.test(first)) status = "goal-unclear";
@@ -74,7 +75,13 @@ export function parseDriftReport(text: string): DriftReport {
     else if (/\bdrif?t/i.test(clean.toLowerCase())) status = "drifting";
   }
 
-  const reason = lines.slice(1).join(" ").trim();
+  // Reason is the remaining lines, or the tail of line one after the status
+  // word when the model answered on a single line ("drifting — booking hotels").
+  const sameLine = firstRaw
+    .replace(/^[-*•\s]+/, "")
+    .replace(/^(?:on[- ]?track|drift(?:ing|ed)?|goal[- ]?unclear|unclear|ambiguous)\b[\s:—–-]*/i, "")
+    .trim();
+  const reason = (lines.length > 1 ? lines.slice(1).join(" ") : sameLine).trim();
   const clipped = reason.length > 160 ? `${reason.slice(0, 159)}…` : reason;
   return { status, reason: clipped || "no reason given" };
 }

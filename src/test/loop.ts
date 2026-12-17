@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { installIdbShim } from "./idb-shim";
 import { AgentSession, type AgentEvents } from "../runtime/agent";
 import { savePlan } from "../runtime/planner";
+import { saveCheckpoint } from "../runtime/checkpoint";
 import { chatStore, runStore } from "../lib/db";
 import { DEFAULT_SETTINGS, type Message, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
 
@@ -677,6 +678,86 @@ await check("a run with no committed step resumes from a clean transcript withou
 
   assert.equal(finalRun?.status, "done", "an empty resume still settles the run");
   assert.equal(finalRun?.toolCalls, 0, "no tool was invented for an empty resume");
+});
+
+await check("a resumed run continues from its checkpoint's committed step", async () => {
+  const chatId = "chat-resume-step";
+  const runId = "run-resume-step";
+  await chatStore.save({
+    id: chatId, title: "Step resume", createdAt: 0, updatedAt: 0,
+    pinned: false, archived: false, messageCount: 0, model: ""
+  });
+  await chatStore.append({
+    id: "m1", chatId, seq: 1, role: "user",
+    parts: [{ type: "text", text: "List my tabs" }],
+    createdAt: 0, runId
+  });
+  await chatStore.append({
+    id: "m2", chatId, seq: 2, role: "assistant",
+    parts: [
+      { type: "text", text: "Listing tabs." },
+      {
+        type: "tool", callId: "call_tabs", name: "tab_list", args: {}, status: "ok",
+        outcome: { ok: true, summary: "2 tabs", content: "2 tabs" },
+        approval: "not-required", startedAt: 0, finishedAt: 0
+      }
+    ],
+    createdAt: 0, runId
+  });
+  const run: Run = {
+    id: runId, chatId, goal: "List my tabs", status: "running", model: "gpt-4o-mini",
+    startedAt: 0, steps: 2, toolCalls: 2, promptTokens: 0, completionTokens: 0
+  };
+  await runStore.save(run);
+  await saveCheckpoint({
+    runId, chatId, goal: "List my tabs", step: 2, planItemId: null, lastOutcome: null,
+    promptTokens: 0, completionTokens: 0, toolCalls: 2, transcriptOffset: 2, updatedAt: 0
+  });
+
+  const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", maxSteps: 3 };
+  let modelCalls = 0;
+  const previousFetch = (globalThis as Record<string, unknown>).fetch;
+  (globalThis as Record<string, unknown>).fetch = (async () => {
+    modelCalls += 1;
+    return new Response(JSON.stringify(turnPayload({ calls: [{ name: "tab_list", args: {} }] })), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  }) as typeof fetch;
+
+  const rpc = (async (method: string) => {
+    if (method === "page.info") {
+      return { tabId: 1, windowId: 1, title: "Example", url: "https://example.com/", active: true, status: "complete" };
+    }
+    if (method === "tabs.list") return { tabs: [] };
+    return {};
+  }) as unknown as <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+
+  let finalRun: Run | undefined;
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: {
+      onDraft: () => undefined, onDelta: () => undefined, onMessage: () => undefined,
+      onToolUpdate: () => undefined, onStatus: () => undefined,
+      onRun: (r) => {
+        finalRun = r;
+      },
+      onNotice: () => undefined
+    },
+    requestApproval: async () => false,
+    source: "panel"
+  });
+
+  try {
+    await session.resume(run);
+  } finally {
+    (globalThis as Record<string, unknown>).fetch = previousFetch;
+  }
+
+  assert.equal(modelCalls, 1, "only the one remaining step was allowed to call the model");
+  assert.equal(finalRun?.status, "budget", "the step budget continued from the checkpoint instead of resetting");
+  assert.equal(finalRun?.steps, 3, "run.steps reflects the restored step number");
 });
 
 console.log("\nphase 4: evidence gate and goal-drift stop");

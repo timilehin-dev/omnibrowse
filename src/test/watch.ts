@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { installIdbShim } from "./idb-shim";
 import type { Watch } from "../shared/types";
 
@@ -144,6 +145,34 @@ await check("an in-cooldown change is held (not queued), not a silent run", asyn
   assert.equal(held.reason, "in-cooldown");
   assert.equal(sent.length, 0, "the change inside the cooldown did not start a run");
   await deleteWatch(watch.id);
+});
+
+await check("overlapping observations of one watch fire at most one run", async () => {
+  sent.length = 0;
+  const watch = await saveWatch({ name: "Race", target: "#race", prompt: "Report the race", cooldownMs: 60_000 });
+  await observe(watch, "https://r", "start", T0); // seed the persisted baseline
+  const changed = { ...watch, lastSeen: "start" };
+  const [first, second] = await Promise.all([
+    observe(changed, "https://r", "changed", T0 + 120_000),
+    observe(changed, "https://r", "changed", T0 + 120_000)
+  ]);
+  const started = [first, second].filter((result) => result.started).length;
+  assert.equal(started, 1, "only one of the two concurrent observations started a run");
+  assert.equal(sent.length, 1, "exactly one run.start was published");
+  const skipped = [first, second].find((result) => !result.started);
+  assert.equal(skipped?.action, "skip");
+  await deleteWatch(watch.id);
+});
+
+await check("the observer seeds baselines on load and picks up watches created later", () => {
+  const observer = readFileSync("src/content/observer.ts", "utf8");
+  assert.match(observer, /if \(watches\.length > 0\) report\(\);/, "baseline is reported right after the first sync");
+  assert.match(observer, /setInterval\(/, "an open page re-syncs for watches created after load");
+  assert.match(observer, /querySelectorAll\("\*"\)/, "a non-selector target falls back to a visible-text pattern");
+  assert.match(observer, /observer\?\.disconnect\(\)/, "the observer is released when no watch applies");
+  const sw = readFileSync("src/background/service-worker.ts", "utf8");
+  assert.match(sw, /decideWatch\(watch, url, observed, Date\.now\(\)\)\.action === "fire"/, "the host is only booted for a real fire");
+  assert.match(sw, /const created = await ensureHost\(\);/, "watch fire ensures the offscreen host exists");
 });
 
 console.log(`\n${passed} watch checks passed${process.exitCode ? " (with failures)" : ""}\n`);

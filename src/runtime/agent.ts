@@ -31,14 +31,14 @@ import {
 } from "./compaction";
 import { planBlock, loadPlan, nextPending } from "./planner";
 import {
-  recordEvidence,
+  recordEvidenceText,
   clearEvidence,
   evidenceBlock,
   auditAnswer
 } from "./evidence";
 import { driftUserPrompt, DRIFT_SYSTEM_PROMPT, parseDriftReport, recentDigest, type DriftReport } from "./drift";
 import { budgetLine } from "./budget";
-import { saveCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
+import { saveCheckpoint, loadCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
 import { buildFreshContext, buildStablePrompt, ephemeralNoteLines } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
 import { memoryContext } from "./memory/store";
@@ -51,6 +51,17 @@ import { hostOf } from "../lib/url";
 import { RunContext } from "./run-context";
 
 export type { AgentStatus } from "../shared/types";
+
+/**
+ * A real URL for an evidence record: the active tab's URL when the tool ran on
+ * that tab, else a URL-shaped origin for the resolved host. Evidence is keyed
+ * and displayed by hostname, so a bare hostname would lose its host label.
+ */
+function evidenceUrlFor(host: string, activeHost: string, activeUrl: string | undefined): string {
+  if (host && host === activeHost && activeUrl) return activeUrl;
+  if (host) return `https://${host}/`;
+  return "page";
+}
 
 export type AgentEvents = {
   onDraft: (message: Message) => void;
@@ -325,7 +336,11 @@ export class AgentSession {
   private async loop(chatId: string, run: Run, settings: Settings): Promise<void> {
     const signal = this.controller!.signal;
     let mode = this.modeFor(settings);
-    let step = 0;
+    // A resumed run continues from its checkpoint's committed step instead of
+    // restarting at zero: the step budget, `run.steps` and the drift meter pick
+    // up where the dead host left off. A fresh run has no checkpoint.
+    const checkpoint = await loadCheckpoint(run.id).catch(() => null);
+    let step = checkpoint ? Math.max(0, Math.floor(checkpoint.step)) : 0;
     const repeats = new Map<string, number>();
     const failures = new Map<string, number>();
     const mounted = new Set<ToolGroup>(DEFAULT_GROUPS);
@@ -348,6 +363,7 @@ export class AgentSession {
     // by one atomic batch per step. When it overgrows the budget, whole old
     // batches are evicted and rolled into a single bounded summary.
     const initialHistory = await chatStore.messages(chatId);
+    const transcriptOffset = initialHistory.at(-1)?.seq ?? 0;
     const trimmed = trimHistory(initialHistory, contextBudget);
     let context = new RunContext(contextBudget);
     context.seed(buildTranscript(trimmed.messages, mode));
@@ -838,7 +854,11 @@ export class AgentSession {
               /* non-serialisable data is not page text we can tag */
             }
           }
-          recordEvidence(run.id, { sourceUrl: host || "page", tool: part.name, excerpt: outcome.content ?? "" });
+          recordEvidenceText(run.id, {
+            sourceUrl: evidenceUrlFor(host, targetHost, tab?.url),
+            tool: part.name,
+            text: outcome.content ?? ""
+          });
         }
 
         const streak = outcome.ok ? 0 : (failures.get(part.name) ?? 0) + 1;
@@ -990,10 +1010,10 @@ export class AgentSession {
       if (driftTurns.length > 12) driftTurns.splice(0, driftTurns.length - 12);
 
       // Checkpoint after the step is fully committed (transcript + context are
-      // persisted in the messages store). Best-effort and redacted: a failed
-      // write must not break the loop - it just means this step is not
-      // checkpointed.
-      void saveCheckpoint({
+      // persisted in the messages store). Awaited so the position is durable
+      // before the next model call; best-effort and redacted, so a failed write
+      // never breaks the loop - it just means this step is not checkpointed.
+      await saveCheckpoint({
         runId: run.id,
         chatId,
         goal: run.goal,
@@ -1003,7 +1023,7 @@ export class AgentSession {
         promptTokens: run.promptTokens,
         completionTokens: run.completionTokens,
         toolCalls: run.toolCalls,
-        transcriptOffset: 0,
+        transcriptOffset,
         updatedAt: 0
       }).catch(() => {});
 
@@ -1117,7 +1137,8 @@ export class AgentSession {
       {
         const remainingSteps = settings.maxSteps - step;
         const spentNow = estimateCost(settings, run.promptTokens, run.completionTokens);
-        budgetNote = budgetLine({ settings, remainingSteps, spent: spentNow, maxSteps: settings.maxSteps }).line;
+        const remainingTokens = Math.max(0, contextBudget - context.totalTokens());
+        budgetNote = budgetLine({ settings, remainingSteps, spent: spentNow, maxSteps: settings.maxSteps, remainingTokens }).line;
       }
 
       // Drift detection: every `driftEvery` steps a cheap model re-checks that

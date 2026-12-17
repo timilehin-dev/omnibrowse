@@ -46,6 +46,15 @@ await check("tolerates a stray bullet or marker before the status word", () => {
   assert.equal(parseDriftReport("- on track\nfine.").status, "on-track");
 });
 
+await check("keeps the reason when the model answers on a single line", () => {
+  const report = parseDriftReport("drifting — the agent started booking hotels instead of flights");
+  assert.equal(report.status, "drifting");
+  assert.match(report.reason, /booking hotels instead of flights/);
+  const ok = parseDriftReport("on-track: still comparing the two carts");
+  assert.equal(ok.status, "on-track");
+  assert.match(ok.reason, /still comparing the two carts/);
+});
+
 await check("a garbage reply degrades to goal-unclear, never crashes", () => {
   const report = parseDriftReport("I would like to say hello there");
   assert.equal(report.status, "goal-unclear");

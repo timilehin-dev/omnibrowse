@@ -230,4 +230,25 @@ await check("import rejects a malformed envelope before touching the database", 
   );
 });
 
+await check("checkpoint and watch rows travel with an export and disappear on erase", async () => {
+  // Phase 3/5 runtime state lives in kv under prefixed keys. It is user data: it must
+  // be included in a portable export (minus settings) and wiped by a data erase.
+  await db.put("kv", { key: "checkpoint:r-phase3", value: { runId: "r-phase3", step: 2, transcriptOffset: 4 } });
+  await db.put("kv", { key: "watch:w-phase5", value: { id: "w-phase5", url: "https://example.com/prices", enabled: true } });
+  await settingsStore.save({ ...DEFAULT_SETTINGS, apiKey: "sk-keep", model: "keep-model" });
+
+  const exported = await collectExportData();
+  const keys = exported.kv.map((row) => row.key);
+  assert.ok(keys.includes("checkpoint:r-phase3"), "run checkpoints are exported");
+  assert.ok(keys.includes("watch:w-phase5"), "page watches are exported");
+  assert.equal(keys.includes("settings"), false, "settings stay out of the export");
+
+  await eraseAllData();
+  assert.equal(await db.get("kv", "checkpoint:r-phase3"), undefined, "checkpoint rows are wiped");
+  assert.equal(await db.get("kv", "watch:w-phase5"), undefined, "watch rows are wiped");
+  const live = await settingsStore.load();
+  assert.equal(live.apiKey, "sk-keep", "the provider key survives the wipe");
+  assert.equal(live.model, "keep-model");
+});
+
 console.log(`\n${passed} store checks passed${process.exitCode ? " (with failures)" : ""}\n`);

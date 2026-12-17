@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **77 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **93 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -32,7 +32,7 @@ Today the extension exposes **77 tools**. This document lists roughly **110 capa
 | Auth wall, captcha, rate-limit detection | Heuristics + text | — | ⬜ |
 | Console errors and warnings | CDP `Log.entryAdded`, `Runtime.consoleAPICalled` | `console_log` | ⬜ |
 | Network waterfall for the current page | `PerformanceResourceTiming` | `page_perf` | ⬜ |
-| Watch the DOM and report changes | Content-script `MutationObserver` | `page_watch` | ⬜ |
+| Watch the DOM and report changes | Content-script `MutationObserver` + debounced diff | `watch_create` / `watch_update` | ✅ |
 | Visual diff between two screenshots | Canvas pixel compare | — | ⬜ |
 
 ## 2. Action — what the agent can do

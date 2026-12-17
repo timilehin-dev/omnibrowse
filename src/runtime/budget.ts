@@ -22,21 +22,27 @@ export function budgetLine(input: {
   remainingSteps: number;
   spent: number;
   maxSteps: number;
+  /** Estimated context tokens still free, when the caller knows it. */
+  remainingTokens?: number;
 }): BudgetLine {
   const remaining = Math.max(0, input.remainingSteps);
   if (remaining <= 0) return { kind: "none", line: "" };
 
   const stepPart = `${remaining} step${remaining === 1 ? "" : "s"} left of ${input.maxSteps}`;
+  const tokenPart =
+    typeof input.remainingTokens === "number" && Number.isFinite(input.remainingTokens) && input.remainingTokens > 0
+      ? `; about ${Math.round(input.remainingTokens)} context tokens left`
+      : "";
 
   const cap = spendCap(input.settings);
   if (!Number.isFinite(cap) || cap <= 0) {
-    return { kind: "steps", line: `You have ${stepPart}.` };
+    return { kind: "steps", line: `You have ${stepPart}${tokenPart}.` };
   }
 
   const remainingSpend = Math.max(0, cap - input.spent);
   return {
     kind: "steps-spend",
-    line: `You have ${stepPart}; about ${formatCost(remainingSpend)} of spend budget remains (${formatCost(input.spent)} used of ${formatCost(cap)}). Finish, checkpoint or hand back a partial result before it runs out.`,
+    line: `You have ${stepPart}; about ${formatCost(remainingSpend)} of spend budget remains (${formatCost(input.spent)} used of ${formatCost(cap)})${tokenPart}. Finish, checkpoint or hand back a partial result before it runs out.`,
     spend: formatCost(remainingSpend)
   };
 }
