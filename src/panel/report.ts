@@ -60,6 +60,8 @@ function statusClass(status: Run["status"]): string {
     case "budget":
     case "over-budget":
       return "budget";
+    case "drift":
+      return "drift";
     default:
       return "running";
   }
@@ -71,7 +73,8 @@ const STATUS_LABEL: Record<Run["status"], string> = {
   error: "error",
   cancelled: "cancelled",
   budget: "stopped at budget",
-  "over-budget": "stopped over budget"
+  "over-budget": "stopped over budget",
+  drift: "stopped — goal drift"
 };
 
 /**

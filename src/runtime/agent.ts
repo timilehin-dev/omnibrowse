@@ -36,7 +36,7 @@ import {
   evidenceBlock,
   auditAnswer
 } from "./evidence";
-import { driftUserPrompt, DRIFT_SYSTEM_PROMPT, parseDriftReport, recentDigest } from "./drift";
+import { driftUserPrompt, DRIFT_SYSTEM_PROMPT, parseDriftReport, recentDigest, type DriftReport } from "./drift";
 import { budgetLine } from "./budget";
 import { saveCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
 import { buildFreshContext, buildStablePrompt } from "./prompt";
@@ -398,9 +398,18 @@ export class AgentSession {
     // --- Drift detection (Phase 4) ----------------------------------------
     // A cheap model re-checks, every DRIFT_EVERY steps, that the recent work
     // still advances the original goal. The verdict rides on the next model
-    // call; a "drifting" result re-arms the plan nudge so the model re-plans.
+    // call; a single "drifting" result re-arms the plan nudge so the model
+    // re-plans, but a second consecutive drift stops the run with status
+    // "drift" - repeated wandering is no longer worth the spend.
     const DRIFT_EVERY = 8;
+    const DRIFT_STOP_AFTER = 2;
+    /** Re-check interval: the user's setting when positive, else the default. */
+    const driftEvery =
+      Number.isFinite(settings.driftEvery) && (settings.driftEvery as number) > 0
+        ? (settings.driftEvery as number)
+        : DRIFT_EVERY;
     let stepsSinceDrift = 0;
+    let driftStreak = 0;
     let driftNote = "";
     const driftTurns: Array<{ text?: string; tools?: string[]; outcome?: string }> = [];
 
@@ -1114,56 +1123,73 @@ export class AgentSession {
         budgetNote = budgetLine({ settings, remainingSteps, spent: spentNow, maxSteps: settings.maxSteps }).line;
       }
 
-      // Drift detection: every DRIFT_EVERY steps, a cheap model re-checks that
-      // the recent work still advances the goal. A drifting verdict re-arms the
-      // plan nudge so the model re-plans against the original goal. The final
-      // step is skipped because the verdict would be unread. Gated like its
-      // sibling checks and cheap: it uses the extraction routing model.
-      if (stepsSinceDrift >= DRIFT_EVERY && step < settings.maxSteps - 1 && driftTurns.length > 0) {
+      // Drift detection: every `driftEvery` steps a cheap model re-checks that
+      // the recent work still advances the goal. The check is awaited so it can
+      // stop the run: a single drifting verdict re-arms the plan nudge so the
+      // model re-plans; a second *consecutive* drifting verdict stops the run
+      // with status "drift" (repeated wandering is not worth the spend). A
+      // check that times out or errors is dropped, never fatal. Uses the
+      // extraction routing model.
+      if (stepsSinceDrift >= driftEvery && step < settings.maxSteps - 1 && driftTurns.length > 0) {
         stepsSinceDrift = 0;
         const driftModel = settings.routing?.extraction || settings.model;
-        void (async () => {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 20_000);
-          try {
-            const verdict = await streamCompletion({
-              config: {
-                baseUrl: settings.baseUrl,
-                apiKey: settings.apiKey,
-                model: driftModel,
-                temperature: 0,
-                maxTokens: 160,
-                headers: parseHeaders(settings.extraHeaders)
-              },
-              messages: [
-                { role: "system", content: DRIFT_SYSTEM_PROMPT },
-                {
-                  role: "user",
-                  content: driftUserPrompt({
-                    goal: run.goal,
-                    plan: planBlockText,
-                    recent: recentDigest(driftTurns),
-                    stepsSoFar: step
-                  })
-                }
-              ],
-              signal: controller.signal
-            });
-            const report = parseDriftReport(verdict.text);
-            if (report.status === "drifting") {
-              driftNote =
-                `Drift check: ${report.reason}. Re-plan against the original goal now - tick or obsolete the sub-goal plan and continue from the next pending item.`;
-              planNudged = false;
-            } else {
-              driftNote = `Drift check: ${report.status === "on-track" ? "still on the goal." : "goal unclear - restate it before continuing."} ${report.reason}`;
-            }
-          } catch {
-            // A drift check that times out or fails is never fatal to the run.
-            driftNote = "";
-          } finally {
-            window.clearTimeout(timer);
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 20_000);
+        let report: DriftReport | null = null;
+        try {
+          const verdict = await streamCompletion({
+            config: {
+              baseUrl: settings.baseUrl,
+              apiKey: settings.apiKey,
+              model: driftModel,
+              temperature: 0,
+              maxTokens: 160,
+              headers: parseHeaders(settings.extraHeaders)
+            },
+            messages: [
+              { role: "system", content: DRIFT_SYSTEM_PROMPT },
+              {
+                role: "user",
+                content: driftUserPrompt({
+                  goal: run.goal,
+                  plan: planBlockText,
+                  recent: recentDigest(driftTurns),
+                  stepsSoFar: step
+                })
+              }
+            ],
+            signal: controller.signal
+          });
+          report = parseDriftReport(verdict.text);
+        } catch {
+          // A drift check that times out or fails is dropped, not an error.
+          report = null;
+        } finally {
+          window.clearTimeout(timer);
+        }
+
+        if (report === null) continue; // check was inconclusive; re-timed next interval.
+
+        if (report.status === "drifting") {
+          driftStreak += 1;
+          if (driftStreak >= DRIFT_STOP_AFTER) {
+            run.status = "drift";
+            run.endedAt = Date.now();
+            run.error = `Stopped after repeated goal drift (${report.reason}).`;
+            await runStore.save(run);
+            this.deps.events.onRun(run);
+            this.deps.events.onNotice(
+              `Stopped: the run has drifted from its goal twice in a row (${report.reason}). Tell me how to proceed, or re-send it against the original goal.`
+            );
+            break;
           }
-        })();
+          driftNote =
+            `Drift check: ${report.reason}. Re-plan against the original goal now - tick or obsolete the sub-goal plan and continue from the next pending item.`;
+          planNudged = false;
+        } else {
+          driftStreak = 0;
+          driftNote = `Drift check: ${report.status === "on-track" ? "still on the goal." : "goal unclear - restate it before continuing."} ${report.reason}`;
+        }
       }
     }
 

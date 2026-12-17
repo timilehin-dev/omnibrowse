@@ -180,7 +180,7 @@ This is the group that turns a chat panel into an agent.
 | Model routing: cheap model for extraction, compaction, drift check | Per-task model id | ✅ |
 | Vision input for screenshots | `image_url` content parts + token cost note | `settings.vision` | ✅ |
 | Evidence-backed claims: audit factual claims against page evidence gathered this run | `runtime/evidence` ring + final-answer audit | ✅ |
-| Goal-drift detector: a cheap model re-checks the run still solves its goal every 8 steps | `runtime/drift` + extraction routing | ✅ |
+| Goal-drift detector: a cheap model re-checks the run still solves its goal every N steps; repeated drift stops the run | `runtime/drift` + extraction routing; `driftEvery` (default 8) | ✅ |
 | Budget awareness: the prompt knows its remaining steps and spend, so it can finish or checkpoint | `runtime/budget` line | ✅ |
 | Embeddings | `/embeddings` | 🟡 |
 | Reasoning-model adaptation (no `system`, no `tools`) | Request reshaping | 🟡 |

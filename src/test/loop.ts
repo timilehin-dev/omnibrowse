@@ -56,6 +56,7 @@ type Captured = {
   toolUpdates: Array<{ messageId: string; status: string; approval?: string; name?: string }>;
   finalRun: Run | undefined;
   fetchBodies: Array<Record<string, unknown>>;
+  messages: import("../shared/types").Message[];
 };
 
 async function runScenario(opts: {
@@ -65,6 +66,7 @@ async function runScenario(opts: {
   settings?: Partial<Settings>;
   approve?: boolean;
   screenshot?: boolean;
+  driftVerdicts?: string[];
 }): Promise<Captured> {
   const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", ...opts.settings };
   const capture: Captured = {
@@ -73,15 +75,34 @@ async function runScenario(opts: {
     runs: [],
     toolUpdates: [],
     finalRun: undefined,
-    fetchBodies: []
+    fetchBodies: [],
+    messages: []
   };
 
   // A fresh provider queue for this scenario.
   const queue = [...opts.turns];
+  const driftQueue = [...(opts.driftVerdicts ?? [])];
   const previousFetch = (globalThis as Record<string, unknown>).fetch;
   (globalThis as Record<string, unknown>).fetch = (async (_url: unknown, init?: Record<string, unknown>) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     capture.fetchBodies.push(body);
+    // The Phase-4 drift check is a separate, cheap-model call: it keys on
+    // max_tokens 160 and a marker in the prompt. Answer it with a controlled
+    // verdict so the test can drive the on-track / drifting / stop ladder.
+    const wire = body.messages as Array<Record<string, unknown>>;
+    const isDrift =
+      body.max_tokens === 160 &&
+      (Array.isArray(wire) && wire.some((m) => String(m.content ?? "").includes("auditing whether a browser-agent")));
+    if (isDrift) {
+      const verdict = driftQueue.shift() ?? "on-track\nStill on goal.";
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: "assistant", content: verdict }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 5, completion_tokens: 3 }
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
     const next = queue.shift() ?? { text: "Done.", finish: "stop" };
     const payload = turnPayload(next);
     return new Response(JSON.stringify(payload), {
@@ -126,7 +147,9 @@ async function runScenario(opts: {
   const events: AgentEvents = {
     onDraft: () => undefined,
     onDelta: () => undefined,
-    onMessage: () => undefined,
+    onMessage: (message) => {
+      capture.messages.push(message);
+    },
     onToolUpdate: (messageId, part) => {
       capture.toolUpdates.push({ messageId, status: part.status, approval: part.approval, name: part.name });
     },
@@ -643,6 +666,65 @@ await check("a run with no committed step resumes from a clean transcript withou
 
   assert.equal(finalRun?.status, "done", "an empty resume still settles the run");
   assert.equal(finalRun?.toolCalls, 0, "no tool was invented for an empty resume");
+});
+
+console.log("\nphase 4: evidence gate and goal-drift stop");
+
+await check("an unsupported factual claim in the final answer is labelled unverified", async () => {
+  const capture = await runScenario({
+    chatId: "chat-evidence",
+    text: "Read the page and report the total",
+    turns: [
+      { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
+      // A specific factual figure the page never showed.
+      { text: "The page says the total is $420. It also just looks clean.", finish: "stop" }
+    ]
+  });
+  assert.equal(capture.finalRun?.status, "done");
+  // The final assistant message carries the unverified note for the $420 claim.
+  const committed = capture.messages
+    .map((message) => message.parts)
+    .flat()
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+  assert.match(committed, /Unverified \(no matching page evidence/);
+  assert.match(committed, /420/, "the unsourced figure is the one flagged");
+});
+
+await check("repeated goal drift stops the run with status drift", async () => {
+  const capture = await runScenario({
+    chatId: "chat-drift",
+    text: "Compare the two carts",
+    settings: { driftEvery: 2, maxSteps: 30 },
+    driftVerdicts: [
+      "drifting\nstarted booking a hotel instead",
+      "drifting\nstill booking a hotel",
+      "drifting\nnever returned to the carts"
+    ],
+    turns: [...snapshotTurns(6), { text: "Done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.status, "drift", "the run is flagged drift, not done");
+  assert.match(capture.finalRun?.error ?? "", /goal drift/i);
+  // Two consecutive drifting checks were enough to stop it - well before all six
+  // steps finished, so it was the drift stop, not the step budget.
+  assert.ok((capture.finalRun?.steps ?? 99) < 6, "it stopped early, not at the budget");
+  assert.ok(capture.notices.some((notice) => /drift/i.test(notice)), "the user is told about the drift stop");
+});
+
+await check("a single drift is nudged, not stopped - the run continues", async () => {
+  const capture = await runScenario({
+    chatId: "chat-drift-one",
+    text: "Compare the two carts",
+    settings: { driftEvery: 2, maxSteps: 30 },
+    // One drifting verdict, then back on-track: the streak resets, no stop.
+    driftVerdicts: [
+      "drifting\nstarted booking a hotel instead",
+      "on-track\nback to comparing the carts"
+    ],
+    turns: [...snapshotTurns(4), { text: "All four done.", finish: "stop" }]
+  });
+  assert.equal(capture.finalRun?.status, "done", "a single drift does not stop the run");
 });
 
 console.log(`\n${passed} loop checks passed${process.exitCode ? " (with failures)" : ""}\n`);

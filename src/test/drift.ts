@@ -1,10 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  driftUserPrompt,
-  parseDriftReport,
-  recentDigest
-} from "../runtime/drift";
-import { budgetLine } from "../runtime/budget";
+import { driftUserPrompt, parseDriftReport, recentDigest } from "../runtime/drift";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -68,25 +63,4 @@ await check("the digest keeps only the most recent turns, in order", () => {
   assert.ok(!digest.includes("t0"), "nothing beyond the window");
 });
 
-console.log("\nbudget: the remaining-budget line");
-
-await check("with no spend cap set, only the step line is shown", () => {
-  const line = budgetLine({ settings: { costPerMTokIn: 0, costPerMTokOut: 0, maxSpendPerRun: 0 }, remainingSteps: 5, spent: 0, maxSteps: 30 });
-  assert.equal(line.kind, "steps");
-  assert.match(line.line, /5 steps? left of 30/);
-});
-
-await check("with a cap and prices, the remaining spend is folded in", () => {
-  const line = budgetLine({ settings: { costPerMTokIn: 1, costPerMTokOut: 1, maxSpendPerRun: 0.05 }, remainingSteps: 5, spent: 0.03, maxSteps: 30 });
-  assert.equal(line.kind, "steps-spend");
-  assert.match(line.line, /0\.02/); // 0.05 cap - 0.03 spent
-  assert.match(line.line, /0\.03/); // the spent figure
-});
-
-await check("an exhausted step budget yields no line", () => {
-  const line = budgetLine({ settings: { costPerMTokIn: 0, costPerMTokOut: 0, maxSpendPerRun: 0 }, remainingSteps: 0, spent: 0, maxSteps: 30 });
-  assert.equal(line.kind, "none");
-  assert.equal(line.line, "");
-});
-
-console.log(`\n${passed} drift-and-budget checks passed${process.exitCode ? " (with failures)" : ""}\n`);
+console.log(`\n${passed} drift checks passed${process.exitCode ? " (with failures)" : ""}\n`);

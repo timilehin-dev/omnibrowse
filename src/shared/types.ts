@@ -55,7 +55,7 @@ export type Chat = {
   messageCount: number;
 };
 
-export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget" | "over-budget";
+export type RunStatus = "running" | "done" | "error" | "cancelled" | "budget" | "over-budget" | "drift";
 
 /** Where a run was started. Unattended runs get the stricter safety rules. */
 export type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox";
@@ -133,6 +133,8 @@ export type Settings = {
   maxConcurrentDetached: number;
   /** Token budget for the agent's wire context. Defaults to 40,000. */
   contextBudget?: number;
+  /** Re-check goal drift every N steps (Phase 4). Defaults to 8; a second consecutive drift stops the run. */
+  driftEvery?: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
