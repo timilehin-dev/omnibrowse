@@ -736,6 +736,17 @@ await check("a single drift is nudged, not stopped - the run continues", async (
     turns: [...snapshotTurns(4), { text: "All four done.", finish: "stop" }]
   });
   assert.equal(capture.finalRun?.status, "done", "a single drift does not stop the run");
+  // The nudge half of the spec's "nudge or stop within three steps": with
+  // driftEvery 2 the first check fires at step 2 and the correction rides the
+  // next model call (step 3) - so it must actually reach the model, not just
+  // leave the run un-stopped.
+  assert.ok(
+    capture.fetchBodies.some((body) => {
+      const messages = (body.messages ?? []) as Array<Record<string, unknown>>;
+      return messages.some((message) => String(message.content ?? "").includes("Re-plan against the original goal"));
+    }),
+    "the re-plan correction reached the model"
+  );
 });
 
 await check("the drift check uses the dedicated drift routing slot, then extraction, then primary", async () => {
