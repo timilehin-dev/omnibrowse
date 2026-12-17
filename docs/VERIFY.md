@@ -150,6 +150,18 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 37. Open **Download diagnostics** again after the run.
     - **Expected:** counts increased; `failedTools` contains only redacted summaries; no secret or full page text.
 
+## K. Agency: evidence, drift and budget
+
+38. Ask the agent to read a page with a specific number (e.g. a price or total), then in the same run give it a task whose final answer should quote that figure.
+    - **Expected:** when the run ends, the committed answer is either backed by a page fact, or carries an `Unverified (no matching page evidence this run)` note listing any specific factual claim it could not ground. A figure the page never showed is flagged, not asserted.
+    - **Failure signature:** a specific unsourced price/total is stated as fact with no unverified note.
+39. Run a task that is long enough to cross 8 steps (e.g. multi-page research), and let it drift by steering it off-goal mid-way (ask it to also do an unrelated sub-task).
+    - **Expected:** a `Drift check:` line reaches the next step, naming the goal and either `still on the goal` or `drifting`; on a drifting verdict the run re-plans against the original goal (the plan nudge re-arms).
+    - **Failure signature:** a long run quietly keeps working on a different problem than the one it started, with no drift check in the transcript.
+40. Set **Max spend per run** with per-million prices, and run a task long enough to approach the cap.
+    - **Expected:** once the remaining budget is tight, a `You have N step(s) left …; about $X of spend budget remains` line reaches the model so it can finish or checkpoint deliberately; the run stops at `over-budget` at the cap, not mid-step.
+    - **Failure signature:** no budget line appears, or the run burns past the cap on another model call.
+
 ---
 
 ## Notes
@@ -158,3 +170,4 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 - The debugger infobar is expected for CDP tools. If it appears for an ordinary `page_click`, that is a bug.
 - The `documents` group is mounted by default. Other groups load on demand; "call toolbox_load" is correct behaviour, not a failure.
 - **Phase 1 exit gate:** every section PASS (or a recorded failure with a fix), `node scripts/verify.mjs` green, and no P0/P1 failure left open.
+- **Phase 4 exit gate:** sections K.38–40 pass (claims backed or flagged, drift check reaches the model, budget line reaches the model), `verify.mjs` green, and the evidence/drift/budget modules are pure and unit-tested headlessly.

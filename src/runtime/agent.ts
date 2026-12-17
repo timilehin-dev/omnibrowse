@@ -30,6 +30,14 @@ import {
   summaryUserPrompt
 } from "./compaction";
 import { planBlock, loadPlan, nextPending } from "./planner";
+import {
+  recordEvidence,
+  clearEvidence,
+  evidenceBlock,
+  auditAnswer
+} from "./evidence";
+import { driftUserPrompt, DRIFT_SYSTEM_PROMPT, parseDriftReport, recentDigest } from "./drift";
+import { budgetLine } from "./budget";
 import { saveCheckpoint, clearCheckpoint, type ToolOutcomeDigest } from "./checkpoint";
 import { buildFreshContext, buildStablePrompt } from "./prompt";
 import { requiresApproval, type ApprovalRequest } from "./policy";
@@ -265,6 +273,7 @@ export class AgentSession {
       this.running = false;
       this.controller = null;
       clearProvenance(run.id);
+      clearEvidence(run.id);
       void clearCheckpoint(run.id).catch(() => {});
       this.deps.events.onStatus("idle");
     }
@@ -307,6 +316,7 @@ export class AgentSession {
       this.running = false;
       this.controller = null;
       clearProvenance(run.id);
+      clearEvidence(run.id);
       void clearCheckpoint(run.id).catch(() => {});
       this.deps.events.onStatus("idle");
     }
@@ -384,6 +394,20 @@ export class AgentSession {
     // steps it is asked to restate the goal and its position and re-plan.
     let stepsSinceProgress = 0;
     let progressNote = "";
+
+    // --- Drift detection (Phase 4) ----------------------------------------
+    // A cheap model re-checks, every DRIFT_EVERY steps, that the recent work
+    // still advances the original goal. The verdict rides on the next model
+    // call; a "drifting" result re-arms the plan nudge so the model re-plans.
+    const DRIFT_EVERY = 8;
+    let stepsSinceDrift = 0;
+    let driftNote = "";
+    const driftTurns: Array<{ text?: string; tools?: string[]; outcome?: string }> = [];
+
+    // --- Budget awareness (Phase 4) ---------------------------------------
+    // One compact line, shown when little is left, so the model can finish or
+    // checkpoint deliberately instead of running out mid-task.
+    let budgetNote = "";
 
     // --- Plan nudge (one-time) ------------------------------------------
     // A multi-step run with no sub-goal checklist has no recovery anchor: if
@@ -509,6 +533,22 @@ export class AgentSession {
           planNote = "";
           planNudged = true;
         }
+        // Phase 4: evidence, drift and budget ride as system lines on the next
+        // model call, like the progress and plan notes. Each fires once, then
+        // clears; the drift meter restarts after the check.
+        const evBlock = evidenceBlock(run.id);
+        if (evBlock) {
+          out.push({ role: "system", content: evBlock });
+        }
+        if (driftNote) {
+          out.push({ role: "system", content: driftNote });
+          driftNote = "";
+          stepsSinceDrift = 0;
+        }
+        if (budgetNote) {
+          out.push({ role: "system", content: budgetNote });
+          budgetNote = "";
+        }
         if (pendingVision) {
           // Sent as a user content-array so it reaches the provider without
           // touching the persisted context or the prefix-cache head. One step
@@ -630,6 +670,21 @@ export class AgentSession {
         });
       }
       if (parts.length === 0) parts.push({ type: "text", text: "(the model returned an empty reply)" });
+
+      // Phase 4: evidence audit on the final answer. When this step is the
+      // run's last (no tool calls), check the specific factual claims against
+      // the page facts gathered this run. A claim with no backing excerpt is
+      // labelled unverified in the committed answer, so the user sees the
+      // grounding rather than a confident-but-unsourced figure.
+      if (calls.length === 0) {
+        const audit = auditAnswer(storedText, run.id);
+        if (audit.unverified.length > 0) {
+          parts.push({
+            type: "text",
+            text: `Unverified (no matching page evidence this run):\n- ${audit.unverified.join("\n- ")}`
+          });
+        }
+      }
 
       draft.parts = parts;
       await chatStore.append(draft);
@@ -777,6 +832,7 @@ export class AgentSession {
               /* non-serialisable data is not page text we can tag */
             }
           }
+          recordEvidence(run.id, { sourceUrl: host || "page", tool: part.name, excerpt: outcome.content ?? "" });
         }
 
         const streak = outcome.ok ? 0 : (failures.get(part.name) ?? 0) + 1;
@@ -917,6 +973,16 @@ export class AgentSession {
             ];
       context.commit(wire);
 
+      // Phase 4: remember this step (what was said, which tools ran, a short
+      // outcome) so the periodic drift check can build a bounded digest of the
+      // recent turns without re-reading the whole transcript.
+      driftTurns.push({
+        text: storedText,
+        tools: calls.map((call) => call.name),
+        outcome: calls[0] ? (partsToRun.find((p) => p.callId === calls[0].id)?.outcome?.summary ?? "") : ""
+      });
+      if (driftTurns.length > 12) driftTurns.splice(0, driftTurns.length - 12);
+
       // Checkpoint after the step is fully committed (transcript + context are
       // persisted in the messages store). Best-effort and redacted: a failed
       // write must not break the loop - it just means this step is not
@@ -1036,6 +1102,68 @@ export class AgentSession {
       ) {
         planNote =
           "This run has taken several steps but has no sub-goal plan. If the task has more than a few distinct steps, write one now with the plan tool: a one-line goal and 3-7 concrete sub-goals in order, then tick each as you finish it. It keeps you on track and is where a resumed run picks up.";
+      }
+
+      // Budget awareness: when little is left, tell the model so it can finish
+      // or checkpoint deliberately. Re-armed every step; only non-empty when
+      // the remaining budget is tight enough to matter.
+      stepsSinceDrift += 1;
+      {
+        const remainingSteps = settings.maxSteps - step;
+        const spentNow = estimateCost(settings, run.promptTokens, run.completionTokens);
+        budgetNote = budgetLine({ settings, remainingSteps, spent: spentNow, maxSteps: settings.maxSteps }).line;
+      }
+
+      // Drift detection: every DRIFT_EVERY steps, a cheap model re-checks that
+      // the recent work still advances the goal. A drifting verdict re-arms the
+      // plan nudge so the model re-plans against the original goal. The final
+      // step is skipped because the verdict would be unread. Gated like its
+      // sibling checks and cheap: it uses the extraction routing model.
+      if (stepsSinceDrift >= DRIFT_EVERY && step < settings.maxSteps - 1 && driftTurns.length > 0) {
+        stepsSinceDrift = 0;
+        const driftModel = settings.routing?.extraction || settings.model;
+        void (async () => {
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 20_000);
+          try {
+            const verdict = await streamCompletion({
+              config: {
+                baseUrl: settings.baseUrl,
+                apiKey: settings.apiKey,
+                model: driftModel,
+                temperature: 0,
+                maxTokens: 160,
+                headers: parseHeaders(settings.extraHeaders)
+              },
+              messages: [
+                { role: "system", content: DRIFT_SYSTEM_PROMPT },
+                {
+                  role: "user",
+                  content: driftUserPrompt({
+                    goal: run.goal,
+                    plan: planBlockText,
+                    recent: recentDigest(driftTurns),
+                    stepsSoFar: step
+                  })
+                }
+              ],
+              signal: controller.signal
+            });
+            const report = parseDriftReport(verdict.text);
+            if (report.status === "drifting") {
+              driftNote =
+                `Drift check: ${report.reason}. Re-plan against the original goal now - tick or obsolete the sub-goal plan and continue from the next pending item.`;
+              planNudged = false;
+            } else {
+              driftNote = `Drift check: ${report.status === "on-track" ? "still on the goal." : "goal unclear - restate it before continuing."} ${report.reason}`;
+            }
+          } catch {
+            // A drift check that times out or fails is never fatal to the run.
+            driftNote = "";
+          } finally {
+            window.clearTimeout(timer);
+          }
+        })();
       }
     }
 

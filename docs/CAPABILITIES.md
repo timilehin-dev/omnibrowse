@@ -177,8 +177,11 @@ This is the group that turns a chat panel into an agent.
 | Text-protocol fallback for models without tools | Prompt + fenced JSON | ✅ |
 | Automatic capability detection | Lazy fallback on rejection | 🟡 |
 | Multiple provider profiles | Settings | ⬜ — fallbacks exist, named profiles do not |
-| Model routing: cheap model for extraction, strong model for planning | Per-task model id | ✅ |
+| Model routing: cheap model for extraction, compaction, drift check | Per-task model id | ✅ |
 | Vision input for screenshots | `image_url` content parts + token cost note | `settings.vision` | ✅ |
+| Evidence-backed claims: audit factual claims against page evidence gathered this run | `runtime/evidence` ring + final-answer audit | ✅ |
+| Goal-drift detector: a cheap model re-checks the run still solves its goal every 8 steps | `runtime/drift` + extraction routing | ✅ |
+| Budget awareness: the prompt knows its remaining steps and spend, so it can finish or checkpoint | `runtime/budget` line | ✅ |
 | Embeddings | `/embeddings` | 🟡 |
 | Reasoning-model adaptation (no `system`, no `tools`) | Request reshaping | 🟡 |
 | Token and cost accounting | Usage + price table | 🟡 |
