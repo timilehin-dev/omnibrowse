@@ -125,6 +125,14 @@ export class HistoryView {
   }
 
   private lastState: State | null = null;
+  private rendering = false;
+  private pendingRender = false;
+
+  /** True while the inline rename input owns focus. */
+  private editing(): boolean {
+    const active = document.activeElement;
+    return !!active && active !== this.search && this.listHost.contains(active);
+  }
 
   update(state: State): void {
     this.lastState = state;
@@ -136,6 +144,10 @@ export class HistoryView {
       ...state.chats.map((chat) => `${chat.id}:${chat.updatedAt}:${chat.title}:${chat.pinned ? 1 : 0}:${chat.messageCount}`)
     ].join("|");
     if (signature === this.signature) return;
+    // The 2.5s poll re-renders the whole list; while the user is typing a new
+    // title, defer that render so the input (and the caret) survives. The blur
+    // handler re-renders with the latest state once the edit ends.
+    if (this.renaming && this.editing()) return;
     this.signature = signature;
     this.render(state);
   }
@@ -150,7 +162,7 @@ export class HistoryView {
     if (this.pendingDelete === chatId) {
       this.pendingDelete = null;
       this.deleteTimer = null;
-      void actions.deleteChat(chatId);
+      void actions.deleteChat(chatId).catch(() => undefined);
       return;
     }
     this.pendingDelete = chatId;
@@ -164,6 +176,26 @@ export class HistoryView {
 
   private render(state: State | null): void {
     if (!state) return;
+    // Removing the focused rename input fires `blur` synchronously; its handler
+    // calls rerender() while this render is still rebuilding the list. Coalesce
+    // that into one follow-up pass instead of nesting a second clear/append.
+    if (this.rendering) {
+      this.pendingRender = true;
+      return;
+    }
+    this.rendering = true;
+    try {
+      this.renderList(state);
+    } finally {
+      this.rendering = false;
+    }
+    if (this.pendingRender) {
+      this.pendingRender = false;
+      this.rerender();
+    }
+  }
+
+  private renderList(state: State): void {
     clear(this.listHost);
 
     const needle = this.query.trim().toLowerCase();
@@ -207,7 +239,7 @@ export class HistoryView {
       input.addEventListener("blur", () => {
         if (this.renaming !== chat.id) return;
         this.renaming = null;
-        void actions.renameChat(chat.id, input.value);
+        void actions.renameChat(chat.id, input.value).catch(() => undefined);
         this.rerender();
       });
       input.addEventListener("keydown", (event: KeyboardEvent) => {

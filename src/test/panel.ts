@@ -48,8 +48,25 @@ class DomNode {
   }
 
   replaceChildren(...items: Array<DomNode | string>): void {
+    // Mirror Chrome: detaching the focused element fires `blur` synchronously,
+    // after the subtree is gone and before the new children are attached.
+    const active = shim.activeElement;
+    const removingActive = !!active && active !== this && this.contains(active);
+    const removed = this.children;
     this.children = [];
+    for (const child of removed) child.parent = null;
+    if (removingActive && active) {
+      shim.activeElement = null;
+      active.dispatch("blur", {});
+    }
     this.append(...items);
+  }
+
+  contains(node: DomNode | null): boolean {
+    for (let current = node; current; current = current.parent) {
+      if (current === this) return true;
+    }
+    return false;
   }
 
   remove(): void {
@@ -133,7 +150,14 @@ class DomNode {
     for (const handler of this.listeners.get(type) ?? []) handler(event);
   }
 
-  focus(): void {}
+  focus(): void {
+    shim.activeElement = this;
+  }
+
+  blur(): void {
+    if (shim.activeElement === this) shim.activeElement = null;
+    this.dispatch("blur", {});
+  }
 
   querySelectorAll(): DomNode[] {
     return [];
@@ -141,6 +165,7 @@ class DomNode {
 }
 
 const shim = {
+  activeElement: null as DomNode | null,
   createElement(tag: string) {
     return new DomNode(tag);
   },
@@ -563,6 +588,55 @@ check("history shows a count and a clear-search control", () => {
   assert.match(view.root.textContent ?? "", /1 chat\b/);
   assert.equal(countByClass(view.root, "search-clear"), 1, "clear-search button exists");
   assert.equal(countByClass(view.root, "view-head"), 1, "history has a proper header");
+});
+
+const renameFixture = [
+  { id: "c1", title: "Pricing check", createdAt: 0, updatedAt: 1_700_000_000_000, pinned: false, archived: false, messageCount: 4 },
+  { id: "c2", title: "Second chat", createdAt: 0, updatedAt: 1_700_000_000_000, pinned: false, archived: false, messageCount: 1 }
+];
+
+check("an active rename input survives background list updates", () => {
+  const view = new HistoryView();
+  view.update({ ...baseState, view: "history", chats: renameFixture });
+  const rename = collectButtons(view.root).find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Rename Pricing check"));
+  assert.ok(rename, "rename button exists");
+  rename.dispatch("click", { stopPropagation() {} });
+  const input = findByClass(view.root, "history-rename");
+  assert.ok(input, "rename input is rendered");
+  input.focus();
+  input.value = "Half-typed title";
+  // A background poll changes chat data while the user is still typing.
+  view.update({
+    ...baseState,
+    view: "history",
+    chats: [{ ...renameFixture[0], updatedAt: renameFixture[0].updatedAt + 4000 }, renameFixture[1]]
+  });
+  assert.equal(findByClass(view.root, "history-rename"), input, "the focused input is not rebuilt mid-edit");
+  assert.equal(input.value, "Half-typed title", "typed text survives the poll");
+  input.blur();
+  assert.equal(findByClass(view.root, "history-rename"), null, "blur closes the editor and rebuilds the list");
+});
+
+check("removing a focused rename input mid-render does not throw", () => {
+  const view = new HistoryView();
+  view.update({ ...baseState, view: "history", chats: renameFixture });
+  const rename = collectButtons(view.root).find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Rename Pricing check"));
+  assert.ok(rename, "rename button exists");
+  rename.dispatch("click", { stopPropagation() {} });
+  const input = findByClass(view.root, "history-rename");
+  assert.ok(input, "rename input is rendered");
+  input.focus();
+  // A re-render from outside the editor (arming delete on another row) clears
+  // the list while the input is focused: blur fires mid-clear, and the handler's
+  // rerender is coalesced instead of nesting a second clear/append.
+  const del = collectButtons(view.root).find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Delete Second chat"));
+  assert.ok(del, "delete button exists");
+  del.dispatch("click", { stopPropagation() {} });
+  assert.equal(findByClass(view.root, "history-rename"), null, "the old editor is gone");
+  const confirm = collectButtons(view.root).find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Confirm deleting Second chat"));
+  assert.ok(confirm, "the confirm state rendered after the coalesced rerender");
+  // Disarm so the 3s confirm timer does not keep the test process alive.
+  confirm.dispatch("click", { stopPropagation() {} });
 });
 
 console.log("\nledger view");

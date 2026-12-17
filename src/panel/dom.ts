@@ -43,6 +43,15 @@ export function append(parent: Node, children: Child[]): void {
 }
 
 export function clear(node: Node): void {
+  // replaceChildren detaches the whole subtree in one step. A manual
+  // firstChild/removeChild loop can throw NotFoundError: removing a focused
+  // input fires `blur` synchronously, and a blur handler that re-renders into
+  // the same host mutates the child list mid-loop.
+  const host = node as Partial<Pick<Element, "replaceChildren">>;
+  if (typeof host.replaceChildren === "function") {
+    host.replaceChildren();
+    return;
+  }
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
