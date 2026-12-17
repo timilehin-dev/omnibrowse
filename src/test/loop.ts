@@ -18,6 +18,16 @@ import { DEFAULT_SETTINGS, type Message, type Part, type Settings, type Run, typ
 
 installIdbShim();
 
+// AgentSession drives its compaction, vision and drift controllers with the
+// browser's window.setTimeout/clearTimeout. In the real offscreen host that
+// global is always present; when this suite runs on its own (not after the
+// ~30 other suites that leak a window global into the shared process) it is
+// not. Define a stand-in only when it is missing so the run can reach the
+// controller code paths at all. Guarded, so the full gate is unaffected.
+if (!(globalThis as { window?: unknown }).window) {
+  (globalThis as Record<string, unknown>).window = globalThis;
+}
+
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
   try {
