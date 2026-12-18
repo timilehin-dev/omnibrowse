@@ -13,6 +13,7 @@ import {
   type WaitCondition
 } from "./actions";
 import { buildSnapshot, createRegistry, findNodes, type RefRegistry } from "./snapshot";
+import { startDomVersionObserver } from "./dom-version";
 // Pull in the page-watch observer so it is installed with the content bridge.
 import "./observer";
 
@@ -69,7 +70,9 @@ async function handle(op: BridgeOp, payload: Record<string, unknown>): Promise<u
     case "snapshot": {
       const snapshot = buildSnapshot(registry, {
         mode: payload.mode === "interactive" ? "interactive" : "full",
-        max: typeof payload.max === "number" ? payload.max : undefined
+        max: typeof payload.max === "number" ? payload.max : undefined,
+        sinceVersion: typeof payload.sinceVersion === "number" ? payload.sinceVersion : undefined,
+        force: payload.force === true
       });
       return { ...snapshot, url: location.href, title: document.title };
     }
@@ -130,6 +133,8 @@ async function handle(op: BridgeOp, payload: Record<string, unknown>): Promise<u
 }
 
 function install(): void {
+  startDomVersionObserver();
+
   chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse: (response: BridgeResponse) => void) => {
     if (!isBridgeRequest(message)) return false;
 
