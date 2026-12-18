@@ -4,6 +4,7 @@ import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { when } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const READING_TOOLS: ToolDefinition[] = [
   tool("history", "reading_list", "List the user's reading list (Read later), or add a page to it. Read-only unless you pass url and title to add an entry.", "read", "never", {
@@ -21,12 +22,7 @@ export const READING_TOOLS: ToolDefinition[] = [
           title: args.title,
           hasBeenRead: args.hasBeenRead === true
         });
-        return {
-          ok: true,
-          summary: `added to reading list`,
-          content: `Added "${added.added.title}" (${displayUrl(added.added.url)}) to the reading list.`,
-          data: added
-        };
+        return toolOk(`added to reading list`, `Added "${added.added.title}" (${displayUrl(added.added.url)}) to the reading list.`, added);
       }
 
       const result = await ctx.rpc<{
@@ -35,17 +31,12 @@ export const READING_TOOLS: ToolDefinition[] = [
       }>("readingList.list", {});
 
       if (result.count === 0) {
-        return { ok: true, summary: "reading list empty", content: "The reading list is empty.", data: result };
+        return toolOk("reading list empty", "The reading list is empty.", result);
       }
 
       const lines = result.entries.map(
         (entry) => `${entry.hasBeenRead ? "✓" : "•"} ${entry.title || "(untitled)"} — ${displayUrl(entry.url)}`
       );
-      return {
-        ok: true,
-        summary: `${result.count} reading list entries`,
-        content: `Reading list (✓ = read):\n${lines.join("\n")}`,
-        data: result
-      };
+      return toolOk(`${result.count} reading list entries`, `Reading list (✓ = read):\n${lines.join("\n")}`, result);
     })
 ];

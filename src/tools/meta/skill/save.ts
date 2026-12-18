@@ -5,6 +5,7 @@ import { clip } from "../../../lib/clip";
 import type { ToolDefinition } from "../../defs";
 import { asParams, asTags, bumpUses, renderSkill } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk, toolFail } from "../../defs";
 
 export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
   tool("skill", "skill_save", "Save a reusable procedure so a later run can repeat it without rediscovering it. Pass either structured fields (name, description, whenToUse, params, body) or a single `markdown` string with YAML frontmatter. Saving an existing name updates it and bumps the version. Write the body as numbered, tool-level steps — not a transcript of this run.", "write", "never", {
@@ -44,13 +45,7 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
       const name = String(args.name ?? "").trim() || parsed?.name || "";
       const body = String(args.body ?? "").trim() || parsed?.body || "";
       if (!name || !body) {
-        return {
-          ok: false,
-          summary: "missing name or body",
-          content:
-            "skill_save needs a name and a body — either as structured fields or inside a `markdown` string with frontmatter.",
-          error: "missing name or body"
-        };
+        return toolFail("missing name or body", "missing name or body", "skill_save needs a name and a body — either as structured fields or inside a `markdown` string with frontmatter.");
       }
 
       const description = String(args.description ?? "").trim() || parsed?.description || "";
@@ -72,23 +67,13 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
         fallbackForToolsets: explicitFallback.length > 0 ? explicitFallback : parsed?.fallbackForToolsets
       });
 
-      return {
-        ok: true,
-        summary: `saved ${skill.name} v${skill.version}`,
-        content: `Saved skill "${skill.name}" (v${skill.version}, id ${skill.id}). It is indexed by name and description only; call skill_get when you need the full procedure.`,
-        data: { id: skill.id, name: skill.name, version: skill.version }
-      };
+      return toolOk(`saved ${skill.name} v${skill.version}`, `Saved skill "${skill.name}" (v${skill.version}, id ${skill.id}). It is indexed by name and description only; call skill_get when you need the full procedure.`, { id: skill.id, name: skill.name, version: skill.version });
     }),
 
   tool("skill", "skill_list", "List saved skills with their description and usage counts. Use this when you suspect a procedure already exists before writing a new one.", "read", "never", {}, undefined, async () => {
       const skills = await listSkills();
       if (skills.length === 0) {
-        return {
-          ok: true,
-          summary: "no skills",
-          content: "No skills saved yet. Use skill_learn after a successful multi-step run worth repeating.",
-          data: { count: 0 }
-        };
+        return toolOk("no skills", "No skills saved yet. Use skill_learn after a successful multi-step run worth repeating.", { count: 0 });
       }
 
       const lines = skills.map(
@@ -98,11 +83,7 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
           }`
       );
 
-      return {
-        ok: true,
-        summary: `${skills.length} skills`,
-        content: `Saved skills:\n${lines.join("\n")}`,
-        data: {
+      return toolOk(`${skills.length} skills`, `Saved skills:\n${lines.join("\n")}`, {
           skills: skills.map((skill) => ({
             id: skill.id,
             name: skill.name,
@@ -111,8 +92,7 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
             uses: skill.uses,
             successes: skill.successes
           }))
-        }
-      };
+        });
     }),
 
   tool("skill", "skill_get", "Load the full body of one skill by name or id. Call this only after the skill index shows a relevant match — bodies are large and are deliberately hidden from the index.", "read", "never", {
@@ -120,27 +100,17 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
       }, ["name"], async (args) => {
       const key = String(args.name ?? "").trim();
       if (!key) {
-        return { ok: false, summary: "missing name", content: "skill_get needs a skill name or id.", error: "missing name" };
+        return toolFail("missing name", "missing name", "skill_get needs a skill name or id.");
       }
 
       const found = await getSkill(key);
       if (!found) {
         const skills = await listSkills();
         const names = skills.map((skill) => skill.name).join(", ") || "(none)";
-        return {
-          ok: false,
-          summary: "no such skill",
-          content: `No skill named "${key}". Saved skills: ${names}.`,
-          error: "not found"
-        };
+        return toolFail("no such skill", "not found", `No skill named "${key}". Saved skills: ${names}.`);
       }
 
       const skill = await bumpUses(found);
-      return {
-        ok: true,
-        summary: `loaded ${skill.name}`,
-        content: renderSkill(skill),
-        data: { id: skill.id, name: skill.name, version: skill.version, uses: skill.uses }
-      };
+      return toolOk(`loaded ${skill.name}`, renderSkill(skill), { id: skill.id, name: skill.name, version: skill.version, uses: skill.uses });
     }),
 ];

@@ -3,6 +3,7 @@
 import type { ToolDefinition } from "../../defs";
 import { resolveTab, tabIdParam } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const CDP_NET_TOOLS: ToolDefinition[] = [
   tool("cdp", "net_inspect", "Record the network requests a tab makes over a short window and return method, URL, status, MIME type and a body preview. Use it to find the JSON endpoint behind a page, debug a failing API call, or see what a click triggers. It only sees traffic that happens during the window, so call it when the page is about to poll, load or fire requests.", "read", "never", {
@@ -29,12 +30,7 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
       }>("cdp.network", { tabId, durationMs });
 
       if (capture.requests.length === 0) {
-        return {
-          ok: true,
-          summary: "no requests captured",
-          content: `No network activity in tab ${tabId} during ${capture.durationMs}ms. The page may be idle — trigger the action first, or call this while the page is loading or polling.`,
-          data: { tabId, captured: 0 }
-        };
+        return toolOk("no requests captured", `No network activity in tab ${tabId} during ${capture.durationMs}ms. The page may be idle — trigger the action first, or call this while the page is loading or polling.`, { tabId, captured: 0 });
       }
 
       const lines = capture.requests.map((request) => {
@@ -48,12 +44,7 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
         return `${request.method || "GET"} ${request.url} → ${status} ${request.mime}${cache}${body ? `\n${body}` : ""}`;
       });
 
-      return {
-        ok: true,
-        summary: `${capture.captured} requests in ${capture.durationMs}ms`,
-        content: `Captured ${capture.captured} request(s) in tab ${tabId} over ${capture.durationMs}ms:\n${lines.join("\n").slice(0, 10_000)}`,
-        data: { tabId, captured: capture.captured, requests: capture.requests }
-      };
+      return toolOk(`${capture.captured} requests in ${capture.durationMs}ms`, `Captured ${capture.captured} request(s) in tab ${tabId} over ${capture.durationMs}ms:\n${lines.join("\n").slice(0, 10_000)}`, { tabId, captured: capture.captured, requests: capture.requests });
     }),
 
   tool("cdp", "emulate", "Emulate a different device or network for a tab: viewport size, user agent, timezone, geolocation, offline mode, latency and bandwidth. Chrome ties emulation to the debugger session, so the page itself snaps back when the call ends; OmniBrowse re-applies the overrides on every later CDP call for that tab, so page_fullshot, page_eval and net_inspect still see the emulated tab. Pair with emulate_reset when done.", "write", "never", {
@@ -81,25 +72,15 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
       const result = await ctx.rpc<{ applied: string[]; note: string }>("cdp.emulate", params);
       const applied = result.applied.length > 0 ? result.applied.join(", ") : "nothing";
 
-      return {
-        ok: true,
-        summary: `emulating ${applied}`,
-        content: `Applied for tab ${tabId}: ${applied}. ${result.note}`,
-        data: { tabId, applied: result.applied }
-      };
+      return toolOk(`emulating ${applied}`, `Applied for tab ${tabId}: ${applied}. ${result.note}`, { tabId, applied: result.applied });
     }),
 
   tool("cdp", "emulate_reset", "Drop every emulation override for a tab: viewport, user agent, timezone, geolocation, offline mode and throttling.", "write", "never", { tabId: tabIdParam }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const result = await ctx.rpc<{ cleared: string[]; droppedRemembered: boolean }>("cdp.reset", { tabId });
 
-      return {
-        ok: true,
-        summary: "emulation cleared",
-        content: `Cleared emulation on tab ${tabId}${
+      return toolOk("emulation cleared", `Cleared emulation on tab ${tabId}${
           result.cleared.length > 0 ? `: ${result.cleared.join(", ")}` : ""
-        }.${result.droppedRemembered ? " Remembered overrides were dropped, so later CDP calls run against the real tab." : " Nothing was being emulated."}`,
-        data: { tabId, cleared: result.cleared }
-      };
+        }.${result.droppedRemembered ? " Remembered overrides were dropped, so later CDP calls run against the real tab." : " Nothing was being emulated."}`, { tabId, cleared: result.cleared });
     })
 ];

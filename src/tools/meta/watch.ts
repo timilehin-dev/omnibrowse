@@ -6,6 +6,7 @@ import {
   setWatchEnabled
 } from "../../runtime/watches";
 import { tool } from "../defs";
+import { toolOk } from "../defs";
 
 /**
  * Page watches: observe a selector's text on a matching page and start a run
@@ -29,19 +30,13 @@ export const TOOLS: ToolDefinition[] = [
         pattern: String(args.pattern ?? ""),
         cooldownMs: typeof args.cooldownMs === "number" ? args.cooldownMs : undefined
       });
-      return {
-        ok: true,
-        summary: `watch ${watch.id.slice(0, 8)}`,
-        content:
-          `Created "${watch.name}" watching ${watch.target}${watch.pattern ? ` on pages matching ${watch.pattern}` : ""}. ` +
-          `When that text changes it starts a run, with a ${Math.round(watch.cooldownMs / 1000)}s cooldown. Manage it from the Ledger notebook.`,
-        data: { watch }
-      };
+      return toolOk(`watch ${watch.id.slice(0, 8)}`, `Created "${watch.name}" watching ${watch.target}${watch.pattern ? ` on pages matching ${watch.pattern}` : ""}. ` +
+          `When that text changes it starts a run, with a ${Math.round(watch.cooldownMs / 1000)}s cooldown. Manage it from the Ledger notebook.`, { watch });
     }),
   tool("schedule", "watch_list", "List page watches with their target, scope, state and last fire.", "read", "never", {}, [], async () => {
       const watches = await listWatches();
       if (watches.length === 0) {
-        return { ok: true, summary: "no watches", content: "No page watches are configured.", data: { watches: [] } };
+        return toolOk("no watches", "No page watches are configured.", { watches: [] });
       }
       const lines = watches.map(
         (watch) =>
@@ -49,7 +44,7 @@ export const TOOLS: ToolDefinition[] = [
           `${watch.enabled ? "enabled" : "disabled"}, cooldown ${Math.round(watch.cooldownMs / 1000)}s, ` +
           `last ${watch.lastFiredAt ? new Date(watch.lastFiredAt).toLocaleString() : "never"}`
       );
-      return { ok: true, summary: `${watches.length} watches`, content: lines.join("\n"), data: { watches } };
+      return toolOk(`${watches.length} watches`, lines.join("\n"), { watches });
     }),
   tool("schedule", "watch_update", "Enable or disable a page watch by id. A disabled watch never fires.", "write", "never", {
         id: { type: "string", description: "Watch id from watch_list." },
@@ -59,17 +54,12 @@ export const TOOLS: ToolDefinition[] = [
       if (!id) throw new Error("id is required.");
       const enabled = args.enabled === true;
       await setWatchEnabled(id, enabled);
-      return {
-        ok: true,
-        summary: enabled ? "enabled" : "disabled",
-        content: `Watch ${id} is now ${enabled ? "enabled" : "disabled"}.`,
-        data: { id, enabled }
-      };
+      return toolOk(enabled ? "enabled" : "disabled", `Watch ${id} is now ${enabled ? "enabled" : "disabled"}.`, { id, enabled });
     }),
   tool("schedule", "watch_delete", "Remove a page watch permanently.", "destructive", "always", { id: { type: "string", description: "Watch id from watch_list." } }, ["id"], async (args) => {
       const id = String(args.id ?? "").trim();
       if (!id) throw new Error("id is required.");
       await deleteWatch(id);
-      return { ok: true, summary: `deleted ${id.slice(0, 8)}`, content: `Watch ${id} was removed.`, data: { id } };
+      return toolOk(`deleted ${id.slice(0, 8)}`, `Watch ${id} was removed.`, { id });
     })
 ];

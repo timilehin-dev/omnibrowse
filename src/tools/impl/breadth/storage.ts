@@ -8,6 +8,7 @@ import { readDocument, writeDocument, type DocumentName } from "../../../runtime
 import type { ToolDefinition } from "../../defs";
 import { resolveTab, tabIdParam } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const STORAGE_TOOLS: ToolDefinition[] = [
   tool("storage", "storage_get", "Read localStorage or sessionStorage from the live page — one key, or all keys. Use it to find tokens, feature flags or state a SPA keeps out of cookies.", "read", "never", {
@@ -26,37 +27,21 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
 
       if (typeof payload.key === "string") {
         const value = payload.value ?? null;
-        return {
-          ok: true,
-          summary: value === null ? "key not set" : "value read",
-          content:
-            value === null
+        return toolOk(value === null ? "key not set" : "value read", value === null
               ? `${area}Storage has no key "${payload.key}" on tab ${tabId}.`
-              : `${area}Storage["${payload.key}"] on tab ${tabId}:\n${value}`,
-          data: { tabId, area, key: payload.key, value }
-        };
+              : `${area}Storage["${payload.key}"] on tab ${tabId}:\n${value}`, { tabId, area, key: payload.key, value });
       }
 
       const entries = payload.entries ?? {};
       const names = Object.keys(entries);
       if (names.length === 0) {
-        return {
-          ok: true,
-          summary: "storage empty",
-          content: `${area}Storage is empty on tab ${tabId}.`,
-          data: { tabId, area, length: payload.length ?? 0 }
-        };
+        return toolOk("storage empty", `${area}Storage is empty on tab ${tabId}.`, { tabId, area, length: payload.length ?? 0 });
       }
 
       const lines = names.map((name) => `${name} = ${entries[name]}`);
       const more = payload.truncated ? `\n…truncated at ${names.length} keys of ${payload.length ?? names.length}.` : "";
 
-      return {
-        ok: true,
-        summary: `${names.length} storage keys`,
-        content: `${area}Storage on tab ${tabId} (${payload.length ?? names.length} keys):\n${lines.join("\n")}${more}`,
-        data: { tabId, area, entries, length: payload.length ?? names.length }
-      };
+      return toolOk(`${names.length} storage keys`, `${area}Storage on tab ${tabId} (${payload.length ?? names.length} keys):\n${lines.join("\n")}${more}`, { tabId, area, entries, length: payload.length ?? names.length });
     }),
 
   tool("storage", "storage_set", "Write a single localStorage or sessionStorage key in the live page. The page sees it on its next read; some apps only notice after a reload.", "write", "never", {
@@ -76,14 +61,9 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
         value: args.value
       });
 
-      return {
-        ok: true,
-        summary: `set ${String(args.key)}`,
-        content: `Wrote ${area}Storage["${String(args.key)}"] on tab ${tabId}${
+      return toolOk(`set ${String(args.key)}`, `Wrote ${area}Storage["${String(args.key)}"] on tab ${tabId}${
           result.result.verified ? " and read it back" : ""
-        }. The area now holds ${result.result.length} keys. Reload the tab if the page caches its state.`,
-        data: { tabId, area, key: args.key, length: result.result.length }
-      };
+        }. The area now holds ${result.result.length} keys. Reload the tab if the page caches its state.`, { tabId, area, key: args.key, length: result.result.length });
     }),
 
   tool("storage", "storage_clear", "Wipe localStorage or sessionStorage for the current page. Signs the app out if it keeps its session there — check with storage_get first.", "write", "never", {
@@ -99,12 +79,7 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
         action: "clear"
       });
 
-      return {
-        ok: true,
-        summary: `cleared ${result.result.removedKeys} keys`,
-        content: `Cleared ${result.result.removedKeys} key(s) from ${area}Storage on tab ${tabId}. The page keeps running with whatever it already loaded in memory; reload it for a clean state.`,
-        data: { tabId, area, removedKeys: result.result.removedKeys }
-      };
+      return toolOk(`cleared ${result.result.removedKeys} keys`, `Cleared ${result.result.removedKeys} key(s) from ${area}Storage on tab ${tabId}. The page keeps running with whatever it already loaded in memory; reload it for a clean state.`, { tabId, area, removedKeys: result.result.removedKeys });
     }),
 
   tool("data", "clipboard_write", "Put text on the system clipboard so the user can paste it elsewhere. Only works when the extension has a clipboard-capable context; otherwise it reports why.", "write", "never", {
@@ -112,24 +87,14 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
       }, ["text"], async (args, ctx) => {
       const text = String(args.text ?? "");
       const result = await ctx.rpc<{ written: number }>("clipboard.write", { text });
-      return {
-        ok: true,
-        summary: `copied ${result.written} chars`,
-        content: `Copied ${result.written} character(s) to the clipboard. Tell the user it is ready to paste.`,
-        data: result
-      };
+      return toolOk(`copied ${result.written} chars`, `Copied ${result.written} character(s) to the clipboard. Tell the user it is ready to paste.`, result);
     }),
 
   tool("storage", "site_clear", "Erase all site data for an origin: cookies, localStorage, IndexedDB, cache storage, service workers and HTTP cache. This signs the user out and can break offline apps — it cannot be undone.", "destructive", "always", {
         origin: { type: "string", description: "Origin to wipe, e.g. https://example.com (a full URL is accepted and reduced to its origin)." }
       }, ["origin"], async (args, ctx) => {
       const result = await ctx.rpc<{ origin: string; cleared: string[] }>("site.clear", { origin: args.origin });
-      return {
-        ok: true,
-        summary: `cleared data for ${result.origin}`,
-        content: `Erased ${result.cleared.join(", ")} for ${result.origin}. Cookies are cleared for the whole registrable domain, so sibling subdomains may be signed out too. Reload the tab to see the clean state.`,
-        data: result
-      };
+      return toolOk(`cleared data for ${result.origin}`, `Erased ${result.cleared.join(", ")} for ${result.origin}. Cookies are cleared for the whole registrable domain, so sibling subdomains may be signed out too. Reload the tab to see the clean state.`, result);
     }),
 
   tool("data", "site_forget", "Forget everything OmniBrowse has learned about one site: its site policy, memories scoped to that host, pending memory/skill suggestions about it, and any lines in the standing documents that mention it. This only touches OmniBrowse's local data — it does not clear browser cookies or storage (use site_clear for that). Destructive and irreversible; confirm with the user before calling it.", "destructive", "always", {
@@ -204,14 +169,8 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
       }
 
       void ctx;
-      return {
-        ok: true,
-        summary: `forgot ${host}`,
-        content:
-          `Forgot ${host}: ${policies} site polic${policies === 1 ? "y" : "ies"}, ${memories} scoped memories, ` +
+      return toolOk(`forgot ${host}`, `Forgot ${host}: ${policies} site polic${policies === 1 ? "y" : "ies"}, ${memories} scoped memories, ` +
           `${suggestions} pending suggestion${suggestions === 1 ? "" : "s"}, and site mentions in ${documents} standing document${documents === 1 ? "" : "s"}. ` +
-          "Chats, runs and browser storage were left untouched — use site_clear if you also want cookies and site storage erased.",
-        data: { host, policies, memories, suggestions, documents }
-      };
+          "Chats, runs and browser storage were left untouched — use site_clear if you also want cookies and site storage erased.", { host, policies, memories, suggestions, documents });
     }),
 ];

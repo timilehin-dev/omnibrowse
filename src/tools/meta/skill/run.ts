@@ -4,6 +4,7 @@ import { getSkill } from "../../../runtime/skills/store";
 import type { ToolDefinition } from "../../defs";
 import { bumpUses, describeEmptySandboxResult, renderSkill } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk, toolFail } from "../../defs";
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
 
@@ -17,17 +18,12 @@ export const SKILL_RUN_TOOLS: ToolDefinition[] = [
       }, ["name"], async (args, ctx) => {
       const key = String(args.name ?? "").trim();
       if (!key) {
-        return { ok: false, summary: "missing name", content: "skill_run needs a skill name or id.", error: "missing name" };
+        return toolFail("missing name", "missing name", "skill_run needs a skill name or id.");
       }
 
       const found = await getSkill(key);
       if (!found) {
-        return {
-          ok: false,
-          summary: "no such skill",
-          content: `No skill named "${key}". Use skill_list to see what exists.`,
-          error: "not found"
-        };
+        return toolFail("no such skill", "not found", `No skill named "${key}". Use skill_list to see what exists.`);
       }
 
       const rawParams = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
@@ -40,12 +36,7 @@ export const SKILL_RUN_TOOLS: ToolDefinition[] = [
         .filter((param) => param.required && !(param.name in values))
         .map((param) => param.name);
       if (missingRequired.length > 0) {
-        return {
-          ok: false,
-          summary: "missing parameters",
-          content: `skill_run for "${found.name}" needs: ${missingRequired.join(", ")}. Re-issue the call with a params object containing them.`,
-          error: `missing params: ${missingRequired.join(", ")}`
-        };
+        return toolFail("missing parameters", `missing params: ${missingRequired.join(", ")}`, `skill_run for "${found.name}" needs: ${missingRequired.join(", ")}. Re-issue the call with a params object containing them.`);
       }
 
       const unresolved = new Set<string>();
@@ -97,16 +88,11 @@ export const SKILL_RUN_TOOLS: ToolDefinition[] = [
       if (codeSection.length > 0) contentParts.push(codeSection.join("\n"));
       contentParts.push(notes.join(" "));
 
-      return {
-        ok: true,
-        summary: found.code && ctx.host ? `executed ${skill.name}` : `resolved ${skill.name}`,
-        content: contentParts.join("\n\n"),
-        data: {
+      return toolOk(found.code && ctx.host ? `executed ${skill.name}` : `resolved ${skill.name}`, contentParts.join("\n\n"), {
           id: skill.id,
           name: skill.name,
           unresolved: [...unresolved],
           codeExecuted: Boolean(found.code && ctx.host)
-        }
-      };
+        });
     }),
 ];

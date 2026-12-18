@@ -4,6 +4,7 @@ import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { when } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const HISTORY_TOOLS: ToolDefinition[] = [
   tool("history", "history_search", "Search the browsing history by text in the title or URL. Returns the most recent matches with visit counts. Use it to find a page the user saw before, or to check whether a site has been visited.", "read", "never", {
@@ -17,36 +18,21 @@ export const HISTORY_TOOLS: ToolDefinition[] = [
       }>("history.search", { query: args.query, maxResults: args.maxResults, sinceMs: args.sinceMs });
 
       if (result.count === 0) {
-        return {
-          ok: true,
-          summary: "no history matches",
-          content: `No history entries match "${String(args.query)}". Try a shorter or different word, or drop the time filter.`,
-          data: result
-        };
+        return toolOk("no history matches", `No history entries match "${String(args.query)}". Try a shorter or different word, or drop the time filter.`, result);
       }
 
       const lines = result.visits.map(
         (visit) => `${visit.title || "(untitled)"} — ${displayUrl(visit.url)} · ${visit.visitCount} visit(s), last ${when(visit.lastVisitTime)}`
       );
 
-      return {
-        ok: true,
-        summary: `${result.count} history matches`,
-        content: `History matches for "${String(args.query)}":\n${lines.join("\n")}`,
-        data: result
-      };
+      return toolOk(`${result.count} history matches`, `History matches for "${String(args.query)}":\n${lines.join("\n")}`, result);
     }),
 
   tool("history", "history_delete", "Delete every history entry for one exact URL. Irreversible; the page itself is untouched.", "destructive", "always", {
         url: { type: "string", description: "Exact absolute URL to remove from history." }
       }, ["url"], async (args, ctx) => {
       const result = await ctx.rpc<{ deleted: string }>("history.delete", { url: args.url });
-      return {
-        ok: true,
-        summary: "history entry deleted",
-        content: `Removed ${displayUrl(result.deleted)} from history. Other URLs from the same site are untouched.`,
-        data: result
-      };
+      return toolOk("history entry deleted", `Removed ${displayUrl(result.deleted)} from history. Other URLs from the same site are untouched.`, result);
     }),
 
   tool("history", "bookmark_list", "List bookmarks, optionally filtered by a search term. Each row shows the folder path and the bookmark id you need for bookmark_remove.", "read", "never", {
@@ -59,12 +45,7 @@ export const HISTORY_TOOLS: ToolDefinition[] = [
       }>("bookmarks.list", { query: args.query });
 
       if (result.count === 0) {
-        return {
-          ok: true,
-          summary: "no bookmarks",
-          content: args.query ? `No bookmarks match "${String(args.query)}".` : "There are no bookmarks in this profile.",
-          data: result
-        };
+        return toolOk("no bookmarks", args.query ? `No bookmarks match "${String(args.query)}".` : "There are no bookmarks in this profile.", result);
       }
 
       const lines = result.bookmarks.map(
@@ -72,12 +53,7 @@ export const HISTORY_TOOLS: ToolDefinition[] = [
       );
       const more = result.truncated ? `\n…truncated at ${result.bookmarks.length} of ${result.count}.` : "";
 
-      return {
-        ok: true,
-        summary: `${result.count} bookmarks`,
-        content: `Bookmarks (id · title — url [folder]):\n${lines.join("\n")}${more}`,
-        data: result
-      };
+      return toolOk(`${result.count} bookmarks`, `Bookmarks (id · title — url [folder]):\n${lines.join("\n")}${more}`, result);
     }),
 
   tool("history", "bookmark_add", "Save a URL as a bookmark, optionally inside a specific folder.", "write", "never", {
@@ -89,23 +65,13 @@ export const HISTORY_TOOLS: ToolDefinition[] = [
         "bookmarks.add",
         { title: args.title, url: args.url, parentId: args.parentId }
       );
-      return {
-        ok: true,
-        summary: `bookmarked ${result.bookmark.title}`,
-        content: `Saved "${result.bookmark.title}" (${displayUrl(result.bookmark.url)}) as bookmark ${result.bookmark.id}.`,
-        data: result
-      };
+      return toolOk(`bookmarked ${result.bookmark.title}`, `Saved "${result.bookmark.title}" (${displayUrl(result.bookmark.url)}) as bookmark ${result.bookmark.id}.`, result);
     }),
 
   tool("history", "bookmark_remove", "Delete a bookmark by id. Get the id from bookmark_list first; folders cannot be removed this way.", "write", "never", {
         id: { type: "string", description: "Bookmark id from bookmark_list." }
       }, ["id"], async (args, ctx) => {
       const result = await ctx.rpc<{ removed: string }>("bookmarks.remove", { id: args.id });
-      return {
-        ok: true,
-        summary: `removed bookmark ${result.removed}`,
-        content: `Deleted bookmark ${result.removed}.`,
-        data: result
-      };
+      return toolOk(`removed bookmark ${result.removed}`, `Deleted bookmark ${result.removed}.`, result);
     })
 ];

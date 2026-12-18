@@ -4,6 +4,7 @@ import type { Artifact, ToolOutcome } from "../../shared/types";
 import { base64ToBytes, parseDocument } from "../../lib/documents";
 import { extractRows, type FieldSpec, type RawSource } from "../../runtime/structured";
 import { tool } from "../defs";
+import { toolOk, toolFail } from "../defs";
 
 /**
  * structured_extract: pull clean, typed rows out of page text or an attached
@@ -76,17 +77,12 @@ export const TOOLS: ToolDefinition[] = [
         name: { type: "string", description: "Attached document filename, alternative to id." }
       }, ["fields"], async (args): Promise<ToolOutcome> => {
       const schema = parseFields(args.fields);
-      if (!schema.ok) return { ok: false, summary: "bad schema", content: schema.error, error: schema.error };
+      if (!schema.ok) return toolFail("bad schema", schema.error, schema.error);
 
       const hasText = typeof args.text === "string" && args.text.trim() !== "";
       const docRef = String(args.id ?? "").trim() || String(args.name ?? "").trim();
       if (!hasText && !docRef) {
-        return {
-          ok: false,
-          summary: "no source",
-          content: "structured_extract needs a source: pass text, or point at an attached document with id or name.",
-          error: "no source"
-        };
+        return toolFail("no source", "no source", "structured_extract needs a source: pass text, or point at an attached document with id or name.");
       }
 
       let source: RawSource;
@@ -98,7 +94,7 @@ export const TOOLS: ToolDefinition[] = [
           source = await sourceFromDocument(String(args.id ?? "").trim(), String(args.name ?? "").trim());
           sourceLabel = String(args.name ?? args.id ?? "document");
         } catch (error) {
-          return { ok: false, summary: "no document", content: error instanceof Error ? error.message : String(error), error: String(error) };
+          return toolFail("no document", String(error), error instanceof Error ? error.message : String(error));
         }
       }
 
@@ -120,22 +116,16 @@ export const TOOLS: ToolDefinition[] = [
       const preview = result.rows.slice(0, 40);
       const note = result.rejects.length > 0 ? `\nRejected ${result.rejects.length} row${result.rejects.length === 1 ? "" : "s"} (first 8 below).` : "";
       const rejectLines = result.rejects.slice(0, 8).map((r) => `  - row ${r.index}: ${r.reason}`);
-      return {
-        ok: true,
-        summary: `${result.accepted} rows from ${sourceLabel}`,
-        content:
-          `Extracted ${result.accepted} of ${result.accepted + result.rejected} rows from ${sourceLabel}` +
+      return toolOk(`${result.accepted} rows from ${sourceLabel}`, `Extracted ${result.accepted} of ${result.accepted + result.rejected} rows from ${sourceLabel}` +
           (result.usedHeader ? " (matched a header row)." : " (positional fields).") +
           note +
           (rejectLines.length > 0 ? `\n${rejectLines.join("\n")}` : "") +
-          `\n\n${JSON.stringify(preview, null, 2).slice(0, 8000)}`,
-        data: {
+          `\n\n${JSON.stringify(preview, null, 2).slice(0, 8000)}`, {
           rows: result.rows,
           rejects: result.rejects,
           accepted: result.accepted,
           rejected: result.rejected,
           usedHeader: result.usedHeader
-        }
-      };
+        });
     })
 ];

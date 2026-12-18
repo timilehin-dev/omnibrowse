@@ -1,6 +1,6 @@
 // Small helpers shared by the page and tab tool definitions.
 
-import type { SnapshotNode, ToolEffect } from "../../shared/types";
+import type { SnapshotNode, ToolEffect, ToolOutcome } from "../../shared/types";
 import { renderSnapshot } from "../../shared/protocol";
 import { displayUrl } from "../../lib/url";
 import { settlePage } from "../settle";
@@ -122,4 +122,20 @@ export function tool(
     parameters: required ? { type: "object", properties, required } : { type: "object", properties },
     handler
   };
+}
+
+/** A successful tool outcome with only the fields that were supplied. */
+export function toolOk(summary: string, content?: string, data?: unknown): ToolOutcome {
+  const out: ToolOutcome = { ok: true, summary };
+  if (content !== undefined) out.content = content;
+  if (data !== undefined) out.data = data;
+  return out;
+}
+
+/** A failed tool outcome with only the fields that were supplied. */
+export function toolFail(summary: string, error: string, content?: string, data?: unknown): ToolOutcome {
+  const out: ToolOutcome = { ok: false, summary, error };
+  if (content !== undefined) out.content = content;
+  if (data !== undefined) out.data = data;
+  return out;
 }

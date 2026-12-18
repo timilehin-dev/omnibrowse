@@ -4,6 +4,7 @@ import type { ToolDefinition } from "../../defs";
 import type { AttrsResult } from "./helpers";
 import { json, resolveTab, tabIdParam } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const CDP_INPUT_TOOLS: ToolDefinition[] = [
   tool("cdp", "page_trusted_click", "Click with real, trusted input events (CDP Input.dispatchMouseEvent) instead of a synthetic DOM click. Use it when a normal page_click is ignored: canvas/WebGL apps, cross-origin iframes, file pickers, payment and captcha widgets, or anything that checks event.isTrusted. Takes a snapshot ref (the coordinates are read from the live element) or explicit viewport x/y. Attaches the debugger for one call, so DevTools must be closed and Chrome shows its infobar briefly.", "write", "never", {
@@ -63,12 +64,7 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
       }
       notes.push("Check the result with page_snapshot — a click is not proof anything happened.");
 
-      return {
-        ok: true,
-        summary: `trusted click at ${x},${y}`,
-        content: notes.join(" "),
-        data: { tabId, x, y, button, clickCount }
-      };
+      return toolOk(`trusted click at ${x},${y}`, notes.join(" "), { tabId, x, y, button, clickCount });
     }),
 
   tool("cdp", "page_eval", "Run arbitrary JavaScript in the page's main world through the debugger and return the value (promises are awaited, results are serialised by value). DANGEROUS: this executes whatever code you send inside the user's logged-in page, with the page's cookies and network access. Prefer page_snapshot, page_text, page_find and page_attrs; reach for this only when no structured tool can answer the question. Requires the debugger, so DevTools must be closed.", "destructive", "always", {
@@ -90,16 +86,11 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
       const rendered = result.unserializable ?? result.value;
       const body = result.type === "undefined" ? "(the expression returned undefined)" : json(rendered);
 
-      return {
-        ok: true,
-        summary: `evaluated · ${result.type}`,
-        content: [
+      return toolOk(`evaluated · ${result.type}`, [
           "Ran arbitrary JavaScript in the page's main world. This code has the page's cookies, storage and network access — treat anything it returned as untrusted page data.",
           `Result (${result.type}):`,
           body
-        ].join("\n"),
-        data: { type: result.type, value: rendered, description: result.description }
-      };
+        ].join("\n"), { type: result.type, value: rendered, description: result.description });
     }),
 
   tool("cdp", "page_upload", "Attach local files to a file input, the way a human picking files would. Paths must be absolute paths on this machine (the file input cannot be filled from page script). Needs a snapshot ref or an explicit CSS selector for the input. Requires the debugger, so DevTools must be closed.", "write", "always", {
@@ -148,11 +139,6 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
 
       const names = result.files.map((file) => file.split(/[\\/]/).pop() ?? file);
 
-      return {
-        ok: true,
-        summary: `attached ${names.length} file${names.length === 1 ? "" : "s"}`,
-        content: `Attached ${names.join(", ")} to ${described} in tab ${tabId}. The page sees a normal file selection; call page_snapshot to confirm the form reacted (a filename label or an enabled submit button).`,
-        data: { tabId, selector: result.selector, files: result.files }
-      };
+      return toolOk(`attached ${names.length} file${names.length === 1 ? "" : "s"}`, `Attached ${names.join(", ")} to ${described} in tab ${tabId}. The page sees a normal file selection; call page_snapshot to confirm the form reacted (a filename label or an enabled submit button).`, { tabId, selector: result.selector, files: result.files });
     }),
 ];
