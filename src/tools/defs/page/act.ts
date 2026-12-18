@@ -2,7 +2,7 @@
 
 import { settlePage } from "../../settle";
 import { displayUrl } from "../../../lib/url";
-import { guardedRefOp } from "../../refop";
+import { guardedRefOp, refOpFailure } from "../../refop";
 import type { ToolDefinition } from "../types";
 import { frameIdParam, observeAfter, snapshotOf, tabIdParam } from "../helpers";
 import { toolOk } from "..";
@@ -28,15 +28,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         }).then((r) => ({ ...r.result, note: r.result.note ?? undefined }))
       );
 
-      if (guard.failure) {
-        return {
-          ok: false,
-          summary: `click failed (${guard.failure.class})`,
-          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
-          error: guard.failure.message,
-          data: { errorClass: guard.failure.class, healed: false }
-        };
-      }
+      if (guard.failure) return refOpFailure(guard, "click");
 
       const result = guard.result as { clicked: string; recovered: boolean; domChanged: boolean; effect: string | null; note?: string };
       const lines = [`Clicked ${result.clicked}.`];
@@ -80,15 +72,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         }).then((r) => ({ ...r.result, note: r.result.note ?? undefined }))
       );
 
-      if (guard.failure) {
-        return {
-          ok: false,
-          summary: `type failed (${guard.failure.class})`,
-          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
-          error: guard.failure.message,
-          data: { errorClass: guard.failure.class, healed: false }
-        };
-      }
+      if (guard.failure) return refOpFailure(guard, "type");
 
       const result = guard.result as { typed: string; into: string; value: string | null; truncated: boolean; note?: string };
       const lines = [`Typed "${result.typed}" into ${result.into}.`];
@@ -131,15 +115,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         }).then((r) => r.result)
       );
 
-      if (guard.failure) {
-        return {
-          ok: false,
-          summary: `press failed (${guard.failure.class})`,
-          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
-          error: guard.failure.message,
-          data: { errorClass: guard.failure.class, healed: false }
-        };
-      }
+      if (guard.failure) return refOpFailure(guard, "press");
 
       const result = guard.result as { pressed: string; on: string; focusMoved: boolean | null; note?: string };
       const lines = [`Pressed ${result.pressed} on ${result.on}.`];
@@ -216,15 +192,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         }).then((r) => r.result)
       );
 
-      if (guard.failure) {
-        return {
-          ok: false,
-          summary: `hover failed (${guard.failure.class})`,
-          content: `${guard.failure.message}\nNext: ${guard.failure.nextStep}\n\n${guard.failure.observed}`,
-          error: guard.failure.message,
-          data: { errorClass: guard.failure.class, healed: false }
-        };
-      }
+      if (guard.failure) return refOpFailure(guard, "hover");
 
       const observed = await observeAfter(
         ctx,

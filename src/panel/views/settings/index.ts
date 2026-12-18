@@ -211,42 +211,14 @@ export class SettingsView extends SettingsBase {
             autonomy,
             "Applies to scheduled jobs and detached tasks, which run without the panel open."
           ),
-          this.field(
-            "Suggest memories after runs",
-            h("label", { class: "check-label" }, memoryExtraction, h("span", { text: "Ask before saving durable memories a run learned" })),
-            "After a finished run, OmniBrowse proposes a few memories to remember. You save or dismiss each — nothing is stored automatically."
-          ),
-          this.field(
-            "Suggest skills after complex runs",
-            h("label", { class: "check-label" }, skillProposal, h("span", { text: "Ask before saving a reusable procedure from a long or corrected run" })),
-            "When a run takes five or more tool calls, recovers from an error, or follows a user correction, OmniBrowse offers to save it as a skill. Nothing is saved until you confirm."
-          ),
-          this.field(
-            "Run independent reads in parallel",
-            h("label", { class: "check-label" }, parallelToolCalls, h("span", { text: "Independent read-only tool calls in one step run as a concurrent wave" })),
-            "A step that issues several independent read-only calls runs them concurrently (4 at a time) instead of one by one. Writes and approval-gated calls stay strictly ordered."
-          ),
-          this.field(
-            "Consolidation nudges",
-            h("label", { class: "check-label" }, knowledgeNudge, h("span", { text: "Prompt the agent to persist knowledge mid-run when it has gone quiet on memory and skills" })),
-            "Every 8 tool calls, if the agent has not written a durable note or learned a skill recently, one line reminds it to consolidate. Keeps the standing documents current instead of only at the end of a run."
-          ),
-          this.field(
-            "Progress checks",
-            h("label", { class: "check-label" }, progressNudge, h("span", { text: "Ask the agent to restate the goal and its position every few steps" })),
-            "Every 6 steps the agent restates the goal, what it has done, and what remains — then continues or re-plans. Kills the long-run drift where a task quietly solves a different problem than the one it started."
-          ),
-          this.field(
-            "Sub-goal plans",
-            h("label", { class: "check-label" }, planNudge, h("span", { text: "Nudge the agent to keep a sub-goal checklist on multi-step work" })),
-            "When a run takes several steps but has no plan yet, one reminder asks the agent to write a 3-7 sub-goal checklist with the plan tool. The plan doubles as the recovery anchor: if the run is interrupted, it is where the agent picks back up."
-          ),
+          this.checkField("Suggest memories after runs", memoryExtraction, "Ask before saving durable memories a run learned", "After a finished run, OmniBrowse proposes a few memories to remember. You save or dismiss each — nothing is stored automatically."),
+          this.checkField("Suggest skills after complex runs", skillProposal, "Ask before saving a reusable procedure from a long or corrected run", "When a run takes five or more tool calls, recovers from an error, or follows a user correction, OmniBrowse offers to save it as a skill. Nothing is saved until you confirm."),
+          this.checkField("Run independent reads in parallel", parallelToolCalls, "Independent read-only tool calls in one step run as a concurrent wave", "A step that issues several independent read-only calls runs them concurrently (4 at a time) instead of one by one. Writes and approval-gated calls stay strictly ordered."),
+          this.checkField("Consolidation nudges", knowledgeNudge, "Prompt the agent to persist knowledge mid-run when it has gone quiet on memory and skills", "Every 8 tool calls, if the agent has not written a durable note or learned a skill recently, one line reminds it to consolidate. Keeps the standing documents current instead of only at the end of a run."),
+          this.checkField("Progress checks", progressNudge, "Ask the agent to restate the goal and its position every few steps", "Every 6 steps the agent restates the goal, what it has done, and what remains — then continues or re-plans. Kills the long-run drift where a task quietly solves a different problem than the one it started."),
+          this.checkField("Sub-goal plans", planNudge, "Nudge the agent to keep a sub-goal checklist on multi-step work", "When a run takes several steps but has no plan yet, one reminder asks the agent to write a 3-7 sub-goal checklist with the plan tool. The plan doubles as the recovery anchor: if the run is interrupted, it is where the agent picks back up."),
 
-          this.field(
-            "Show screenshots to the model",
-            h("label", { class: "check-label" }, vision, h("span", { text: "Attach screenshot tool results to the next model call so a vision model can see them" })),
-            "Off by default: the agent reasons with the text snapshot. Turn it on when your endpoint is vision-capable and a page needs a real image (charts, layout, captchas). The image costs tokens for one step."
-          ),
+          this.checkField("Show screenshots to the model", vision, "Attach screenshot tool results to the next model call so a vision model can see them", "Off by default: the agent reasons with the text snapshot. Turn it on when your endpoint is vision-capable and a page needs a real image (charts, layout, captchas). The image costs tokens for one step."),
 
           this.field(
             "Fallback providers",
@@ -309,11 +281,7 @@ export class SettingsView extends SettingsBase {
           ),
 
           h("div", { class: "section-title", text: "Safety" }),
-          this.field(
-            "Page-text exfiltration guard",
-            h("label", { class: "check-label" }, exfiltrationGuard, h("span", { text: "Stop page text from being sent to another host or an outbound channel" })),
-            "Tracks excerpts returned by page-reading tools for the run. Re-typing them on the same host is allowed; sending them to another site, the clipboard, a download or a search query needs approval, and is denied in unattended runs unless autonomy is Full."
-          ),
+          this.checkField("Page-text exfiltration guard", exfiltrationGuard, "Stop page text from being sent to another host or an outbound channel", "Tracks excerpts returned by page-reading tools for the run. Re-typing them on the same host is allowed; sending them to another site, the clipboard, a download or a search query needs approval, and is denied in unattended runs unless autonomy is Full."),
           this.sites.root,
 
           h("div", { class: "section-title", text: "Your data" }),

@@ -22,6 +22,8 @@ import { classifyError, NEXT_STEP, type ErrorClass } from "./errors";
 import { settlePage } from "./settle";
 import { renderSnapshot } from "../shared/protocol";
 import type { ToolContext } from "./defs";
+import { toolFail } from "./defs";
+import type { ToolOutcome } from "../shared/types";
 
 export type GuardedResult = {
   result: Record<string, unknown>;
@@ -30,6 +32,17 @@ export type GuardedResult = {
   /** Set when the retry failed (or was skipped): a classified error with a fresh snapshot. */
   failure?: { class: ErrorClass; message: string; nextStep: string; observed: string };
 };
+
+/** The standard classified failure outcome for a ref operation. */
+export function refOpFailure(guard: GuardedResult, action: string): ToolOutcome {
+  const failure = guard.failure!;
+  return toolFail(
+    `${action} failed (${failure.class})`,
+    failure.message,
+    `${failure.message}\nNext: ${failure.nextStep}\n\n${failure.observed}`,
+    { errorClass: failure.class, healed: false }
+  );
+}
 
 export async function guardedRefOp(
   ctx: ToolContext,

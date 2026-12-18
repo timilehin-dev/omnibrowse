@@ -62,6 +62,10 @@ export abstract class SettingsBase {
     );
   }
 
+  protected checkField(label: string, control: HTMLElement, text: string, help: string): HTMLElement {
+    return this.field(label, h("label", { class: "check-label" }, control, h("span", { text })), help);
+  }
+
   protected async probe(): Promise<void> {
     if (!this.probeButton) return;
     this.probeButton.disabled = true;
