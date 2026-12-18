@@ -22,10 +22,10 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       const tabId = args.tabId as number | undefined;
       const frameId = (args.frameId as number | undefined) ?? 0;
       const mode = args.mode === "interactive" ? "interactive" : "full";
-      const snap = await snapshotOf(ctx, tabId, frameId, mode, (args.max as number | undefined) ?? 900);
+      const snap = await snapshotOf(ctx, tabId, frameId, mode, (args.max as number | undefined) ?? 900, { force: true });
       const tree = renderSnapshot(snap.nodes);
       const note = snap.truncated ? `\n\n…truncated at ${snap.nodes.length} of ${snap.total} nodes. Narrow the view with page_find.` : "";
-      return toolOk(`${snap.nodes.length} nodes`, `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`, { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url });
+      return toolOk(`${snap.nodes.length} nodes`, `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`, { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url, version: snap.version });
     }),
 
   tool("page", "page_node", "Deep-dive into one element of the current page without re-listing the whole page. Give a reference from page_snapshot (e.g. e42) and it returns that element's interior — the child controls and text an interactive snapshot hides — cheaply. Use it when a snapshot line is too shallow to act on (a card, a table row, a collapsed region) and you only need that branch, not the full page.", "read", "never", {
@@ -43,8 +43,9 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       const max = Math.max(1, Math.min(800, Number(args.max ?? 120) || 120));
 
       // A full snapshot so the element's non-interactive interior is present;
-      // refs are per-element and stable within the document generation.
-      const snap = await snapshotOf(ctx, tabId, frameId, "full", 2500);
+      // refs are per-element and stable within the document generation. Force
+      // it: an unchanged response carries no nodes to expand.
+      const snap = await snapshotOf(ctx, tabId, frameId, "full", 2500, { force: true });
       const sub = subtreeOf(snap.nodes, ref, max);
 
       if (!sub.root) {
