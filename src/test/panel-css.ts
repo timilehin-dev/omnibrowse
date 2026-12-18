@@ -7,3 +7,10 @@ export function readPanelCss(): string {
     .map((match) => readFileSync(`src/panel/styles/${match[1]}.css`, "utf8"))
     .join("\n");
 }
+
+/** Every chat view source file, joined in one string. */
+export function readChatView(): string {
+  return ["index", "message", "composer"]
+    .map((name) => readFileSync(`src/panel/views/chat/${name}.ts`, "utf8"))
+    .join("\n");
+}

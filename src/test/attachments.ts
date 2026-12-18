@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readPanelCss } from "./panel-css";
+import { readChatView, readPanelCss } from "./panel-css";
 import { installIdbShim } from "./idb-shim";
 
 installIdbShim();
@@ -79,7 +79,7 @@ await check("draft attachments stay out of Clippings until committed", async () 
 });
 
 await check("the composer does not write artifacts at attach time", () => {
-  const chat = readFileSync("src/panel/views/chat.ts", "utf8");
+  const chat = readChatView();
   assert.doesNotMatch(chat, /db\.put\("artifacts"/, "attachFile must not persist to the artifacts store");
   assert.match(chat, /commitAttachments\(pending\)/, "files are committed only when the message is sent");
   assert.match(chat, /discardAttachments\(pending\)/, "a failed send rolls the commit back");
