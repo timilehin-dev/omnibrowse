@@ -1,6 +1,7 @@
 /**
- * One-command verification gate: typecheck, full build, store build, and the
- * whole test suite. Fails fast and exits non-zero on the first problem.
+ * One-command verification gate: typecheck, generated tool docs, full build,
+ * store build, and the whole test suite. Fails fast and exits non-zero on the
+ * first problem.
  *
  * Runs as a single node process with child invocations, so it works on any
  * platform without depending on node_modules/.bin shims being on PATH.
@@ -47,10 +48,12 @@ step("typecheck", () => {
   return true;
 });
 
+step("tools docs", () => runNode(["scripts/tools-doc.mjs", "--check"]));
+
 step("build full", () => runNode(["scripts/build.mjs"]));
 
 step("build store", () => runNode(["scripts/build.mjs", "--store"]));
 
 step("tests", () => runNode(["scripts/test.mjs"]));
 
-console.log("\nverify: all gates passed (typecheck, full build, store build, tests)");
+console.log("\nverify: all gates passed (typecheck, tool docs, full build, store build, tests)");
