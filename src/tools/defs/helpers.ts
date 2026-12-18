@@ -12,27 +12,77 @@ export const delay = (ms: number): Promise<void> => new Promise((resolve) => set
 export const tabIdParam = { type: "number" as const, description: "Target tab id. Defaults to the active tab." };
 export const frameIdParam = { type: "number" as const, description: "Frame id for iframes. Defaults to 0, the main frame." };
 
-type SnapshotResult = {
+export type SnapshotResult = {
   nodes: SnapshotNode[];
   total: number;
   truncated: boolean;
   url: string;
   title: string;
+  /** Content-side DOM version; absent on older bridges. */
+  version?: number;
+  /** True when the content side answered from its version cache. */
+  unchanged?: boolean;
+  generation?: number;
+};
+
+type SnapshotMode = "interactive" | "full";
+
+type CachedSnapshot = { version: number; mode: SnapshotMode; max: number; result: SnapshotResult };
+
+/**
+ * Last full snapshot per tab+frame, used to send `sinceVersion` on the next
+ * request. Module state on purpose: losing it only costs one full walk.
+ */
+const snapshotCache = new Map<string, CachedSnapshot>();
+const SNAPSHOT_CACHE_LIMIT = 24;
+
+function snapshotCacheKey(tabId: number | undefined, frameId: number): string {
+  return `${tabId ?? "active"}:${frameId}`;
+}
+
+function rememberFullSnapshot(key: string, entry: CachedSnapshot): void {
+  snapshotCache.delete(key);
+  snapshotCache.set(key, entry);
+  while (snapshotCache.size > SNAPSHOT_CACHE_LIMIT) {
+    const oldest = snapshotCache.keys().next().value;
+    if (oldest === undefined) break;
+    snapshotCache.delete(oldest);
+  }
+}
+
+export type SnapshotOptions = {
+  /** Version the caller last saw. Defaults to this tab/frame's cached version. */
+  sinceVersion?: number;
+  /** Ask the content side to walk even when the version matches. */
+  force?: boolean;
 };
 
 export async function snapshotOf(
   ctx: ToolContext,
   tabId: number | undefined,
   frameId: number,
-  mode: "interactive" | "full",
-  max: number
+  mode: SnapshotMode,
+  max: number,
+  options: SnapshotOptions = {}
 ): Promise<SnapshotResult> {
+  const key = snapshotCacheKey(tabId, frameId);
+  const force = options.force === true;
+  const cached = snapshotCache.get(key);
+  const sinceVersion = force ? undefined : options.sinceVersion ?? cached?.version;
+  const payload: Record<string, unknown> = { mode, max };
+  if (force) payload.force = true;
+  else if (typeof sinceVersion === "number") payload.sinceVersion = sinceVersion;
+
   const { result } = await ctx.rpc<{ result: SnapshotResult }>("page.op", {
     tabId,
     frameId,
     op: "snapshot",
-    payload: { mode, max }
+    payload
   });
+
+  if (result.unchanged !== true && typeof result.version === "number") {
+    rememberFullSnapshot(key, { version: result.version, mode, max, result });
+  }
   return result;
 }
 
@@ -60,7 +110,7 @@ export async function waitForComplete(
   return { url, complete: false };
 }
 
-type ObservedSnapshot = { url: string; lines: Map<string, string> };
+type ObservedSnapshot = { url: string; lines: Map<string, string>; version?: number };
 
 /**
  * Last interactive snapshot per tab+frame. This is deliberately module state,
@@ -73,6 +123,7 @@ const OBSERVED_SNAPSHOT_LIMIT = 24;
 /** Drop cached observations (tests, and any caller that wants a cold start). */
 export function resetObservedSnapshots(): void {
   observedSnapshots.clear();
+  snapshotCache.clear();
 }
 
 function observationKey(info: Record<string, unknown> | null, tabId: number | undefined, frameId: number): string {
@@ -128,10 +179,16 @@ export async function observeAfter(
     info = null;
   }
 
+  const key = observationKey(info, tabId, frameId);
+  const previous = observedSnapshots.get(key);
+  const observedTabId = typeof info?.id === "number" ? info.id : tabId;
+
   let snap: SnapshotResult | null = null;
   let snapError = "";
   try {
-    snap = await snapshotOf(ctx, tabId, frameId, "interactive", 50);
+    snap = await snapshotOf(ctx, observedTabId, frameId, "interactive", 50, {
+      sinceVersion: previous?.version
+    });
   } catch (error) {
     snapError = error instanceof Error ? error.message : String(error);
   }
@@ -147,16 +204,28 @@ export async function observeAfter(
   }
 
   const url = snap.url || String(info?.url ?? "");
-  const key = observationKey(info, tabId, frameId);
-  const previous = observedSnapshots.get(key);
+  const fullHint = "Call page_snapshot for the full tree (all elements, not just interactive).";
+
+  if (snap.unchanged === true) {
+    return {
+      content: `${lead}\n${header}\n\nNo interactive changes since the last snapshot.\n${fullHint}${quietNote}`,
+      data: {
+        info,
+        nodes: 0,
+        settled: settle.quiet,
+        version: snap.version,
+        snapshot: { mode: "unchanged", added: 0, removed: 0, changed: 0 }
+      }
+    };
+  }
+
   const lines = new Map<string, string>();
   for (const node of snap.nodes) lines.set(snapshotNodeKey(node), renderSnapshotLine(node));
-  rememberSnapshot(key, { url, lines });
+  rememberSnapshot(key, { url, lines, version: snap.version });
 
   const fullTree = renderSnapshot(snap.nodes, 3200);
   const fullLineCount = fullTree ? fullTree.split("\n").length : 0;
   const more = snap.truncated ? `\n(interactive view truncated at ${snap.nodes.length} of ${snap.total} nodes)` : "";
-  const fullHint = "Call page_snapshot for the full tree (all elements, not just interactive).";
 
   const diff = previous && previous.url === url ? diffSnapshot(previous.lines, lines) : null;
   let mode: "full" | "diff" | "unchanged" = "full";
@@ -165,7 +234,13 @@ export async function observeAfter(
   if (mode === "unchanged") {
     return {
       content: `${lead}\n${header}\n\nNo interactive changes since the last observation.\n${fullHint}${quietNote}`,
-      data: { info, nodes: snap.nodes.length, settled: settle.quiet, snapshot: { mode, added: 0, removed: 0, changed: 0 } }
+      data: {
+        info,
+        nodes: snap.nodes.length,
+        settled: settle.quiet,
+        version: snap.version,
+        snapshot: { mode, added: 0, removed: 0, changed: 0 }
+      }
     };
   }
 
@@ -178,6 +253,7 @@ export async function observeAfter(
         info,
         nodes: snap.nodes.length,
         settled: settle.quiet,
+        version: snap.version,
         snapshot: { mode, added: diff.added.length, removed: diff.removed.length, changed: diff.changed.length }
       }
     };
@@ -185,7 +261,13 @@ export async function observeAfter(
 
   return {
     content: `${lead}\n${header}\n\nInteractive elements now:\n${fullTree || "(none)"}${more}\n${fullHint}${quietNote}`,
-    data: { info, nodes: snap.nodes.length, settled: settle.quiet, snapshot: { mode: "full", added: 0, removed: 0, changed: 0 } }
+    data: {
+      info,
+      nodes: snap.nodes.length,
+      settled: settle.quiet,
+      version: snap.version,
+      snapshot: { mode: "full", added: 0, removed: 0, changed: 0 }
+    }
   };
 }
 

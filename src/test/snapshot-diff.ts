@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { observeAfter, resetObservedSnapshots } from "../tools/defs/helpers";
+import { observeAfter, resetObservedSnapshots, snapshotOf } from "../tools/defs/helpers";
 import type { SnapshotNode } from "../shared/types";
 import type { ToolContext } from "../tools/defs";
 
@@ -16,9 +16,20 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
   }
 }
 
-type Page = { url: string; title: string; nodes: SnapshotNode[]; quiet: boolean; truncated?: boolean };
+type Page = {
+  url: string;
+  title: string;
+  nodes: SnapshotNode[];
+  quiet: boolean;
+  truncated?: boolean;
+  /** When set, the fake bridge behaves like a versioned content script. */
+  version?: number;
+};
 
 const page: Page = { url: "https://example.test/", title: "Example", nodes: [], quiet: true };
+
+/** What the fake content bridge last walked, for mode/max-aware short-circuits. */
+let lastWalk: { version: number; mode: string; max: number } | undefined;
 
 function node(ref: string, role: string, name: string, extra: Partial<SnapshotNode> = {}): SnapshotNode {
   return { ref, role, name, depth: 0, flags: [], ...extra };
@@ -34,13 +45,40 @@ const ctx = {
         return { result: { satisfied: true, elapsedMs: 3 } };
       }
       if (op === "snapshot") {
+        const payload = (params.payload ?? {}) as Record<string, unknown>;
+        const version = page.version;
+        if (
+          typeof version === "number" &&
+          payload.force !== true &&
+          payload.sinceVersion === version &&
+          lastWalk?.version === version &&
+          lastWalk.mode === payload.mode &&
+          lastWalk.max === payload.max
+        ) {
+          return {
+            result: {
+              nodes: [],
+              total: 0,
+              truncated: false,
+              url: page.url,
+              title: page.title,
+              version,
+              unchanged: true,
+              generation: 1
+            }
+          };
+        }
+        if (typeof version === "number") {
+          lastWalk = { version, mode: String(payload.mode), max: Number(payload.max) };
+        }
         return {
           result: {
             nodes: page.nodes,
             total: page.nodes.length,
             truncated: page.truncated === true,
             url: page.url,
-            title: page.title
+            title: page.title,
+            ...(typeof version === "number" ? { version } : {})
           }
         };
       }
@@ -179,6 +217,73 @@ await check("the settle note is preserved on a busy page", async () => {
   const { content } = await observe();
   assert.ok(content.includes("settle timed out"));
   page.quiet = true;
+});
+
+console.log("\nversion short-circuit and force");
+
+await check("a matching content version short-circuits to a short note", async () => {
+  resetObservedSnapshots();
+  page.url = "https://example.test/version";
+  page.nodes = base();
+  page.version = 3;
+  const first = await observe();
+  assert.equal(mode(first.data), "full");
+  const second = await observe();
+  assert.equal(mode(second.data), "unchanged");
+  assert.ok(second.content.includes("No interactive changes since the last snapshot."));
+  assert.ok(second.content.includes("Clicked the button."), "the lead is kept");
+  assert.ok(second.content.includes("Now: Example"), "the header is kept");
+  assert.ok(second.content.includes("page_snapshot"), "the full-tree hint is kept");
+  assert.equal(second.data.nodes, 0, "no nodes were walked");
+  assert.equal(second.data.version, 3);
+  page.version = undefined;
+});
+
+await check("a bumped version returns a diff instead of the short note", async () => {
+  resetObservedSnapshots();
+  page.url = "https://example.test/bump";
+  page.nodes = base();
+  page.version = 4;
+  await observe();
+  page.version = 5;
+  page.nodes = [...base(), node("e11", "button", "Continue")];
+  const { content, data } = await observe();
+  assert.equal(mode(data), "diff");
+  assert.ok(content.includes("1 added"));
+  assert.ok(content.includes('+ [e11] button "Continue"'));
+  page.version = undefined;
+});
+
+await check("force bypasses the version cache", async () => {
+  resetObservedSnapshots();
+  page.url = "https://example.test/force";
+  page.nodes = base();
+  page.version = 8;
+  const first = await snapshotOf(ctx, 11, 0, "interactive", 50);
+  assert.equal(first.unchanged, undefined);
+  assert.equal(first.version, 8);
+  const forced = await snapshotOf(ctx, 11, 0, "interactive", 50, { force: true });
+  assert.equal(forced.unchanged, undefined, "force always walks");
+  assert.equal(forced.nodes.length, base().length);
+  page.version = undefined;
+});
+
+await check("snapshotOf reuses the cached version on the next call", async () => {
+  resetObservedSnapshots();
+  page.url = "https://example.test/cache";
+  page.nodes = base();
+  page.version = 9;
+  const first = await snapshotOf(ctx, 11, 0, "interactive", 50);
+  assert.equal(first.unchanged, undefined);
+  const second = await snapshotOf(ctx, 11, 0, "interactive", 50);
+  assert.equal(second.unchanged, true);
+  assert.equal(second.version, 9);
+  assert.deepEqual(second.nodes, []);
+  const changedMax = await snapshotOf(ctx, 11, 0, "interactive", 60);
+  assert.equal(changedMax.unchanged, undefined, "a different mode/max walks again");
+  const stale = await snapshotOf(ctx, 11, 0, "interactive", 50, { sinceVersion: 1 });
+  assert.equal(stale.unchanged, undefined, "an explicit stale version walks");
+  page.version = undefined;
 });
 
 console.log(`\n${passed} snapshot-diff checks passed${process.exitCode ? " (with failures)" : ""}\n`);
