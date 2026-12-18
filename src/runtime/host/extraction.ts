@@ -2,8 +2,7 @@
 
 import type { Run, RunStatus, Settings } from "../../shared/types";
 import { chatStore } from "../../lib/db";
-import { streamCompletion } from "../../providers/openai";
-import { parseHeaders } from "../../lib/providers-text";
+import { completeText } from "../complete";
 import { busEvent, publish } from "../../shared/bus";
 import {
   buildDigest,
@@ -31,28 +30,16 @@ export async function maybeExtractMemory(run: Run, status: RunStatus, settings: 
   const digest = buildDigest(messages, run);
 
   const provider = async (summary: string): Promise<string> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
-    try {
-      const turn = await streamCompletion({
-        config: {
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
-          model: settings.routing?.extraction || settings.model,
-          temperature: 0,
-          maxTokens: 512,
-          headers: parseHeaders(settings.extraHeaders)
-        },
-        messages: [
-          { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
-          { role: "user", content: extractionUserPrompt(summary) }
-        ],
-        signal: controller.signal
-      });
-      return turn.text;
-    } finally {
-      window.clearTimeout(timer);
-    }
+    return completeText(
+      settings,
+      [
+        { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
+        { role: "user", content: extractionUserPrompt(summary) }
+      ],
+      settings.routing?.extraction || settings.model,
+      512,
+      EXTRACTION_TIMEOUT_MS
+    );
   };
 
   const result = await extractReview({
@@ -79,28 +66,16 @@ export async function maybeExtractSkill(run: Run, status: RunStatus, settings: S
   const digest = buildSkillDigest(messages, run);
 
   const provider = async (summary: string): Promise<string> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
-    try {
-      const turn = await streamCompletion({
-        config: {
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
-          model: settings.routing?.extraction || settings.model,
-          temperature: 0,
-          maxTokens: 700,
-          headers: parseHeaders(settings.extraHeaders)
-        },
-        messages: [
-          { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
-          { role: "user", content: skillExtractionUserPrompt(summary) }
-        ],
-        signal: controller.signal
-      });
-      return turn.text;
-    } finally {
-      window.clearTimeout(timer);
-    }
+    return completeText(
+      settings,
+      [
+        { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
+        { role: "user", content: skillExtractionUserPrompt(summary) }
+      ],
+      settings.routing?.extraction || settings.model,
+      700,
+      EXTRACTION_TIMEOUT_MS
+    );
   };
 
   const result = await extractSkillReview({

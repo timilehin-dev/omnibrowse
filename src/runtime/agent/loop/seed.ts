@@ -3,8 +3,7 @@
 import type { AgentDeps } from "../types";
 import type { Run, Settings } from "../../../shared/types";
 import { chatStore } from "../../../lib/db";
-import { parseHeaders } from "../../../lib/providers-text";
-import { streamCompletion } from "../../../providers/openai";
+import { completeText } from "../../complete";
 import { catalog, DEFAULT_GROUPS, searchTools, toolCatalogPrompt, toolPromptIndex } from "../../../tools/registry";
 import type { ToolGroup, ToolboxAccess } from "../../../tools/defs";
 import { buildTranscript, trimHistory } from "../../context";
@@ -50,28 +49,16 @@ export async function seedLoop(
   let summary: string | null = null;
   if (trimmed.dropped.length > 0) {
     const result = await summarizeDropped(trimmed.dropped, async (digest) => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 30_000);
-      try {
-        const turn = await streamCompletion({
-          config: {
-            baseUrl: settings.baseUrl,
-            apiKey: settings.apiKey,
-            model: settings.routing?.compaction || settings.model,
-            temperature: 0,
-            maxTokens: 400,
-            headers: parseHeaders(settings.extraHeaders)
-          },
-          messages: [
-            { role: "system", content: SUMMARY_SYSTEM_PROMPT },
-            { role: "user", content: summaryUserPrompt(digest) }
-          ],
-          signal: controller.signal
-        });
-        return turn.text;
-      } finally {
-        window.clearTimeout(timer);
-      }
+      return completeText(
+        settings,
+        [
+          { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+          { role: "user", content: summaryUserPrompt(digest) }
+        ],
+        settings.routing?.compaction || settings.model,
+        400,
+        30_000
+      );
     }).catch(() => ({ ok: false as const, reason: "provider-error" as const }));
     if (result.ok) summary = result.summary;
   }
