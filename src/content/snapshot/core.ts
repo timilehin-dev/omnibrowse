@@ -1,8 +1,9 @@
-import type { SnapshotNode } from "../shared/types";
-import { collapseWhitespace } from "../lib/text";
-import { isVisible, walkDeep } from "./dom";
+// Element registry and role/name inference for the content snapshot.
 
-const SKIP_TAGS = new Set([
+import { collapseWhitespace } from "../../lib/text";
+import { isVisible, walkDeep } from "../dom";
+
+export const SKIP_TAGS = new Set([
   "SCRIPT",
   "STYLE",
   "NOSCRIPT",
@@ -23,7 +24,7 @@ const SKIP_TAGS = new Set([
   "WBR"
 ]);
 
-const SEMANTIC_ROLES = new Set([
+export const SEMANTIC_ROLES = new Set([
   "heading",
   "list",
   "listitem",
@@ -50,9 +51,9 @@ const SEMANTIC_ROLES = new Set([
   "figure"
 ]);
 
-const LEAF_CONTROLS = new Set(["input", "select", "textarea", "file", "slider", "spinbutton", "listbox"]);
+export const LEAF_CONTROLS = new Set(["input", "select", "textarea", "file", "slider", "spinbutton", "listbox"]);
 
-const INTERACTIVE_ROLES = new Set([
+export const INTERACTIVE_ROLES = new Set([
   "button",
   "link",
   "checkbox",
@@ -99,7 +100,7 @@ function trimRegistry(registry: RefRegistry): void {
   }
 }
 
-function refFor(registry: RefRegistry, el: Element, descriptor: RefDescriptor): string {
+export function refFor(registry: RefRegistry, el: Element, descriptor: RefDescriptor): string {
   const existing = registry.byEl.get(el);
   if (existing) return existing;
   const ref = `e${++registry.counter}`;
@@ -160,7 +161,7 @@ export function resolveRef(registry: RefRegistry, ref: string): ResolvedRef {
   );
 }
 
-function tagOf(el: Element): string {
+export function tagOf(el: Element): string {
   return el.tagName.toUpperCase();
 }
 
@@ -299,7 +300,7 @@ export function accessibleName(el: Element): string {
   return text.slice(0, 160);
 }
 
-function valueOf(el: Element): string | undefined {
+export function valueOf(el: Element): string | undefined {
   if (el instanceof HTMLInputElement) {
     const type = (el.type ?? "text").toLowerCase();
     if (type === "password") return undefined;
@@ -314,7 +315,7 @@ function valueOf(el: Element): string | undefined {
   return undefined;
 }
 
-function optionsOf(el: Element): string[] | undefined {
+export function optionsOf(el: Element): string[] | undefined {
   if (!(el instanceof HTMLSelectElement)) return undefined;
   const labels = Array.from(el.options)
     .slice(0, 20)
@@ -323,7 +324,7 @@ function optionsOf(el: Element): string[] | undefined {
   return labels.length > 0 ? labels : undefined;
 }
 
-function flagsOf(el: Element): string[] {
+export function flagsOf(el: Element): string[] {
   const flags: string[] = [];
   const html = el as HTMLElement;
   if (el instanceof HTMLInputElement || el instanceof HTMLButtonElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
@@ -347,214 +348,9 @@ function flagsOf(el: Element): string[] {
   return flags;
 }
 
-function hasElementChildren(el: Element): boolean {
+export function hasElementChildren(el: Element): boolean {
   for (const child of el.children) {
     if (!SKIP_TAGS.has(tagOf(child))) return true;
   }
   return false;
-}
-
-type WalkContext = {
-  registry: RefRegistry;
-  out: SnapshotNode[];
-  max: number;
-  interactiveOnly: boolean;
-  truncated: boolean;
-  chars: number;
-};
-
-function visit(el: Element, depth: number, ctx: WalkContext): void {
-  if (ctx.out.length >= ctx.max || ctx.chars > 180_000) {
-    ctx.truncated = true;
-    return;
-  }
-  if (SKIP_TAGS.has(tagOf(el))) return;
-  if (!isVisible(el)) return;
-
-  const interactive = isInteractive(el);
-  if (ctx.interactiveOnly && !interactive) {
-    for (const child of el.children) visit(child, depth, ctx);
-    if (el.shadowRoot) for (const child of el.shadowRoot.children) visit(child, depth, ctx);
-    return;
-  }
-
-  const role = implicitRole(el);
-  const name = accessibleName(el);
-  const semantic = SEMANTIC_ROLES.has(role);
-  const textContent = collapseWhitespace(el.textContent ?? "");
-  const emitAsText = !interactive && !semantic && textContent.length > 0 && !hasElementChildren(el);
-  const emit = interactive || semantic || emitAsText;
-
-  let childDepth = depth;
-  if (emit) {
-    const node: SnapshotNode = {
-      ref: refFor(ctx.registry, el, { role, name: name || textContent.slice(0, 160), tag: el.tagName.toLowerCase() }),
-      role,
-      name: name || (emitAsText ? textContent.slice(0, 160) : ""),
-      depth,
-      flags: flagsOf(el),
-      interactive
-    };
-    const value = valueOf(el);
-    if (value !== undefined) node.value = value;
-    const options = optionsOf(el);
-    if (options) node.options = options;
-    ctx.out.push(node);
-    ctx.chars += node.name.length + (node.value?.length ?? 0) + 24;
-    childDepth = depth + 1;
-  }
-
-  if (LEAF_CONTROLS.has(role) || role === "img" || role === "iframe") return;
-  if (emitAsText) return;
-
-  for (const child of el.children) visit(child, childDepth, ctx);
-  if (el.shadowRoot) {
-    for (const child of el.shadowRoot.children) visit(child, childDepth, ctx);
-  }
-}
-
-export function buildSnapshot(
-  registry: RefRegistry,
-  options: { mode?: "interactive" | "full"; max?: number } = {}
-): { nodes: SnapshotNode[]; total: number; truncated: boolean; generation: number } {
-  const root = document.body ?? document.documentElement;
-  if (!root) return { nodes: [], total: 0, truncated: false, generation: registry.generation };
-
-  const ctx: WalkContext = {
-    registry,
-    out: [],
-    max: Math.max(20, Math.min(options.max ?? 900, 2500)),
-    interactiveOnly: options.mode === "interactive",
-    truncated: false,
-    chars: 0
-  };
-
-  registry.generation += 1;
-  for (const child of root.children) visit(child, 0, ctx);
-  return { nodes: ctx.out, total: ctx.out.length, truncated: ctx.truncated, generation: registry.generation };
-}
-
-type Scored = { score: number; node: SnapshotNode };
-
-function scoreMatch(el: Element, needle: string): number | null {
-  const role = implicitRole(el);
-  const interactive = isInteractive(el);
-  const name = accessibleName(el).toLowerCase();
-  const text = collapseWhitespace(el.textContent ?? "").toLowerCase();
-
-  if (!name.includes(needle) && !text.includes(needle)) return null;
-
-  let score = 0;
-  if (name === needle) score += 8;
-  else if (name.startsWith(needle)) score += 5;
-  else if (name.includes(needle)) score += 3;
-  else score += 1;
-
-  if (interactive) score += 3;
-  if (SEMANTIC_ROLES.has(role)) score += 1;
-  if (!interactive && text.length > 400) score -= 4;
-  return score;
-}
-
-export function findNodes(registry: RefRegistry, query: string, by: "text" | "selector" | "role"): SnapshotNode[] {
-  const results: Scored[] = [];
-  const needle = query.toLowerCase();
-
-  if (by === "selector") {
-    const push = (el: Element): void => {
-      if (!isVisible(el)) return;
-      const role = implicitRole(el);
-      const name = accessibleName(el);
-      const interactive = isInteractive(el);
-      results.push({
-        score: interactive ? 2 : 1,
-        node: {
-          ref: refFor(registry, el, { role, name, tag: el.tagName.toLowerCase() }),
-          role,
-          name,
-          depth: 0,
-          flags: flagsOf(el),
-          interactive
-        }
-      });
-    };
-
-    try {
-      Array.from(document.querySelectorAll(query)).slice(0, 40).forEach(push);
-    } catch {
-      throw new Error(`Invalid CSS selector: ${query}`);
-    }
-
-    if (results.length === 0) {
-      walkDeep(document.body ?? document.documentElement, (el) => {
-        if (results.length >= 40) return false;
-        try {
-          if (el.matches(query)) push(el);
-        } catch {
-          /* keep walking */
-        }
-      });
-    }
-
-    return results.slice(0, 25).map((entry) => entry.node);
-  }
-
-  walkDeep(document.body ?? document.documentElement, (el) => {
-    if (results.length >= 300) return false;
-    if (SKIP_TAGS.has(tagOf(el))) return false;
-    if (!isVisible(el)) return;
-
-    if (by === "role") {
-      if (implicitRole(el) !== query) return;
-      const name = accessibleName(el);
-      const interactive = isInteractive(el);
-      results.push({
-        score: interactive ? 2 : 1,
-        node: {
-          ref: refFor(registry, el, { role: query, name, tag: el.tagName.toLowerCase() }),
-          role: query,
-          name,
-          depth: 0,
-          flags: flagsOf(el),
-          interactive
-        }
-      });
-      return;
-    }
-
-    const score = scoreMatch(el, needle);
-    if (score === null) return;
-    const role = implicitRole(el);
-    const name = accessibleName(el);
-    const interactive = isInteractive(el);
-    results.push({
-      score,
-      node: {
-        ref: refFor(registry, el, { role, name, tag: el.tagName.toLowerCase() }),
-        role,
-        name,
-        depth: 0,
-        flags: flagsOf(el),
-        interactive
-      }
-    });
-  });
-
-  results.sort((a, b) => b.score - a.score);
-  return results.slice(0, 25).map((entry) => entry.node);
-}
-
-export function describeElement(el: Element): string {
-  const role = implicitRole(el);
-  const name = accessibleName(el);
-  return name ? `${role} "${name}"` : role;
-}
-
-export function isVisibleNow(el: Element): boolean {
-  return isVisible(el);
-}
-
-export function rectOf(el: Element): { x: number; y: number; width: number; height: number } {
-  const rect = el.getBoundingClientRect();
-  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 }
