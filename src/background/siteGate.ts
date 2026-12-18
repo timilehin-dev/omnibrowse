@@ -6,36 +6,7 @@ import type { SitePolicy } from "../shared/types";
  * Methods that touch a specific origin. Anything outside this set (history,
  * bookmarks, notifications, job state) is browser-global and not site-gated.
  */
-const SITE_BOUND = new Set([
-  "page.op",
-  "page.frames",
-  "page.screenshot",
-  "page.info",
-  "tabs.navigate",
-  "tabs.reload",
-  "tabs.create",
-  "tabs.close",
-  "tabs.activate",
-  "cdp.click",
-  "cdp.type",
-  "cdp.key",
-  "cdp.upload",
-  "cdp.eval",
-  "cdp.screenshot",
-  "cdp.pdf",
-  "cdp.ax",
-  "cdp.network",
-  "cdp.emulate",
-  "cdp.reset",
-  "cookie.list",
-  "cookie.set",
-  "cookie.remove",
-  "storage.site",
-  "site.clear",
-  "page.mhtml",
-  "downloads.start",
-  "http.fetch"
-]);
+const SITE_BOUND = new Set("page.op page.frames page.screenshot page.info tabs.navigate tabs.reload tabs.create tabs.close tabs.activate cdp.click cdp.type cdp.key cdp.upload cdp.eval cdp.screenshot cdp.pdf cdp.ax cdp.network cdp.emulate cdp.reset cookie.list cookie.set cookie.remove storage.site site.clear page.mhtml downloads.start http.fetch".split(" "));
 
 let cache: { rows: SitePolicy[]; at: number } | null = null;
 const CACHE_TTL_MS = 3000;

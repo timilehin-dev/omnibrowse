@@ -178,13 +178,7 @@ export function evidenceBlock(runId: string, now = Date.now(), expiryMs = EXPIRY
   return block;
 }
 
-const STOPWORDS = new Set([
-  "the", "and", "for", "are", "was", "were", "with", "that", "this", "from", "has", "have", "had",
-  "its", "you", "your", "but", "not", "can", "will", "all", "any", "our", "their", "they", "them",
-  "then", "than", "into", "over", "per", "each", "also", "just", "about", "more", "most", "some",
-  "such", "very", "only", "been", "being", "other", "which", "while", "when", "where", "what",
-  "who", "how", "it", "of", "to", "in", "on", "at", "by", "is", "as", "or", "be", "if", "we", "i"
-]);
+const STOPWORDS = new Set("the and for are was were with that this from has have had its you your but not can will all any our their they them then than into over per each also just about more most some such very only been being other which while when where what who how it of to in on at by is as or be if we i".split(" "));
 
 function contentTokens(text: string): string[] {
   return normalizeForEvidence(text)

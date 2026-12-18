@@ -15,7 +15,7 @@ import { evidenceUrlFor, raceAbort, splitCalls } from "../helpers";
 import type { LoopState, StepData } from "./state";
 
 const NUDGE_EVERY = 8;
-const KNOWLEDGE_TOOLS = new Set(["memory_document", "memory_write", "conversation_search", "skill_learn", "skill_save"]);
+const KNOWLEDGE_TOOLS = new Set("memory_document memory_write conversation_search skill_learn skill_save".split(" "));
 
 export async function executeCalls(state: LoopState, step: StepData): Promise<void> {
   const { run, settings, signal, chatId } = state;

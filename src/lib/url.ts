@@ -1,4 +1,4 @@
-const BLOCKED_PROTOCOLS = new Set(["javascript:", "data:", "blob:", "chrome:", "chrome-extension:", "edge:", "about:"]);
+const BLOCKED_PROTOCOLS = new Set("javascript: data: blob: chrome: chrome-extension: edge: about:".split(" "));
 
 export function normalizeUrl(input: string, base?: string): string {
   const raw = input.trim();

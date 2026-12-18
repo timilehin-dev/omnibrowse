@@ -22,9 +22,7 @@ export type TranscriptHit = {
   score: number;
 };
 
-const STOPWORDS = new Set([
-  "the", "and", "for", "with", "that", "this", "from", "your", "you", "was", "were", "are", "is", "to", "of", "in", "on", "at", "it", "be", "as", "or", "an", "by", "we", "i", "my", "me", "do", "did", "what", "when", "where", "which", "who", "how", "why", "a"
-]);
+const STOPWORDS = new Set("the and for with that this from your you was were are is to of in on at it be as or an by we i my me do did what when where which who how why a".split(" "));
 
 /** How many recent messages the cached set covers; older ones age out. */
 const MAX_SCAN = 8000;
