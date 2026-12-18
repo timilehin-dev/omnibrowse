@@ -25,9 +25,12 @@ export type SnapshotResult = {
   generation?: number;
 };
 
-type SnapshotMode = "interactive" | "full";
+export type SnapshotMode = "interactive" | "full";
 
 type CachedSnapshot = { version: number; mode: SnapshotMode; max: number; result: SnapshotResult };
+
+/** The view that produced the last full snapshot, enough to re-probe its version. */
+export type LastSnapshot = { version: number; mode: SnapshotMode; max: number };
 
 /**
  * Last full snapshot per tab+frame, used to send `sinceVersion` on the next
@@ -55,7 +58,42 @@ export type SnapshotOptions = {
   sinceVersion?: number;
   /** Ask the content side to walk even when the version matches. */
   force?: boolean;
+  /** Keep the result as the last snapshot. Probes pass false. Defaults to true. */
+  remember?: boolean;
 };
+
+/** The last full snapshot for a tab+frame, or undefined when none was walked. */
+export function lastSnapshot(tabId: number | undefined, frameId: number): LastSnapshot | undefined {
+  const entry = snapshotCache.get(snapshotCacheKey(tabId, frameId));
+  return entry ? { version: entry.version, mode: entry.mode, max: entry.max } : undefined;
+}
+
+/** Version of the last full snapshot for a tab+frame, if one is known. */
+export function lastSnapshotVersion(tabId: number | undefined, frameId: number): number | undefined {
+  return lastSnapshot(tabId, frameId)?.version;
+}
+
+export type ScreenshotDecision = {
+  /** Whether the caller asked for a screenshot at all. */
+  requested: boolean;
+  /** Only capture when the text/DOM version has not changed. */
+  onlyIfUnchanged: boolean;
+  /** Version of the last full snapshot, if one is known. */
+  lastVersion?: number;
+  /** Version observed now, if it could be checked. */
+  currentVersion?: number;
+};
+
+/**
+ * Decide whether to capture a screenshot. Explicit screenshots always win;
+ * `onlyIfUnchanged` only skips when we positively know the version moved.
+ */
+export function shouldEscalateToScreenshot(input: ScreenshotDecision): boolean {
+  if (!input.requested) return false;
+  if (!input.onlyIfUnchanged) return true;
+  if (typeof input.lastVersion !== "number" || typeof input.currentVersion !== "number") return true;
+  return input.currentVersion === input.lastVersion;
+}
 
 export async function snapshotOf(
   ctx: ToolContext,
@@ -80,7 +118,7 @@ export async function snapshotOf(
     payload
   });
 
-  if (result.unchanged !== true && typeof result.version === "number") {
+  if (options.remember !== false && result.unchanged !== true && typeof result.version === "number") {
     rememberFullSnapshot(key, { version: result.version, mode, max, result });
   }
   return result;
@@ -205,10 +243,11 @@ export async function observeAfter(
 
   const url = snap.url || String(info?.url ?? "");
   const fullHint = "Call page_snapshot for the full tree (all elements, not just interactive).";
+  const emptyDiffHint = "Text diff is empty; call page_screenshot only if visual confirmation matters.";
 
   if (snap.unchanged === true) {
     return {
-      content: `${lead}\n${header}\n\nNo interactive changes since the last snapshot.\n${fullHint}${quietNote}`,
+      content: `${lead}\n${header}\n\nNo interactive changes since the last snapshot.\n${emptyDiffHint}\n${fullHint}${quietNote}`,
       data: {
         info,
         nodes: 0,
@@ -233,7 +272,7 @@ export async function observeAfter(
 
   if (mode === "unchanged") {
     return {
-      content: `${lead}\n${header}\n\nNo interactive changes since the last observation.\n${fullHint}${quietNote}`,
+      content: `${lead}\n${header}\n\nNo interactive changes since the last observation.\n${emptyDiffHint}\n${fullHint}${quietNote}`,
       data: {
         info,
         nodes: snap.nodes.length,
