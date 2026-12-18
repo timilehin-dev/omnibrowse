@@ -5,24 +5,13 @@ import { db } from "../../../lib/db";
 import { redactSecrets } from "../../../lib/redact";
 import type { ToolDefinition } from "../../defs";
 import { utf8ToBase64, DATA_SAVE_MAX_BYTES } from "./helpers";
+import { tool } from "../../defs";
 
 export const DATA_TOOLS: ToolDefinition[] = [
-  {
-    name: "artifact_get",
-    group: "data",
-    description:
-      "Read a locally attached file from the Clippings notebook. Use it when the user's message contains @artifact:<id>, or when they ask you to work with a file they attached. Returns the stored text, never a network fetch.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "artifact_get", "Read a locally attached file from the Clippings notebook. Use it when the user's message contains @artifact:<id>, or when they ask you to work with a file they attached. Returns the stored text, never a network fetch.", "read", "never", {
         id: { type: "string", description: "Artifact id from the user's @artifact: mention." },
         name: { type: "string", description: "Alternative to id: a filename to look up." }
-      },
-      required: []
-    },
-    handler: async (args) => {
+      }, [], async (args) => {
       const id = String(args.id ?? "").trim();
       const name = String(args.name ?? "").trim();
       if (!id && !name) throw new Error("id or name is required.");
@@ -42,26 +31,13 @@ export const DATA_TOOLS: ToolDefinition[] = [
         content: `Attached file ${found.name} (${found.kind}, ${found.size} chars):\n${found.text ?? ""}`,
         data: { artifact: found }
       };
-    }
-  },
+    }),
 
-  {
-    name: "data_save",
-    group: "data",
-    description:
-      "Save text you produced - a CSV of scraped rows, a JSON export, a Markdown report - as a real file in the Downloads folder. Use it when the user wants their data out of the chat and into a file. For a table, pipe it through a CSV writer (quote cells containing commas or quotes).",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "data_save", "Save text you produced - a CSV of scraped rows, a JSON export, a Markdown report - as a real file in the Downloads folder. Use it when the user wants their data out of the chat and into a file. For a table, pipe it through a CSV writer (quote cells containing commas or quotes).", "write", "never", {
         filename: { type: "string", description: "Relative path inside Downloads, e.g. reports/prices.csv. No absolute paths, no .." },
         content: { type: "string", description: "The full file contents as text." },
         mime: { type: "string", description: "MIME type of the content, e.g. text/csv or application/json. Default text/plain." }
-      },
-      required: ["filename", "content"]
-    },
-    handler: async (args, ctx) => {
+      }, ["filename", "content"], async (args, ctx) => {
       const filename = String(args.filename ?? "").trim().replace(/\\/g, "/");
       if (!filename) {
         return { ok: false, summary: "missing filename", error: "filename is required", content: "data_save needs a filename, relative to the Downloads folder, e.g. reports/prices.csv." };
@@ -93,6 +69,5 @@ export const DATA_TOOLS: ToolDefinition[] = [
         content: `Wrote ${filename} (${Math.max(1, Math.round(bytes / 1024))} KB) to the Downloads folder as download ${result.id}. Tell the user the filename; Chrome renames duplicates instead of overwriting.`,
         data: { downloadId: result.id, filename, bytes }
       };
-    }
-  },
+    }),
 ];

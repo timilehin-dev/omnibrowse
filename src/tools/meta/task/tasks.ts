@@ -4,18 +4,10 @@ import type { Task } from "../../../shared/types";
 import { db } from "../../../lib/db";
 import type { ToolDefinition } from "../../defs";
 import { MISSING_HOST, describeTask, isTerminal, pollTask, readTask, startDetached, waitBudget } from "./helpers";
+import { tool } from "../../defs";
 
 export const TASK_TOOLS: ToolDefinition[] = [
-  {
-    name: "task_create",
-    group: "task",
-    description:
-      "Hand a self-contained goal to a detached background run that works in its own chat while you continue. Use it for long or independent side-quests (research, monitoring, bulk extraction). The goal must stand alone: the child cannot see this conversation.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("task", "task_create", "Hand a self-contained goal to a detached background run that works in its own chat while you continue. Use it for long or independent side-quests (research, monitoring, bulk extraction). The goal must stand alone: the child cannot see this conversation.", "write", "never", {
         goal: {
           type: "string",
           description: "A complete, self-contained instruction. State the site, the outcome, and what to report back."
@@ -30,10 +22,7 @@ export const TASK_TOOLS: ToolDefinition[] = [
           minimum: 1000,
           maximum: 120000
         }
-      },
-      required: ["goal"]
-    },
-    handler: async (args, ctx) => {
+      }, ["goal"], async (args, ctx) => {
       const goal = String(args.goal ?? "").trim();
       if (!goal) {
         return {
@@ -98,22 +87,9 @@ export const TASK_TOOLS: ToolDefinition[] = [
         error: task.status === "done" ? undefined : task.error ?? `task ${task.status}`,
         data: { taskId: task.id, chatId: started.chatId, status: task.status, result: task.result }
       };
-    }
-  },
+    }),
 
-  {
-    name: "task_status",
-    group: "task",
-    description:
-      "Check one detached task: its status, its result if it finished, or the error that stopped it. Use it after task_create without wait, or when a result is missing.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { taskId: { type: "string", description: "Task id returned by task_create." } },
-      required: ["taskId"]
-    },
-    handler: async (args, ctx) => {
+  tool("task", "task_status", "Check one detached task: its status, its result if it finished, or the error that stopped it. Use it after task_create without wait, or when a result is missing.", "read", "never", { taskId: { type: "string", description: "Task id returned by task_create." } }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
         return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_create." };
@@ -135,18 +111,9 @@ export const TASK_TOOLS: ToolDefinition[] = [
         content: describeTask(task),
         data: task
       };
-    }
-  },
+    }),
 
-  {
-    name: "task_list",
-    group: "task",
-    description:
-      "List recent detached tasks, newest first, with status and the start of each goal. Use it when you lost a task id or want to see what is still running.",
-    effects: "read",
-    approval: "never",
-    parameters: { type: "object", properties: {} },
-    handler: async () => {
+  tool("task", "task_list", "List recent detached tasks, newest first, with status and the start of each goal. Use it when you lost a task id or want to see what is still running.", "read", "never", {}, undefined, async () => {
       const tasks = (await db.all<Task>("tasks")).sort((a, b) => b.createdAt - a.createdAt).slice(0, 25);
       if (tasks.length === 0) {
         return { ok: true, summary: "no tasks", content: "No detached tasks have been created yet.", data: { tasks: [] } };
@@ -163,22 +130,9 @@ export const TASK_TOOLS: ToolDefinition[] = [
         content: `Recent tasks (newest first):\n${lines.join("\n")}`,
         data: { tasks }
       };
-    }
-  },
+    }),
 
-  {
-    name: "task_cancel",
-    group: "task",
-    description:
-      "Stop a detached task that is queued or running. Its chat and transcript stay; only the run stops. Cancelling an already finished task is a no-op.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { taskId: { type: "string", description: "Task id to cancel." } },
-      required: ["taskId"]
-    },
-    handler: async (args, ctx) => {
+  tool("task", "task_cancel", "Stop a detached task that is queued or running. Its chat and transcript stay; only the run stops. Cancelling an already finished task is a no-op.", "write", "never", { taskId: { type: "string", description: "Task id to cancel." } }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
         return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_list." };
@@ -214,6 +168,5 @@ export const TASK_TOOLS: ToolDefinition[] = [
         content: `Cancellation sent for task ${taskId}. Status is now ${after.status}; the run stops at its next step.`,
         data: after
       };
-    }
-  },
+    }),
 ];

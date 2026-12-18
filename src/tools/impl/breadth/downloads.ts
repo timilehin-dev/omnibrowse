@@ -3,21 +3,12 @@
 import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { bytes, when } from "./helpers";
+import { tool } from "../../defs";
 
 export const DOWNLOAD_TOOLS: ToolDefinition[] = [
-  {
-    name: "download_list",
-    group: "data",
-    description: "List recent downloads with state, progress and error. Use it to check whether a download finished, stalled or was blocked.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "download_list", "List recent downloads with state, progress and error. Use it to check whether a download finished, stalled or was blocked.", "read", "never", {
         limit: { type: "number", description: "How many recent downloads to return. Default 20, max 100.", minimum: 1, maximum: 100 }
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const result = await ctx.rpc<{
         count: number;
         downloads: Array<{
@@ -53,25 +44,12 @@ export const DOWNLOAD_TOOLS: ToolDefinition[] = [
         content: `Recent downloads:\n${lines.join("\n")}`,
         data: result
       };
-    }
-  },
+    }),
 
-  {
-    name: "download_start",
-    group: "data",
-    description:
-      "Start a download to the Downloads folder without opening a tab. Give a relative filename to control where it lands; Chrome renames duplicates instead of overwriting.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "download_start", "Start a download to the Downloads folder without opening a tab. Give a relative filename to control where it lands; Chrome renames duplicates instead of overwriting.", "write", "never", {
         url: { type: "string", description: "Absolute http(s), data: or file: URL to download." },
         filename: { type: "string", description: "Relative path inside Downloads, e.g. reports/invoice.pdf. No absolute paths, no .." }
-      },
-      required: ["url"]
-    },
-    handler: async (args, ctx) => {
+      }, ["url"], async (args, ctx) => {
       const result = await ctx.rpc<{ id: number; url: string; filename: string | null }>("downloads.start", {
         url: args.url,
         filename: args.filename
@@ -84,23 +62,11 @@ export const DOWNLOAD_TOOLS: ToolDefinition[] = [
         }. Call download_list to watch its progress.`,
         data: result
       };
-    }
-  },
+    }),
 
-  {
-    name: "download_cancel",
-    group: "data",
-    description: "Cancel an in-progress download by id. Partial files are left on disk and cannot be resumed by Chrome.",
-    effects: "destructive",
-    approval: "always",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "download_cancel", "Cancel an in-progress download by id. Partial files are left on disk and cannot be resumed by Chrome.", "destructive", "always", {
         id: { type: "number", description: "Download id from download_list." }
-      },
-      required: ["id"]
-    },
-    handler: async (args, ctx) => {
+      }, ["id"], async (args, ctx) => {
       const result = await ctx.rpc<{ cancelled: number }>("downloads.cancel", { id: args.id });
       return {
         ok: true,
@@ -108,6 +74,5 @@ export const DOWNLOAD_TOOLS: ToolDefinition[] = [
         content: `Cancelled download ${result.cancelled}. Any partial file stays in the Downloads folder.`,
         data: result
       };
-    }
-  },
+    }),
 ];

@@ -2,6 +2,7 @@ import { db } from "../../lib/db";
 import type { PlanItem, PlanItemStatus } from "../../runtime/planner";
 import { clearPlan, loadPlan, nextPending, planBlock, planProgress, revisePlan, savePlan } from "../../runtime/planner";
 import type { ToolDefinition } from "../defs";
+import { tool } from "../defs";
 
 const STATUSES: PlanItemStatus[] = ["pending", "done", "skipped"];
 
@@ -44,16 +45,7 @@ function render(plan: Awaited<ReturnType<typeof loadPlan>>, changed = 0): string
 }
 
 export const TOOLS: ToolDefinition[] = [
-  {
-    name: "plan",
-    group: "task",
-    description:
-      "Keep a resumable sub-goal checklist for a multi-step task. For any work that will take several distinct steps, first create a short plan (3-7 concrete sub-goals in order) so a later step - or a run that resumes after an interruption - knows exactly where it left off. Tick items as you complete them. The plan survives the run and is re-shown on resume; it is a working aid, not the final answer.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("task", "plan", "Keep a resumable sub-goal checklist for a multi-step task. For any work that will take several distinct steps, first create a short plan (3-7 concrete sub-goals in order) so a later step - or a run that resumes after an interruption - knows exactly where it left off. Tick items as you complete them. The plan survives the run and is re-shown on resume; it is a working aid, not the final answer.", "write", "never", {
         action: {
           type: "string",
           enum: ["set", "add", "update", "revise", "show", "clear"],
@@ -85,10 +77,7 @@ export const TOOLS: ToolDefinition[] = [
           description:
             'For revise only. A JSON object, exactly one of: { "op": "obsolete", "ids": [item ids] } to drop stale sub-goals; { "op": "split", "id": ..., "into": ["new sub-goal", ...] } to replace one item with several; or { "op": "reorder", "order": [item ids] } to move those items to the front in that order.'
         }
-      },
-      required: ["action"]
-    },
-    handler: async (args, ctx) => {
+      }, ["action"], async (args, ctx) => {
       const chatId = ctx.run.chatId;
       const action = String(args.action ?? "").trim();
       const existing = await loadPlan(chatId);
@@ -193,6 +182,5 @@ export const TOOLS: ToolDefinition[] = [
         default:
           return { ok: false, summary: "unknown action", error: action, content: `plan supports set, add, update, revise, show, clear - got "${action}".` };
       }
-    }
-  }
+    })
 ];

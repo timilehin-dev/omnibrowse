@@ -2,20 +2,10 @@
 
 import type { ToolDefinition } from "../../defs";
 import { kb, resolveTab, tabIdParam } from "./helpers";
+import { tool } from "../../defs";
 
 export const CDP_CAPTURE_TOOLS: ToolDefinition[] = [
-  {
-    name: "page_fullshot",
-    group: "cdp",
-    description:
-      "Capture the entire page — not just the visible viewport — as a PNG through the debugger. Use it for long articles, dashboards or to show the user something below the fold.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { tabId: tabIdParam }
-    },
-    handler: async (args, ctx) => {
+  tool("cdp", "page_fullshot", "Capture the entire page — not just the visible viewport — as a PNG through the debugger. Use it for long articles, dashboards or to show the user something below the fold.", "read", "never", { tabId: tabIdParam }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const shot = await ctx.rpc<{ dataUrl: string; bytes: number }>("cdp.screenshot", { tabId, full: true });
       const visible = ctx.settings?.vision
@@ -27,21 +17,9 @@ export const CDP_CAPTURE_TOOLS: ToolDefinition[] = [
         content: `Captured the whole page as a PNG (${kb(shot.bytes)}) and attached it for the user. ${visible}`,
         data: { tabId, dataUrl: shot.dataUrl, bytes: shot.bytes }
       };
-    }
-  },
+    }),
 
-  {
-    name: "page_pdf",
-    group: "cdp",
-    description:
-      "Render the current page to a PDF with backgrounds and print styles applied, like Chrome's Print → Save as PDF. Returns the base64 payload when it is small enough to inline. Requires the debugger, so DevTools must be closed.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { tabId: tabIdParam }
-    },
-    handler: async (args, ctx) => {
+  tool("cdp", "page_pdf", "Render the current page to a PDF with backgrounds and print styles applied, like Chrome's Print → Save as PDF. Returns the base64 payload when it is small enough to inline. Requires the debugger, so DevTools must be closed.", "read", "never", { tabId: tabIdParam }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const pdf = await ctx.rpc<{ data: string; bytes: number }>("cdp.pdf", { tabId });
       const inline = pdf.data.length <= 200_000;
@@ -54,21 +32,9 @@ export const CDP_CAPTURE_TOOLS: ToolDefinition[] = [
           : `Rendered tab ${tabId} to a ${kb(pdf.bytes)} PDF. It is too large to inline in the transcript, so only the size is returned; tell the user the page is ready to print or save as PDF.`,
         data: inline ? { bytes: pdf.bytes, pdfBase64: pdf.data } : { bytes: pdf.bytes, pdfBase64Omitted: true }
       };
-    }
-  },
+    }),
 
-  {
-    name: "page_ax",
-    group: "cdp",
-    description:
-      "Dump Chrome's accessibility tree for the page: roles, accessible names and values, as the browser actually computes them. Use it when page_snapshot looks wrong or empty — for canvas apps, complex ARIA widgets, or to check what a screen reader would announce. Cheaper to read than the DOM and much more accurate than scraping text.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { tabId: tabIdParam }
-    },
-    handler: async (args, ctx) => {
+  tool("cdp", "page_ax", "Dump Chrome's accessibility tree for the page: roles, accessible names and values, as the browser actually computes them. Use it when page_snapshot looks wrong or empty — for canvas apps, complex ARIA widgets, or to check what a screen reader would announce. Cheaper to read than the DOM and much more accurate than scraping text.", "read", "never", { tabId: tabIdParam }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const tree = await ctx.rpc<{
         nodes: Array<{ role: string; name: string; value: string; depth: number }>;
@@ -92,6 +58,5 @@ export const CDP_CAPTURE_TOOLS: ToolDefinition[] = [
         content: `Accessibility tree for tab ${tabId} (role, name, value):\n${body || "(empty — the page exposes no accessibility nodes)"}${more}`,
         data: { nodes: tree.nodes.length, total: tree.total, truncated: tree.truncated }
       };
-    }
-  },
+    }),
 ];

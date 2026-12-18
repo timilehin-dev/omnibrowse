@@ -3,27 +3,17 @@
 import type { ToolDefinition } from "../../defs";
 import type { AttrsResult } from "./helpers";
 import { json, resolveTab, tabIdParam } from "./helpers";
+import { tool } from "../../defs";
 
 export const CDP_INPUT_TOOLS: ToolDefinition[] = [
-  {
-    name: "page_trusted_click",
-    group: "cdp",
-    description:
-      "Click with real, trusted input events (CDP Input.dispatchMouseEvent) instead of a synthetic DOM click. Use it when a normal page_click is ignored: canvas/WebGL apps, cross-origin iframes, file pickers, payment and captcha widgets, or anything that checks event.isTrusted. Takes a snapshot ref (the coordinates are read from the live element) or explicit viewport x/y. Attaches the debugger for one call, so DevTools must be closed and Chrome shows its infobar briefly.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("cdp", "page_trusted_click", "Click with real, trusted input events (CDP Input.dispatchMouseEvent) instead of a synthetic DOM click. Use it when a normal page_click is ignored: canvas/WebGL apps, cross-origin iframes, file pickers, payment and captcha widgets, or anything that checks event.isTrusted. Takes a snapshot ref (the coordinates are read from the live element) or explicit viewport x/y. Attaches the debugger for one call, so DevTools must be closed and Chrome shows its infobar briefly.", "write", "never", {
         ref: { type: "string", description: "Element reference from page_snapshot or page_find. Coordinates are taken from its live box." },
         x: { type: "number", description: "Viewport x in CSS pixels. Use instead of ref." },
         y: { type: "number", description: "Viewport y in CSS pixels. Use instead of ref." },
         button: { type: "string", enum: ["left", "right", "middle"], description: "Mouse button. Default left." },
         clickCount: { type: "number", description: "1 for a click, 2 for a double click. Default 1.", minimum: 1, maximum: 3 },
         tabId: tabIdParam
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const button = typeof args.button === "string" ? args.button : "left";
       const clickCount = typeof args.clickCount === "number" ? args.clickCount : 1;
@@ -79,28 +69,15 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
         content: notes.join(" "),
         data: { tabId, x, y, button, clickCount }
       };
-    }
-  },
+    }),
 
-  {
-    name: "page_eval",
-    group: "cdp",
-    description:
-      "Run arbitrary JavaScript in the page's main world through the debugger and return the value (promises are awaited, results are serialised by value). DANGEROUS: this executes whatever code you send inside the user's logged-in page, with the page's cookies and network access. Prefer page_snapshot, page_text, page_find and page_attrs; reach for this only when no structured tool can answer the question. Requires the debugger, so DevTools must be closed.",
-    effects: "destructive",
-    approval: "always",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("cdp", "page_eval", "Run arbitrary JavaScript in the page's main world through the debugger and return the value (promises are awaited, results are serialised by value). DANGEROUS: this executes whatever code you send inside the user's logged-in page, with the page's cookies and network access. Prefer page_snapshot, page_text, page_find and page_attrs; reach for this only when no structured tool can answer the question. Requires the debugger, so DevTools must be closed.", "destructive", "always", {
         expression: {
           type: "string",
           description: "JavaScript expression or IIFE to evaluate, e.g. \"document.querySelectorAll('a').length\" or \"(async () => fetch('/api/me').then(r => r.json()))()\"."
         },
         tabId: tabIdParam
-      },
-      required: ["expression"]
-    },
-    handler: async (args, ctx) => {
+      }, ["expression"], async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const expression = String(args.expression ?? "");
       if (!expression.trim()) throw new Error("expression is required.");
@@ -123,19 +100,9 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
         ].join("\n"),
         data: { type: result.type, value: rendered, description: result.description }
       };
-    }
-  },
+    }),
 
-  {
-    name: "page_upload",
-    group: "cdp",
-    description:
-      "Attach local files to a file input, the way a human picking files would. Paths must be absolute paths on this machine (the file input cannot be filled from page script). Needs a snapshot ref or an explicit CSS selector for the input. Requires the debugger, so DevTools must be closed.",
-    effects: "write",
-    approval: "always",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("cdp", "page_upload", "Attach local files to a file input, the way a human picking files would. Paths must be absolute paths on this machine (the file input cannot be filled from page script). Needs a snapshot ref or an explicit CSS selector for the input. Requires the debugger, so DevTools must be closed.", "write", "always", {
         ref: { type: "string", description: "Reference of the file input. Its id or name attribute is used to build a selector." },
         selector: { type: "string", description: "CSS selector for the file input, e.g. input[type=file]. Overrides ref." },
         files: {
@@ -144,10 +111,7 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
           items: { type: "string", description: "Absolute path." }
         },
         tabId: tabIdParam
-      },
-      required: ["files"]
-    },
-    handler: async (args, ctx) => {
+      }, ["files"], async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const files = Array.isArray(args.files) ? args.files.filter((item): item is string => typeof item === "string") : [];
       if (files.length === 0) {
@@ -190,6 +154,5 @@ export const CDP_INPUT_TOOLS: ToolDefinition[] = [
         content: `Attached ${names.join(", ")} to ${described} in tab ${tabId}. The page sees a normal file selection; call page_snapshot to confirm the form reacted (a filename label or an enabled submit button).`,
         data: { tabId, selector: result.selector, files: result.files }
       };
-    }
-  },
+    }),
 ];

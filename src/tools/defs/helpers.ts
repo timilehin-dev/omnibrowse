@@ -1,10 +1,11 @@
 // Small helpers shared by the page and tab tool definitions.
 
-import type { SnapshotNode } from "../../shared/types";
+import type { SnapshotNode, ToolEffect } from "../../shared/types";
 import { renderSnapshot } from "../../shared/protocol";
 import { displayUrl } from "../../lib/url";
 import { settlePage } from "../settle";
-import type { ToolContext } from "./types";
+import type { ToolContext, ToolDefinition, ToolGroup } from "./types";
+import type { ObjectSchema } from "../schema";
 
 export const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -98,5 +99,27 @@ export async function observeAfter(
   return {
     content: `${lead}\n${header}\n\nInteractive elements now:\n${tree || "(none)"}${more}${quietNote}`,
     data: { info, nodes: snap.nodes.length, settled: settle.quiet }
+  };
+}
+
+/** Build a tool definition with the standard parameter envelope. */
+export function tool(
+  group: ToolGroup,
+  name: string,
+  description: string,
+  effects: ToolEffect,
+  approval: "never" | "always",
+  properties: ObjectSchema["properties"],
+  required: string[] | undefined,
+  handler: ToolDefinition["handler"]
+): ToolDefinition {
+  return {
+    name,
+    group,
+    description,
+    effects,
+    approval,
+    parameters: required ? { type: "object", properties, required } : { type: "object", properties },
+    handler
   };
 }

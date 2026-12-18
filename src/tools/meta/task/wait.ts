@@ -2,18 +2,10 @@
 
 import type { ToolDefinition } from "../../defs";
 import { FANOUT_CEILING, MISSING_HOST, WAIT_BUDGET_MS, describeTask, fanoutWidth, isTerminal, pollTask, startFanout, waitBudget } from "./helpers";
+import { tool } from "../../defs";
 
 export const TASK_WAIT_TOOLS: ToolDefinition[] = [
-  {
-    name: "task_wait",
-    group: "task",
-    description:
-      "Block until a detached task finishes or the wait budget runs out, then return its result. Use it when you genuinely need the child's output before continuing; otherwise keep working and poll later.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("task", "task_wait", "Block until a detached task finishes or the wait budget runs out, then return its result. Use it when you genuinely need the child's output before continuing; otherwise keep working and poll later.", "read", "never", {
         taskId: { type: "string", description: "Task id returned by task_create." },
         timeoutMs: {
           type: "number",
@@ -21,10 +13,7 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
           minimum: 1000,
           maximum: 120000
         }
-      },
-      required: ["taskId"]
-    },
-    handler: async (args, ctx) => {
+      }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
         return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_create." };
@@ -57,19 +46,9 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
         error: task.status === "done" ? undefined : task.error ?? `task ${task.status}`,
         data: task
       };
-    }
-  },
+    }),
 
-  {
-    name: "task_fanout",
-    group: "task",
-    description:
-      "Split one goal into several independent sub-goals and run them as detached background runs, then report every result. Use it when a task is a genuinely parallel whole that does not need the parts to know about each other - \"check these five stores and compare\", \"extract the pricing from several pages\". Each sub-goal must be self-contained: the children cannot see this conversation. Send 2 to 8 sub-goals; every one gets a durable queued task and the host starts them as background slots free (at most \"Max background runs\" at once, default 2). Nothing is silently dropped - a narrow width only makes the fan-out take longer. Children still running when the wait budget ends are reported with their task ids so you can poll them with task_wait. Each child obeys the same autonomy and spend rules as any background run.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("task", "task_fanout", "Split one goal into several independent sub-goals and run them as detached background runs, then report every result. Use it when a task is a genuinely parallel whole that does not need the parts to know about each other - \"check these five stores and compare\", \"extract the pricing from several pages\". Each sub-goal must be self-contained: the children cannot see this conversation. Send 2 to 8 sub-goals; every one gets a durable queued task and the host starts them as background slots free (at most \"Max background runs\" at once, default 2). Nothing is silently dropped - a narrow width only makes the fan-out take longer. Children still running when the wait budget ends are reported with their task ids so you can poll them with task_wait. Each child obeys the same autonomy and spend rules as any background run.", "write", "never", {
         goal: {
           type: "string",
           description: "The one goal being split, so the report names what was parallelised."
@@ -85,10 +64,7 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
           minimum: 1000,
           maximum: 120000
         }
-      },
-      required: ["goal", "goals"]
-    },
-    handler: async (args, ctx) => {
+      }, ["goal", "goals"], async (args, ctx) => {
       if (!ctx.host) {
         return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
       }
@@ -155,6 +131,5 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
         content: lines.join("\n"),
         data: { started, rows, goal }
       };
-    }
-  }
+    })
 ];

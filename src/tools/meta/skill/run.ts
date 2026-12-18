@@ -3,29 +3,18 @@
 import { getSkill } from "../../../runtime/skills/store";
 import type { ToolDefinition } from "../../defs";
 import { bumpUses, describeEmptySandboxResult, renderSkill } from "./helpers";
+import { tool } from "../../defs";
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
 
 export const SKILL_RUN_TOOLS: ToolDefinition[] = [
-  {
-    name: "skill_run",
-    group: "skill",
-    description:
-      "Resolve a skill into concrete instructions: fills {{param}} placeholders in the body and returns the procedure for you to execute with your normal tools. If the skill carries a code body, it is executed in the sandbox runner and its result is returned alongside the resolved procedure.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "skill_run", "Resolve a skill into concrete instructions: fills {{param}} placeholders in the body and returns the procedure for you to execute with your normal tools. If the skill carries a code body, it is executed in the sandbox runner and its result is returned alongside the resolved procedure.", "read", "never", {
         name: { type: "string", description: "Skill name or id." },
         params: {
           type: "object",
           description: "Values for the skill's placeholders, e.g. { \"owner\": \"acme\", \"repo\": \"api\" }."
         }
-      },
-      required: ["name"]
-    },
-    handler: async (args, ctx) => {
+      }, ["name"], async (args, ctx) => {
       const key = String(args.name ?? "").trim();
       if (!key) {
         return { ok: false, summary: "missing name", content: "skill_run needs a skill name or id.", error: "missing name" };
@@ -119,6 +108,5 @@ export const SKILL_RUN_TOOLS: ToolDefinition[] = [
           codeExecuted: Boolean(found.code && ctx.host)
         }
       };
-    }
-  },
+    }),
 ];

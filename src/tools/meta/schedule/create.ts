@@ -6,18 +6,10 @@ import { busEvent, publish } from "../../../shared/bus";
 import type { ToolDefinition } from "../../defs";
 import { describeSchedule } from "../../../lib/cron";
 import { MIN_INTERVAL_MS, defaultTimezone, describeNext, formatInZone, jobLine, parseWhen, pastOnce, relativeTo, validTimezone } from "./helpers";
+import { tool } from "../../defs";
 
 export const SCHEDULE_CREATE_TOOLS: ToolDefinition[] = [
-  {
-    name: "schedule_create",
-    group: "schedule",
-    description:
-      "Create a recurring or one-shot run that fires without the user present — a morning briefing, a price check every 2 hours, a reminder. The job keeps its own chat so its transcripts stay inspectable. Use schedule_list to confirm what exists before creating a near-duplicate.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("schedule", "schedule_create", "Create a recurring or one-shot run that fires without the user present — a morning briefing, a price check every 2 hours, a reminder. The job keeps its own chat so its transcripts stay inspectable. Use schedule_list to confirm what exists before creating a near-duplicate.", "write", "never", {
         name: { type: "string", description: "Short label shown in the Jobs view, e.g. \"Morning inbox summary\"." },
         prompt: {
           type: "string",
@@ -37,10 +29,7 @@ export const SCHEDULE_CREATE_TOOLS: ToolDefinition[] = [
           enum: ["skip", "once"],
           description: "What to do with a run missed while the browser was closed: skip it, or run once on startup (within 24h). Default skip."
         }
-      },
-      required: ["name", "prompt", "when"]
-    },
-    handler: async (args, ctx) => {
+      }, ["name", "prompt", "when"], async (args, ctx) => {
       const name = String(args.name ?? "").trim();
       const prompt = String(args.prompt ?? "").trim();
       const when = String(args.when ?? "").trim();
@@ -145,18 +134,9 @@ export const SCHEDULE_CREATE_TOOLS: ToolDefinition[] = [
         content: lines.join(" "),
         data: { jobId: job.id, chatId: chat.id, nextRunAt, schedule: whenText, timezone, catchUp }
       };
-    }
-  },
+    }),
 
-  {
-    name: "schedule_list",
-    group: "schedule",
-    description:
-      "List the schedules that exist, when each fires next, and how the last run ended. Check this before creating a job so you do not duplicate one, and after a run to see whether it failed.",
-    effects: "write",
-    approval: "never",
-    parameters: { type: "object", properties: {} },
-    handler: async () => {
+  tool("schedule", "schedule_list", "List the schedules that exist, when each fires next, and how the last run ended. Check this before creating a job so you do not duplicate one, and after a run to see whether it failed.", "write", "never", {}, undefined, async () => {
       const jobs = (await db.all<Job>("jobs")).sort(
         (a, b) => (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER)
       );
@@ -190,6 +170,5 @@ export const SCHEDULE_CREATE_TOOLS: ToolDefinition[] = [
         content: `Enabled schedules:\n${lines.join("\n")}${suffix}`,
         data: { jobs: enabled }
       };
-    }
-  },
+    }),
 ];

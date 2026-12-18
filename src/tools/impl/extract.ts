@@ -3,6 +3,7 @@ import { db } from "../../lib/db";
 import type { Artifact, ToolOutcome } from "../../shared/types";
 import { base64ToBytes, parseDocument } from "../../lib/documents";
 import { extractRows, type FieldSpec, type RawSource } from "../../runtime/structured";
+import { tool } from "../defs";
 
 /**
  * structured_extract: pull clean, typed rows out of page text or an attached
@@ -60,16 +61,7 @@ async function sourceFromDocument(id: string, name: string): Promise<RawSource> 
 }
 
 export const TOOLS: ToolDefinition[] = [
-  {
-    name: "structured_extract",
-    group: "data",
-    effects: "read",
-    approval: "never",
-    description:
-      "Extract clean, typed rows from page text or an attached CSV/XLSX/JSON file, checking them against a field schema you declare. Each field is { name, type, required? } where type is string, number, integer, boolean or date. Give the source as `text` (with `format`) or point at an attached document with `id` or `name`. Returns the accepted rows as JSON plus every rejected row with the reason it failed, so nothing valid is dropped silently.",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("data", "structured_extract", "Extract clean, typed rows from page text or an attached CSV/XLSX/JSON file, checking them against a field schema you declare. Each field is { name, type, required? } where type is string, number, integer, boolean or date. Give the source as `text` (with `format`) or point at an attached document with `id` or `name`. Returns the accepted rows as JSON plus every rejected row with the reason it failed, so nothing valid is dropped silently.", "read", "never", {
         fields: {
           type: "array",
           description: "The schema. A non-empty list of { name, type, required? }.",
@@ -82,10 +74,7 @@ export const TOOLS: ToolDefinition[] = [
         format: { type: "string", enum: ["csv", "tsv", "json"], description: "How to read `text`. Default csv." },
         id: { type: "string", description: "Attached document id (an @artifact: mention)." },
         name: { type: "string", description: "Attached document filename, alternative to id." }
-      },
-      required: ["fields"]
-    },
-    handler: async (args): Promise<ToolOutcome> => {
+      }, ["fields"], async (args): Promise<ToolOutcome> => {
       const schema = parseFields(args.fields);
       if (!schema.ok) return { ok: false, summary: "bad schema", content: schema.error, error: schema.error };
 
@@ -148,6 +137,5 @@ export const TOOLS: ToolDefinition[] = [
           usedHeader: result.usedHeader
         }
       };
-    }
-  }
+    })
 ];

@@ -9,4 +9,4 @@ import { PAGE_TOOLS } from "./page";
 import { TAB_TOOLS } from "./tabs";
 
 export const TOOLS: ToolDefinition[] = [...PAGE_TOOLS, ...TAB_TOOLS];
-export const TOOL_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
+export const TOOL_BY_NAME = new Map(TOOLS.map((definition) => [definition.name, definition]));
