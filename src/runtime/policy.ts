@@ -8,7 +8,7 @@ export type { ApprovalRequest } from "../shared/types";
  * even when they are not destructive, because the clipboard, a download or a
  * cookie write is a plausible exfiltration channel.
  */
-const OUTBOUND_TOOLS = new Set("clipboard_write download_start cookie_set net_block page_upload web_search".split(" "));
+const OUTBOUND_TOOLS = new Set("clipboard_write download_start cookie_set net_block page_upload web_search data storage cdp network documents".split(" "));
 
 export function requiresApproval(
   tool: string,

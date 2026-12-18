@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describeSchedule, nextCronRun, parseCron } from "../lib/cron";
-import { ALL_TOOLS, DEFAULT_GROUPS, catalog, searchTools } from "../tools/registry";
+import { ALL_TOOLS, MODEL_TOOLS, DEFAULT_GROUPS, catalog, searchTools } from "../tools/registry";
 
 let passed = 0;
 function check(name: string, fn: () => void): void {
@@ -119,7 +119,7 @@ check("default groups mount the core surface only", () => {
   assert.ok(!loaded.includes("cdp"), "cdp should be lazy");
   assert.ok(!loaded.includes("history"), "history should be lazy");
   const total = mounted.reduce((sum, entry) => sum + entry.tools.length, 0);
-  assert.equal(total, ALL_TOOLS.length, "catalogue must cover every tool exactly once");
+  assert.equal(total, MODEL_TOOLS.length, "catalogue must cover every model-facing tool exactly once");
 });
 
 check("tool_search finds and attributes groups", () => {
@@ -127,7 +127,7 @@ check("tool_search finds and attributes groups", () => {
   assert.ok(hits.length > 0);
   assert.ok(hits.some((hit) => hit.group === "storage"), "cookie search should reach the storage group");
   // Cross-group matches are useful, but every hit must still be a real tool.
-  assert.ok(hits.every((hit) => ALL_TOOLS.some((tool) => tool.name === hit.name)));
+  assert.ok(hits.every((hit) => MODEL_TOOLS.some((tool) => tool.name === hit.name)));
   assert.ok(searchTools("pdf").some((hit) => hit.group === "cdp"));
 });
 

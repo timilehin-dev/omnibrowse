@@ -7,7 +7,7 @@ installIdbShim();
 const { db } = await import("../lib/db");
 const { isInternalArtifact, userArtifacts } = await import("../lib/artifacts");
 const { collectExportData, importAll, EXPORT_VERSION } = await import("../panel/exportImport");
-const { catalog, DEFAULT_GROUPS, executeTool } = await import("../tools/registry");
+const { catalog, DEFAULT_GROUPS, executeTool, TOOL_BY_NAME } = await import("../tools/registry");
 const { toolFail, toolOk } = await import("../tools/defs/helpers");
 const {
   ARTIFACT_CONTENT_THRESHOLD,
@@ -66,7 +66,9 @@ async function read(id: string, args: Record<string, unknown> = {}): Promise<Too
 await check("artifact_read is reachable without a toolbox_load", () => {
   assert.ok(DEFAULT_GROUPS.includes("data"), "the data group is mounted by default");
   const data = catalog(DEFAULT_GROUPS).find((entry) => entry.group === "data");
-  assert.ok(data?.tools.includes("artifact_read"), "so digests always have a reader");
+  assert.ok(data?.tools.includes("data"), "so digests always have a reader");
+  const facade = TOOL_BY_NAME.get("data");
+  assert.ok(facade?.parameters.properties.op.enum?.includes("artifact_read"), "the data facade exposes artifact_read");
 });
 
 console.log("\nsize thresholds");

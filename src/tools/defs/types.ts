@@ -18,7 +18,8 @@ export type ToolGroup =
   | "data"
   | "emulation"
   | "history"
-  | "documents";
+  | "documents"
+  | "extract";
 
 export type ToolboxAccess = {
   load(group: ToolGroup): void;
