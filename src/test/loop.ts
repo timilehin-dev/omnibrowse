@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { AgentSession } from "../runtime/agent";
 import { savePlan } from "../runtime/planner";
-import { saveCheckpoint } from "../runtime/checkpoint";
+import { saveCheckpoint, CHECKPOINT_VERSION } from "../runtime/checkpoint";
 import { chatStore, runStore } from "../lib/db";
 import { DEFAULT_SETTINGS, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
 import { runScenario, turnPayload, type Turn } from "./eval-harness";
@@ -551,8 +551,8 @@ await check("a resumed run continues from its checkpoint's committed step", asyn
   };
   await runStore.save(run);
   await saveCheckpoint({
-    runId, chatId, goal: "List my tabs", step: 2, planItemId: null, lastOutcome: null,
-    promptTokens: 0, completionTokens: 0, toolCalls: 2, transcriptOffset: 2, updatedAt: 0
+    version: CHECKPOINT_VERSION, runId, chatId, goal: "List my tabs", step: 2, planItemId: null, lastOutcome: null,
+    promptTokens: 0, completionTokens: 0, toolCalls: 2, transcriptOffset: 2, state: null, updatedAt: 0
   });
 
   const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", maxSteps: 3 };

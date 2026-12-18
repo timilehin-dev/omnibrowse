@@ -6,12 +6,15 @@ import type { ToolGroup, ToolboxAccess } from "../../../tools/defs";
 import type { RunContext } from "../../run-context";
 import type { Message as ChatMessage } from "../../../shared/types";
 import type { ToolPart } from "../../../shared/types";
+import type { RunState } from "../run-state";
 
 export type LoopState = {
   deps: AgentDeps;
   signal: AbortSignal;
   chatId: string;
   run: Run;
+  /** Explicit reducer-owned run state: notes, counters, plan ref and summary. */
+  runState: RunState;
   settings: Settings;
   mode: "native" | "text";
   step: number;
@@ -23,20 +26,7 @@ export type LoopState = {
   transcriptOffset: number;
   trimmed: { messages: ChatMessage[]; dropped: ChatMessage[]; trimmed: boolean };
   context: RunContext;
-  summary: string | null;
-  callsSinceKnowledge: number;
-  nudge: string;
-  stepsSinceProgress: number;
-  progressNote: string;
   driftEvery: number;
-  stepsSinceDrift: number;
-  driftStreak: number;
-  driftNote: string;
-  driftTurns: Array<{ text?: string; tools?: string[]; outcome?: string }>;
-  budgetNote: string;
-  planNote: string;
-  planNudged: boolean;
-  pendingVision: { kind: "send"; url: string; detail: "auto" | "low"; costNote: string } | null;
   documents: { soul: string; memory: string; user: string };
   stableHead: string | null;
   stableHeadKey: string;
