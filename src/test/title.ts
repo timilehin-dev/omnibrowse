@@ -114,7 +114,7 @@ await check("host, agent and store wire auto-titling with a rename lock", () => 
   const agent = readFileSync("src/runtime/agent.ts", "utf8");
   assert.match(agent, /!chat\.titleLocked && chat\.messageCount <= 1/);
   assert.match(agent, /fallbackTitle\(text\)/);
-  const store = readFileSync("src/panel/store.ts", "utf8");
+  const store = readFileSync("src/panel/store/actions.ts", "utf8");
   assert.match(store, /chat\.titleLocked = true/, "manual rename locks the title");
 });
 
