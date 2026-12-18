@@ -2,32 +2,21 @@ import assert from "node:assert/strict";
 
 /**
  * Drives one real AgentSession cycle — run.start → tool call → finish — without
- * a browser. `streamCompletion` is pointed at a fake `fetch`, `deps.rpc` fakes
- * the service-worker page broker, and the in-memory IndexedDB shim (installed by
- * the store/memory suites' shared helper) backs the journal, memory and skill
+ * a browser. The engine (`runScenario`/`turnPayload`) lives in `eval-harness.ts`
+ * so the eval runner can reuse it: `streamCompletion` is pointed at a fake
+ * `fetch`, `deps.rpc` fakes the service-worker page broker, and the in-memory
+ * IndexedDB shim (installed by the harness) backs the journal, memory and skill
  * stores. This is the loop the whole extension is built around: it exercises
  * journal writes, native tool dispatch, the approval gate, repeat/budget stops
  * and the status-event stream in one place.
  */
 
-import { installIdbShim } from "./idb-shim";
-import { AgentSession, type AgentEvents } from "../runtime/agent";
+import { AgentSession } from "../runtime/agent";
 import { savePlan } from "../runtime/planner";
 import { saveCheckpoint } from "../runtime/checkpoint";
 import { chatStore, runStore } from "../lib/db";
-import { DEFAULT_SETTINGS, type Message, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
-
-installIdbShim();
-
-// AgentSession drives its compaction, vision and drift controllers with the
-// browser's window.setTimeout/clearTimeout. In the real offscreen host that
-// global is always present; when this suite runs on its own (not after the
-// ~30 other suites that leak a window global into the shared process) it is
-// not. Define a stand-in only when it is missing so the run can reach the
-// controller code paths at all. Guarded, so the full gate is unaffected.
-if (!(globalThis as { window?: unknown }).window) {
-  (globalThis as Record<string, unknown>).window = globalThis;
-}
+import { DEFAULT_SETTINGS, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
+import { runScenario, turnPayload, type Turn } from "./eval-harness";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -40,154 +29,6 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
     console.error(error);
     process.exitCode = 1;
   }
-}
-
-type Turn = { text?: string; calls?: Array<{ name: string; args?: Record<string, unknown> }>; finish?: string };
-
-/** Build the provider JSON for one turn (the non-stream completion shape). */
-function turnPayload(turn: Turn): Record<string, unknown> {
-  const message: Record<string, unknown> = { role: "assistant", content: turn.text ?? "" };
-  if (turn.calls && turn.calls.length > 0) {
-    message.tool_calls = turn.calls.map((call, index) => ({
-      id: `call_${index}`,
-      type: "function",
-      function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) }
-    }));
-  }
-  return {
-    choices: [{ message, finish_reason: turn.finish ?? (turn.calls?.length ? "tool_calls" : "stop") }],
-    usage: { prompt_tokens: 10, completion_tokens: 5 }
-  };
-}
-
-type Captured = {
-  statuses: RunStatus[];
-  notices: string[];
-  runs: Run[];
-  toolUpdates: Array<{ messageId: string; status: string; approval?: string; name?: string }>;
-  finalRun: Run | undefined;
-  fetchBodies: Array<Record<string, unknown>>;
-  messages: import("../shared/types").Message[];
-};
-
-async function runScenario(opts: {
-  chatId: string;
-  text: string;
-  turns: Turn[];
-  settings?: Partial<Settings>;
-  approve?: boolean;
-  screenshot?: boolean;
-  driftVerdicts?: string[];
-  source?: import("../shared/types").RunSource;
-}): Promise<Captured> {
-  const settings: Settings = { ...DEFAULT_SETTINGS, apiKey: "sk-test", ...opts.settings };
-  const capture: Captured = {
-    statuses: [],
-    notices: [],
-    runs: [],
-    toolUpdates: [],
-    finalRun: undefined,
-    fetchBodies: [],
-    messages: []
-  };
-
-  // A fresh provider queue for this scenario.
-  const queue = [...opts.turns];
-  const driftQueue = [...(opts.driftVerdicts ?? [])];
-  const previousFetch = (globalThis as Record<string, unknown>).fetch;
-  (globalThis as Record<string, unknown>).fetch = (async (_url: unknown, init?: Record<string, unknown>) => {
-    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-    capture.fetchBodies.push(body);
-    // The Phase-4 drift check is a separate, cheap-model call: it keys on
-    // max_tokens 160 and a marker in the prompt. Answer it with a controlled
-    // verdict so the test can drive the on-track / drifting / stop ladder.
-    const wire = body.messages as Array<Record<string, unknown>>;
-    const isDrift =
-      body.max_tokens === 160 &&
-      (Array.isArray(wire) && wire.some((m) => String(m.content ?? "").includes("auditing whether a browser-agent")));
-    if (isDrift) {
-      const verdict = driftQueue.shift() ?? "on-track\nStill on goal.";
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { role: "assistant", content: verdict }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 5, completion_tokens: 3 }
-        }),
-        { status: 200, headers: { "content-type": "application/json" } }
-      );
-    }
-    const next = queue.shift() ?? { text: "Done.", finish: "stop" };
-    const payload = turnPayload(next);
-    return new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: { "content-type": "application/json" }
-    });
-  }) as typeof fetch;
-
-  // The page broker: what the service worker would answer.
-  const rpc: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T> = async (method, params) => {
-    if (method === "page.info") {
-      return {
-        tabId: 1,
-        windowId: 1,
-        title: "Example",
-        url: "https://example.com/",
-        active: true,
-        status: "complete"
-      } as unknown;
-    }
-    if (method === "page.op") {
-      return {
-        result: {
-          nodes: [{ ref: "e1", role: "button", name: "Go", depth: 0, interactive: true, flags: [] }],
-          total: 1,
-          truncated: false,
-          url: "https://example.com/",
-          title: "Example"
-        }
-      } as unknown;
-    }
-    if (method === "tabs.url") {
-      return { url: "https://example.com/" } as unknown;
-    }
-    if (opts.screenshot && method === "page.screenshot") {
-      return { dataUrl: "data:image/png;base64,AAAA", tabId: 1 } as unknown;
-    }
-    // Default: an empty object.
-    return {} as unknown;
-  };
-
-  const events: AgentEvents = {
-    onDraft: () => undefined,
-    onDelta: () => undefined,
-    onMessage: (message) => {
-      capture.messages.push(message);
-    },
-    onToolUpdate: (messageId, part) => {
-      capture.toolUpdates.push({ messageId, status: part.status, approval: part.approval, name: part.name });
-    },
-    onStatus: (status) => capture.statuses.push(status),
-    onRun: (run) => {
-      capture.runs.push(run);
-      capture.finalRun = run;
-    },
-    onNotice: (text) => capture.notices.push(text)
-  };
-
-  const session = new AgentSession({
-    getSettings: () => settings,
-    rpc,
-    events,
-    requestApproval: async () => opts.approve ?? false,
-    source: opts.source ?? "panel"
-  });
-
-  try {
-    await session.send(opts.chatId, opts.text);
-  } finally {
-    (globalThis as Record<string, unknown>).fetch = previousFetch;
-  }
-
-  return capture;
 }
 
 console.log("\nagent loop");
