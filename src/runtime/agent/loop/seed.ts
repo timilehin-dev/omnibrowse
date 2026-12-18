@@ -4,8 +4,10 @@ import type { AgentDeps } from "../types";
 import type { Run, Settings } from "../../../shared/types";
 import { chatStore } from "../../../lib/db";
 import { completeText } from "../../complete";
-import { catalog, DEFAULT_GROUPS, searchTools, toolCatalogPrompt, toolPromptIndex } from "../../../tools/registry";
+import { catalog, searchTools, toolCatalogPrompt, toolPromptIndex } from "../../../tools/registry";
 import type { ToolGroup, ToolboxAccess } from "../../../tools/defs";
+import { DecisionCache } from "../../decisions";
+import { selectToolGroups } from "../../tool-selector";
 import { buildTranscript, trimHistory } from "../../context";
 import { summarizeDropped, SUMMARY_SYSTEM_PROMPT, summaryUserPrompt } from "../../compaction";
 import { buildStablePrompt } from "../../prompt";
@@ -27,15 +29,6 @@ export async function seedLoop(
   mode: "native" | "text"
 ): Promise<LoopState> {
   const checkpoint = await loadCheckpoint(run.id).catch(() => null);
-  const mounted = new Set<ToolGroup>(DEFAULT_GROUPS);
-  const toolbox: ToolboxAccess = {
-    load: (group) => {
-      mounted.add(group);
-    },
-    mounted: () => [...mounted],
-    catalog: () => catalog(mounted),
-    search: (query) => searchTools(query)
-  };
 
   const contextBudget = Number.isFinite(settings.contextBudget) && (settings.contextBudget as number) > 0
     ? (settings.contextBudget as number)
@@ -78,6 +71,30 @@ export async function seedLoop(
     : restored;
   if (summary) runState = setSummary(runState, summary);
 
+  const toolSelection = await selectToolGroups(
+    settings,
+    {
+      goal: run.goal,
+      planStep: runState.plan.goal || undefined,
+      recentTools: checkpoint?.lastOutcome
+        ? [{ name: checkpoint.lastOutcome.tool, outcome: checkpoint.lastOutcome.ok ? "ok" : "error" }]
+        : []
+    },
+    { signal, decisionCache: new DecisionCache() }
+  );
+
+  // Selected families are mounted up front; core groups are always present and
+  // toolbox_load can still add any other family mid-run.
+  const mounted = new Set<ToolGroup>(toolSelection.groups);
+  const toolbox: ToolboxAccess = {
+    load: (group) => {
+      mounted.add(group);
+    },
+    mounted: () => [...mounted],
+    catalog: () => catalog(mounted),
+    search: (query) => searchTools(query)
+  };
+
   const state: LoopState = {
     deps,
     signal,
@@ -91,6 +108,7 @@ export async function seedLoop(
     failures: new Map(),
     mounted,
     toolbox,
+    toolSelection,
     contextBudget,
     transcriptOffset,
     trimmed,
