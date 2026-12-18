@@ -14,6 +14,7 @@ const {
   MIN_TOOL_CALLS
 } = await import("../runtime/skills/extraction");
 const { listSkills, deleteSkill } = await import("../runtime/skills/store");
+const { loadPendingLearningReviews } = await import("../runtime/learning");
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -219,6 +220,11 @@ await check("a provider result becomes a pending review, then a skill", async ()
   assert.equal(result.saved, true);
   if (!result.saved) return;
   assert.equal(result.review.candidates.length, 1);
+
+  const pending = await loadPendingLearningReviews();
+  const stored = pending.find((review) => review.id === result.review.id);
+  assert.equal(stored?.skills.length, 1, "the skill wrapper writes to the unified pending store");
+  assert.equal(stored?.memories.length, 0);
 
   const count = await saveSkillCandidates(result.review, ["1"]);
   assert.equal(count, 1);

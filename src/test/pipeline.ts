@@ -14,6 +14,7 @@ import {
   MIN_DIGEST_CHARS,
   type ExtractReviewResult
 } from "../runtime/memory/extraction";
+import { loadPendingLearningReviews } from "../runtime/learning";
 import { DEFAULT_SETTINGS, type Run, type Settings } from "../shared/types";
 
 installIdbShim();
@@ -90,6 +91,41 @@ await check("a done, configured, thick run saves a review and notifies the panel
   assert.equal(found?.candidates.length, 1);
   assert.equal(found?.candidates[0]?.text, "The pro plan costs 29 dollars per month.");
   assert.equal(found?.candidates[0]?.scope, "site:example.com");
+
+  const unified = (await loadPendingLearningReviews()).find((review) => review.id === result.review.id);
+  assert.equal(unified?.memories.length, 1, "the memory wrapper writes to the unified pending store");
+  assert.equal(unified?.skills.length, 0);
+});
+
+await check("the memory-only wrapper ignores skills in a unified response", async () => {
+  const run = makeRun("pipeline-mixed");
+  const result = await extractReview({
+    run,
+    settings: configured,
+    status: "done",
+    digest: THICK_DIGEST,
+    provider: async () =>
+      JSON.stringify({
+        memories: [{ text: "A durable memory from the mixed response.", kind: "fact" }],
+        skills: [
+          {
+            name: "a-mixed-skill",
+            description: "A procedure.",
+            whenToUse: "When needed.",
+            body: "1. page_snapshot\n2. page_click"
+          }
+        ]
+      })
+  });
+
+  assert.equal(result.saved, true);
+  if (!result.saved) return;
+  assert.equal(result.review.candidates.length, 1);
+  assert.equal(result.review.candidates[0]?.text, "A durable memory from the mixed response.");
+
+  const unified = (await loadPendingLearningReviews()).find((review) => review.id === result.review.id);
+  assert.equal(unified?.memories.length, 1);
+  assert.equal(unified?.skills.length, 0, "memory-only extraction does not persist the skill array");
 });
 
 await check("a run that did not finish is not eligible, and the provider is never called", async () => {

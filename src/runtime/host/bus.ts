@@ -11,6 +11,8 @@ export type BusDeps = {
   dismissMemoryReview: (reviewId: string) => Promise<void>;
   saveSkillReview: (reviewId: string, selected: string[]) => Promise<void>;
   dismissSkillReview: (reviewId: string) => Promise<void>;
+  saveLearningReview: (reviewId: string, selected: string[]) => Promise<void>;
+  dismissLearningReview: (reviewId: string) => Promise<void>;
   publishIdle: (chatId: string) => Promise<void>;
 };
 
@@ -59,6 +61,16 @@ async function handleRequest(deps: BusDeps, request: BusRequest): Promise<void> 
 
     case "skill.dismiss": {
       await deps.dismissSkillReview(request.reviewId);
+      return;
+    }
+
+    case "learning.save": {
+      await deps.saveLearningReview(request.reviewId, request.selected);
+      return;
+    }
+
+    case "learning.dismiss": {
+      await deps.dismissLearningReview(request.reviewId);
       return;
     }
 

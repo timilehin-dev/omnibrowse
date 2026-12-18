@@ -7,6 +7,9 @@ export type WriteInput = {
   tags?: string[];
   scope?: string;
   sourceRunId?: string;
+  sourceUrl?: string;
+  confidence?: number;
+  supersedes?: string[];
 };
 
 const KINDS: MemoryKind[] = ["fact", "preference", "entity", "episode", "procedure"];
@@ -95,7 +98,12 @@ export async function writeMemory(input: WriteInput): Promise<Memory> {
       tags: cleanTags([...(memory.tags ?? []), ...tags]),
       strength: memory.strength + 0.2,
       lastUsedAt: now,
-      sourceRunId: input.sourceRunId ?? memory.sourceRunId
+      sourceRunId: input.sourceRunId ?? memory.sourceRunId,
+      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+      ...(typeof input.confidence === "number" ? { confidence: input.confidence } : {}),
+      ...(input.supersedes?.length
+        ? { supersedes: cleanTextList([...(memory.supersedes ?? []), ...input.supersedes]) }
+        : {})
     };
     await db.put("memories", reinforced);
     return reinforced;
@@ -110,10 +118,46 @@ export async function writeMemory(input: WriteInput): Promise<Memory> {
     strength: 1,
     createdAt: now,
     lastUsedAt: now,
-    sourceRunId: input.sourceRunId
+    ...(input.sourceRunId ? { sourceRunId: input.sourceRunId } : {}),
+    ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+    ...(typeof input.confidence === "number" ? { confidence: input.confidence } : {}),
+    ...(input.supersedes?.length ? { supersedes: cleanTextList(input.supersedes) } : {})
   };
   await db.put("memories", memory);
   return memory;
+}
+
+function cleanTextList(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (!text || seen.has(text.toLowerCase())) continue;
+    seen.add(text.toLowerCase());
+    out.push(text);
+  }
+  return out.slice(0, 8);
+}
+
+/** Mark older memories that a saved candidate replaced. */
+export async function markSupersededMemories(
+  texts: string[],
+  byId: string,
+  scope?: string
+): Promise<number> {
+  const wanted = new Set(texts.map(normalise));
+  if (!wanted.size) return 0;
+  const memories = await db.all<Memory>("memories");
+  let count = 0;
+  for (const memory of memories) {
+    if (memory.id === byId) continue;
+    if (scope && memory.scope !== scope) continue;
+    if (!wanted.has(normalise(memory.text))) continue;
+    if (memory.supersededBy === byId) continue;
+    await db.put("memories", { ...memory, supersededBy: byId });
+    count += 1;
+  }
+  return count;
 }
 
 type Doc = { memory: Memory; tokens: Map<string, number>; tags: Set<string>; length: number; norm: string };

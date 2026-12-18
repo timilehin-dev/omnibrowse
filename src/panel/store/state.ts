@@ -5,6 +5,7 @@ import type {
   ApprovalRequest,
   Chat,
   Job,
+  LearningReview,
   MemoryReview,
   Message,
   Part,
@@ -36,6 +37,7 @@ export type State = {
   approval: ApprovalRequest | null;
   memoryReview: MemoryReview | null;
   skillReview: SkillReview | null;
+  learningReview: LearningReview | null;
   run: Run | null;
   sending: boolean;
   jobs: Job[];
@@ -56,6 +58,7 @@ export let state: State = {
   approval: null,
   memoryReview: null,
   skillReview: null,
+  learningReview: null,
   run: null,
   sending: false,
   jobs: [],

@@ -16,6 +16,10 @@ export async function saveSkill(input: {
   tags?: string[];
   requiresToolsets?: string[];
   fallbackForToolsets?: string[];
+  sourceRunId?: string;
+  sourceUrl?: string;
+  confidence?: number;
+  supersedes?: string[];
 }): Promise<Skill> {
   const name = String(input.name ?? "").trim();
   if (!name) throw new Error("A skill needs a name.");
@@ -46,7 +50,13 @@ export async function saveSkill(input: {
         requiresToolsets: requiresToolsets ?? existing.requiresToolsets,
         fallbackForToolsets: fallbackForToolsets ?? existing.fallbackForToolsets,
         version: existing.version + 1,
-        updatedAt: now
+        updatedAt: now,
+        sourceRunId: input.sourceRunId ?? existing.sourceRunId,
+        sourceUrl: input.sourceUrl ?? existing.sourceUrl,
+        confidence: input.confidence ?? existing.confidence,
+        ...(input.supersedes?.length
+          ? { supersedes: cleanTextList([...(existing.supersedes ?? []), ...input.supersedes]) }
+          : {})
       }
     : {
         id: newId(),
@@ -63,11 +73,43 @@ export async function saveSkill(input: {
         createdAt: now,
         updatedAt: now,
         uses: 0,
-        successes: 0
+        successes: 0,
+        ...(input.sourceRunId ? { sourceRunId: input.sourceRunId } : {}),
+        ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+        ...(typeof input.confidence === "number" ? { confidence: input.confidence } : {}),
+        ...(input.supersedes?.length ? { supersedes: cleanTextList(input.supersedes) } : {})
       };
 
   await db.put("skills", skill);
   return skill;
+}
+
+function cleanTextList(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (!text || seen.has(text.toLowerCase())) continue;
+    seen.add(text.toLowerCase());
+    out.push(text);
+  }
+  return out.slice(0, 8);
+}
+
+/** Mark older skills that a saved candidate replaced. */
+export async function markSupersededSkills(names: string[], byId: string): Promise<number> {
+  const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
+  if (!wanted.size) return 0;
+  const skills = await db.all<Skill>("skills");
+  let count = 0;
+  for (const skill of skills) {
+    if (skill.id === byId) continue;
+    if (!wanted.has(skill.name.toLowerCase())) continue;
+    if (skill.supersededBy === byId) continue;
+    await db.put("skills", { ...skill, supersededBy: byId });
+    count += 1;
+  }
+  return count;
 }
 
 export async function listSkills(): Promise<Skill[]> {

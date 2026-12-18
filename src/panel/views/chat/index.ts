@@ -4,6 +4,7 @@ import type { Message, ToolPart } from "../../../shared/types";
 import { actions, type State } from "../../store";
 import { clear, h } from "../../dom";
 import { createApprovalCard } from "../../components/approvalCard";
+import { createLearningCard } from "../../components/learningCard";
 import { createMemoryCard } from "../../components/memoryCard";
 import { createSkillCard } from "../../components/skillCard";
 import { MessageNode } from "./message";
@@ -20,6 +21,7 @@ export class ChatView {
   private readonly approvalHost: HTMLElement;
   private readonly memoryHost: HTMLElement;
   private readonly skillHost: HTMLElement;
+  private readonly learningHost: HTMLElement;
   private readonly composer: Composer;
   private readonly nodes = new Map<string, MessageNode>();
   private stick = true;
@@ -27,6 +29,7 @@ export class ChatView {
   private approvalSignature = "";
   private memorySignature = "";
   private skillSignature = "";
+  private learningSignature = "";
 
   constructor() {
     this.thread = h("div", { class: "thread" });
@@ -41,9 +44,20 @@ export class ChatView {
     this.approvalHost = h("div", { class: "approval-host" });
     this.memoryHost = h("div", { class: "memory-host" });
     this.skillHost = h("div", { class: "memory-host" });
+    this.learningHost = h("div", { class: "memory-host" });
     this.composer = new Composer();
 
-    this.root = h("div", { class: "view-root chat" }, this.scroller, this.noticeHost, this.approvalHost, this.memoryHost, this.skillHost, this.composer.root);
+    this.root = h(
+      "div",
+      { class: "view-root chat" },
+      this.scroller,
+      this.noticeHost,
+      this.approvalHost,
+      this.learningHost,
+      this.memoryHost,
+      this.skillHost,
+      this.composer.root
+    );
   }
 
   private buildEmpty(): HTMLElement {
@@ -160,6 +174,13 @@ export class ChatView {
       this.skillSignature = skillSignature;
       clear(this.skillHost);
       if (state.skillReview) this.skillHost.append(createSkillCard(state.skillReview));
+    }
+
+    const learningSignature = state.learningReview?.id ?? "";
+    if (learningSignature !== this.learningSignature) {
+      this.learningSignature = learningSignature;
+      clear(this.learningHost);
+      if (state.learningReview) this.learningHost.append(createLearningCard(state.learningReview));
     }
 
     this.composer.update(state);
