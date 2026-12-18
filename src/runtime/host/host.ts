@@ -17,28 +17,12 @@ import { RPC_MARK } from "../../shared/protocol";
 import type { HostBridge, ToolContext } from "../../tools/defs";
 import { sandboxDriver } from "../sandbox/driver";
 import { syncMcpTools } from "../mcp/manager";
-import { streamCompletion } from "../../providers/openai";
-import {
-  buildDigest,
-  extractReview,
-  extractionUserPrompt,
-  EXTRACTION_SYSTEM_PROMPT,
-  loadPendingReviews,
-  saveCandidates,
-  savePendingReviews
-} from "../memory/extraction";
-import {
-  buildSkillDigest,
-  extractSkillReview,
-  loadPendingSkillReviews,
-  savePendingSkillReviews,
-  saveSkillCandidates,
-  skillExtractionUserPrompt,
-  SKILL_EXTRACTION_SYSTEM_PROMPT
-} from "../skills/extraction";
 import { seedStarterSkills } from "../skills/seed";
-import { parseHeaders } from "../../lib/providers-text";
-import { fallbackTitle, generateChatTitle } from "../title";
+import { loadPendingReviews } from "../memory/extraction";
+import { fallbackTitle } from "../title";
+import { maybeExtractMemory, maybeExtractSkill, dismissMemoryReview, dismissSkillReview, saveMemoryReview, saveSkillReview } from "./extraction";
+import { maybeTitleChat } from "./titles";
+import { lastAssistantText } from "./text";
 
 /**
  * The agent host. Lives in the offscreen document so runs survive the side
@@ -345,11 +329,11 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
   await notifyFinished(source, input.text, status, error);
 
   // Best-effort, non-blocking: name the conversation from its first exchange.
-  if (run && status === "done") void maybeTitleChat(chatId, input.text);
+  if (run && status === "done") void maybeTitleChat(chatId, input.text, settings);
   // Best-effort, non-blocking: suggest durable memories from the finished run.
-  if (run) void maybeExtractMemory(run, status);
+  if (run) void maybeExtractMemory(run, status, settings);
   // And, for runs that were long or recovered from a mistake, a reusable skill.
-  if (run) void maybeExtractSkill(run, status);
+  if (run) void maybeExtractSkill(run, status, settings);
 
   return { run, error };
 }
@@ -357,17 +341,6 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
 /* ------------------------------------------------------------------ */
 /* Detached tasks                                                      */
 /* ------------------------------------------------------------------ */
-
-async function lastAssistantText(chatId: string): Promise<string | undefined> {
-  const messages = await chatStore.messages(chatId);
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!message || message.role !== "assistant") continue;
-    const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n").trim();
-    if (text) return text.slice(0, 4000);
-  }
-  return undefined;
-}
 
 function taskStatusFor(status: RunStatus): TaskStatus {
   if (status === "done") return "done";
@@ -637,212 +610,6 @@ export async function resumePendingRuns(): Promise<void> {
   } finally {
     resumeScan = null;
   }
-}
-
-/* ------------------------------------------------------------------ */
-/* Chat titles                                                         */
-/* ------------------------------------------------------------------ */
-
-/**
- * Replace the provisional title of a brand-new chat with a short model-written
- * one. Runs once, after the first successful reply, and never touches a chat
- * the user renamed or a chat that already has more than one user turn.
- */
-async function maybeTitleChat(chatId: string, prompt: string): Promise<void> {
-  try {
-    const chat = await chatStore.get(chatId);
-    if (!chat || chat.titleLocked) return;
-
-    const messages = await chatStore.messages(chatId);
-    if (messages.filter((message) => message.role === "user").length !== 1) return;
-
-    const reply = await lastAssistantText(chatId);
-    if (!reply) return;
-
-    const complete = async (turns: Parameters<typeof streamCompletion>[0]["messages"]): Promise<string> => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), TITLE_TIMEOUT_MS);
-      try {
-        const turn = await streamCompletion({
-          config: {
-            baseUrl: settings.baseUrl,
-            apiKey: settings.apiKey,
-            model: settings.routing?.extraction || settings.model,
-            temperature: 0,
-            maxTokens: 32,
-            headers: parseHeaders(settings.extraHeaders)
-          },
-          messages: turns,
-          signal: controller.signal
-        });
-        return turn.text;
-      } finally {
-        window.clearTimeout(timer);
-      }
-    };
-
-    const title = await generateChatTitle({ text: prompt, reply, complete });
-    const fresh = await chatStore.get(chatId);
-    if (!fresh || fresh.titleLocked) return;
-    if (!title || title === fresh.title) return;
-
-    fresh.title = title;
-    await chatStore.save(fresh);
-    await publish(busEvent({ type: "chat", chatId }));
-  } catch (error) {
-    console.warn("[host] chat title failed", error);
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Memory extraction                                                   */
-/* ------------------------------------------------------------------ */
-
-async function maybeExtractMemory(run: Run, status: RunStatus): Promise<void> {
-  const messages = await chatStore.messages(run.chatId);
-  const digest = buildDigest(messages, run);
-
-  const provider = async (summary: string): Promise<string> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
-    try {
-      const turn = await streamCompletion({
-        config: {
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
-          model: settings.routing?.extraction || settings.model,
-          temperature: 0,
-          maxTokens: 512,
-          headers: parseHeaders(settings.extraHeaders)
-        },
-        messages: [
-          { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
-          { role: "user", content: extractionUserPrompt(summary) }
-        ],
-        signal: controller.signal
-      });
-      return turn.text;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  };
-
-  const result = await extractReview({
-    run,
-    settings,
-    status,
-    digest,
-    provider,
-    publish: async (review) => {
-      await publish(busEvent({ type: "memory", review }));
-    }
-  });
-  if (!result.saved && result.reason === "provider-error") {
-    console.warn("[host] memory extraction failed");
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Skill proposal                                                      */
-/* ------------------------------------------------------------------ */
-
-async function maybeExtractSkill(run: Run, status: RunStatus): Promise<void> {
-  const messages = await chatStore.messages(run.chatId);
-  const digest = buildSkillDigest(messages, run);
-
-  const provider = async (summary: string): Promise<string> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
-    try {
-      const turn = await streamCompletion({
-        config: {
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
-          model: settings.routing?.extraction || settings.model,
-          temperature: 0,
-          maxTokens: 700,
-          headers: parseHeaders(settings.extraHeaders)
-        },
-        messages: [
-          { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
-          { role: "user", content: skillExtractionUserPrompt(summary) }
-        ],
-        signal: controller.signal
-      });
-      return turn.text;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  };
-
-  const result = await extractSkillReview({
-    run,
-    messages,
-    settings,
-    status,
-    digest,
-    provider,
-    publish: async (review) => {
-      await publish(busEvent({ type: "skill", review }));
-    }
-  });
-  if (!result.saved && result.reason === "provider-error") {
-    console.warn("[host] skill extraction failed");
-  }
-}
-
-async function saveSkillReview(reviewId: string, selected: string[]): Promise<void> {
-  const pending = await loadPendingSkillReviews();
-  const index = pending.findIndex((review) => review.id === reviewId);
-  if (index === -1) return;
-  const [review] = pending.splice(index, 1);
-  await savePendingSkillReviews(pending);
-  try {
-    const saved = review ? await saveSkillCandidates(review, selected) : 0;
-    if (saved > 0) {
-      await publish(
-        busEvent({
-          type: "notice",
-          text: `Saved ${saved} skill${saved === 1 ? "" : "s"} from that run.`
-        })
-      );
-    }
-  } catch (error) {
-    console.warn("[host] failed to save skills", error);
-  }
-}
-
-async function dismissSkillReview(reviewId: string): Promise<void> {
-  const pending = await loadPendingSkillReviews();
-  const remaining = pending.filter((review) => review.id !== reviewId);
-  if (remaining.length !== pending.length) await savePendingSkillReviews(remaining);
-}
-
-async function saveMemoryReview(reviewId: string, selected: string[]): Promise<void> {
-  const pending = await loadPendingReviews();
-  const index = pending.findIndex((review) => review.id === reviewId);
-  if (index === -1) return;
-  const [review] = pending.splice(index, 1);
-  await savePendingReviews(pending);
-  try {
-    const saved = await saveCandidates(review, selected);
-    if (saved.length > 0) {
-      await publish(
-        busEvent({
-          type: "notice",
-          text: `Saved ${saved.length} memory${saved.length === 1 ? "" : "s"} from that run.`
-        })
-      );
-    }
-  } catch (error) {
-    console.warn("[host] failed to save memories", error);
-  }
-}
-
-async function dismissMemoryReview(reviewId: string): Promise<void> {
-  const pending = await loadPendingReviews();
-  const remaining = pending.filter((review) => review.id !== reviewId);
-  if (remaining.length !== pending.length) await savePendingReviews(remaining);
 }
 
 /* ------------------------------------------------------------------ */
