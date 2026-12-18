@@ -105,6 +105,10 @@ export class SettingsView extends SettingsBase {
       }
     );
 
+    const textProtocolFallback = this.checkbox("textProtocolFallback", this.draft.textProtocolFallback !== false, (value) => {
+      this.draft.textProtocolFallback = value;
+    });
+
     const approvalMode = this.select(
       "approvalMode",
       [
@@ -273,6 +277,12 @@ export class SettingsView extends SettingsBase {
 
           h("div", { class: "section-title", text: "Agent" }),
           this.field("Tool calling", toolMode),
+          this.checkField(
+            "Allow text-protocol fallback when a provider rejects native tool calls",
+            textProtocolFallback,
+            "Retry once in the plain-text tool protocol instead of failing the run",
+            "Some endpoints reject OpenAI-style tool calls. With this on, Auto mode retries that model once using the text protocol, which works with any chat endpoint. Turn it off to fail fast with a clear error."
+          ),
           h("div", { class: "field-row" }, this.field("Max steps per run", maxSteps), this.field("Approvals", approvalMode)),
           this.field(
             "Unattended autonomy",

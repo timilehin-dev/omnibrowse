@@ -20,6 +20,8 @@ export type LoopState = {
   finishReport: FinishReport | null;
   settings: Settings;
   mode: "native" | "text";
+  /** Loaded only in text mode, so the native path never evaluates the adapter. */
+  textProtocolInstructions: ((toolIndex: string) => string) | null;
   step: number;
   repeats: Map<string, number>;
   failures: Map<string, number>;
