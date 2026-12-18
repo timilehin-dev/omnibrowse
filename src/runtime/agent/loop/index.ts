@@ -23,6 +23,8 @@ export async function runLoop(
     const step = await requestTurn(state);
     if (!step) return;
     await executeCalls(state, step);
+    // A finish call commits the run itself; no nudge, drift check or extra turn.
+    if (state.finishReport) break;
     const keepGoing = await finishStep(state, step);
     if (!keepGoing) break;
   }

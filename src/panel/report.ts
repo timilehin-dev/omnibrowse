@@ -124,6 +124,23 @@ export function buildRunReport(
 
   const capLine = cap > 0 ? `<span class="stat"><span class="k">Spend cap</span><span class="v">${formatCost(cap)}</span></span>` : "";
 
+  const report = run.report;
+  const outcome = report
+    ? `<section><h2>Outcome</h2><div class="outcome"><p class="summary">${esc(report.summary)}</p><p class="conf conf-${esc(
+        report.confidence
+      )}">Confidence: ${esc(report.confidence)}</p><ul class="ev">${report.evidence
+        .map((item) => `<li>${esc(item)}</li>`)
+        .join("")}</ul>${
+        report.next_steps?.length
+          ? `<p class="lbl">Next steps</p><ul>${report.next_steps.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>`
+          : ""
+      }${
+        report.artifacts?.length
+          ? `<p class="lbl">Artifacts</p><ul>${report.artifacts.map((item) => `<li><code>${esc(item)}</code></li>`).join("")}</ul>`
+          : ""
+      }</div></section>`
+    : "";
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -158,6 +175,11 @@ pre.text{white-space:pre-wrap;word-break:break-word;margin:8px 0 0;font:13px/1.5
 .tstat{font-size:12px;margin-top:6px;font-weight:600}
 .tstat.ok{color:var(--green)}.tstat.error{color:var(--red)}.tstat.running{color:var(--blue)}.tstat.denied{color:var(--red)}
 .empty{color:var(--muted)}
+.outcome .summary{margin:0 0 6px;font-size:15px}
+.outcome .conf{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--muted)}
+.outcome .conf.conf-high{color:var(--green)}.outcome .conf.conf-medium{color:var(--amber)}.outcome .conf.conf-low{color:var(--red)}
+.outcome .lbl{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.outcome ul{margin:0;padding-left:20px}
 .foot{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px}
 @media print{body{background:#fff;padding:0}.wrap{border:none;box-shadow:none;max-width:none;padding:0}}
 </style>
@@ -176,6 +198,7 @@ pre.text{white-space:pre-wrap;word-break:break-word;margin:8px 0 0;font:13px/1.5
     ${capLine}
   </div>
   ${run.error ? `<div class="msg tool" style="border-left-color:var(--red)"><div class="tstat error">${esc(run.error)}</div></div>` : ""}
+  ${outcome}
   <section><h2>Timeline</h2>${timeline}</section>
   <div class="foot">Run ${esc(run.id)} · generated ${new Date().toLocaleString()} · OmniBrowse</div>
 </div>

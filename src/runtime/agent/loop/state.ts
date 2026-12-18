@@ -1,7 +1,7 @@
 // Mutable state shared by the phases of one agent run.
 
 import type { AgentDeps } from "../types";
-import type { Message, Run, RunStatus, Settings, TabInfo } from "../../../shared/types";
+import type { FinishReport, Message, Run, RunStatus, Settings, TabInfo } from "../../../shared/types";
 import type { ToolGroup, ToolboxAccess } from "../../../tools/defs";
 import type { RunContext } from "../../run-context";
 import type { Message as ChatMessage } from "../../../shared/types";
@@ -16,6 +16,8 @@ export type LoopState = {
   run: Run;
   /** Explicit reducer-owned run state: notes, counters, plan ref and summary. */
   runState: RunState;
+  /** Set only by a successful `finish` call; ends the loop. */
+  finishReport: FinishReport | null;
   settings: Settings;
   mode: "native" | "text";
   step: number;

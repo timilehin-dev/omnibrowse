@@ -33,18 +33,32 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
 
 console.log("\nagent loop");
 
-await check("a tool-then-final run finishes done, dispatches the tool and writes the journal", async () => {
+await check("a tool-then-finish run ends done with a report and no extra turn", async () => {
   const capture = await runScenario({
     chatId: "chat-happy",
     text: "Read example.com and tell me the headline",
     turns: [
       { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
-      { text: "The headline says Example.", finish: "stop" }
+      {
+        calls: [
+          {
+            name: "finish",
+            args: {
+              summary: "The headline says Example.",
+              evidence: ["page_snapshot showed the heading 'Example'"],
+              confidence: "high"
+            }
+          }
+        ]
+      }
     ]
   });
 
   assert.equal(capture.finalRun?.status, "done", "run ends done");
-  assert.equal(capture.finalRun?.toolCalls, 1, "exactly one tool call recorded");
+  assert.equal(capture.finalRun?.toolCalls, 2, "the snapshot and the finish call both counted");
+  assert.equal(capture.finalRun?.report?.confidence, "high", "the report is persisted on the run");
+  // finish commits the run, so no third model request is made.
+  assert.equal(capture.fetchBodies.length, 2, "no turn runs after finish");
   // Native mode was used, so the first request carried the tool schemas.
   assert.ok(Array.isArray(capture.fetchBodies[0]?.tools), "native request carried tool schemas");
   assert.ok((capture.fetchBodies[0]?.tools as unknown[]).length > 0);
@@ -52,6 +66,11 @@ await check("a tool-then-final run finishes done, dispatches the tool and writes
   // "running" state lives on the draft append (onMessage), not in this stream.
   const toolUpdates = capture.toolUpdates.filter((row) => row.name === "page_snapshot");
   assert.ok(toolUpdates.some((row) => row.status === "ok"), "the tool part finished ok");
+  // The stored assistant message is the rendered report, not the draft prose.
+  const final = capture.messages[capture.messages.length - 1];
+  const text = final.parts.filter((part) => part.type === "text").map((part) => (part as { text: string }).text).join("\n");
+  assert.ok(text.includes("The headline says Example."), "the summary is rendered");
+  assert.ok(text.includes("page_snapshot showed the heading 'Example'"), "the evidence is rendered");
   // The status stream ended idle and passed through acting.
   assert.ok(capture.statuses.includes("acting"), "went to acting while the tool ran");
   assert.equal(capture.statuses[capture.statuses.length - 1], "idle", "returned to idle");

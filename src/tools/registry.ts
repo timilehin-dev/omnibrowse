@@ -9,6 +9,7 @@ import { TOOLS as PLAN_TOOLS } from "./meta/plan";
 import { TOOLS as MEMORY_TOOLS } from "./meta/memory";
 import { TOOLS as SKILL_TOOLS } from "./meta/skill";
 import { TOOLS as SYSTEM_TOOLS } from "./meta/system";
+import { TOOLS as FINISH_TOOLS } from "./meta/finish";
 import { TOOLS as CODE_TOOLS } from "./meta/code";
 import { TOOLS as DOCUMENT_TOOLS } from "./impl/documents";
 import { TOOLS as CDP_TOOLS } from "./impl/cdp";
@@ -33,7 +34,7 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
   schedule: "Cron jobs and recurring runs",
   memory: "Long-term memory across sessions",
   skill: "Reusable procedures",
-  system: "Toolbox discovery",
+  system: "Toolbox discovery and run completion",
   mcp: "Tools from configured MCP servers",
   cdp: "Trusted input, file upload, page JS, PDF, accessibility tree — attaches the debugger",
   network: "Request log, response bodies, request blocking",
@@ -55,6 +56,7 @@ export const ALL_TOOLS: ToolDefinition[] = [
   ...MEMORY_TOOLS,
   ...SKILL_TOOLS,
   ...SYSTEM_TOOLS,
+  ...FINISH_TOOLS,
   ...CODE_TOOLS,
   ...DOCUMENT_TOOLS,
   ...CDP_TOOLS,

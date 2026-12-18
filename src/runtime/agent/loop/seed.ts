@@ -101,6 +101,7 @@ export async function seedLoop(
     chatId,
     run,
     runState,
+    finishReport: null,
     settings,
     mode,
     step: checkpoint ? Math.max(0, Math.floor(checkpoint.step)) : 0,

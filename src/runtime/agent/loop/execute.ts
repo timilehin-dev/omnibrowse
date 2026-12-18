@@ -8,6 +8,7 @@ import { executeTool } from "../../../tools/registry";
 import { requiresApproval } from "../../policy";
 import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
 import { recordEvidenceText } from "../../evidence";
+import { fallbackFinishReport, parseFinishReport, renderFinishReport } from "../../finish-report";
 import { finalizeToolResult } from "../../toolResults";
 import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../../lib/vision";
 import { describeError } from "../../../shared/protocol";
@@ -27,6 +28,39 @@ import type { LoopState, StepData } from "./state";
 
 const NUDGE_EVERY = 8;
 const KNOWLEDGE_TOOLS = new Set("memory_document memory_write conversation_search skill_learn skill_save".split(" "));
+
+/**
+ * Commit a successful `finish` call: persist the report on the run, end the run
+ * and replace the model's draft prose with the rendered report. The loop breaks
+ * on the next check, so no nudge or extra turn runs after this.
+ */
+async function applyFinishReport(state: LoopState, draft: StepData["draft"], part: ToolPart): Promise<void> {
+  const parsed = parseFinishReport(part.args);
+  if (!parsed.ok) {
+    // The tool handler normally rejects this first; keep the failure visible if
+    // a future caller reaches the loop with unvalidated args.
+    part.status = "error";
+    part.outcome = {
+      ok: false,
+      summary: "invalid finish report",
+      error: parsed.error,
+      content: `${parsed.error} Re-issue finish with a summary, at least one observed evidence entry, and a confidence of high, medium or low.`
+    };
+    return;
+  }
+
+  state.finishReport = parsed.report;
+  state.run.report = parsed.report;
+  state.run.status = "done";
+  state.run.endedAt = Date.now();
+
+  const rendered = renderFinishReport(parsed.report);
+  draft.parts = [{ type: "text", text: rendered }, ...draft.parts.filter((item) => item.type !== "text")];
+  state.deps.events.onMessage(draft);
+  await chatStore.update(draft);
+  await runStore.save(state.run);
+  state.deps.events.onRun(state.run);
+}
 
 export async function executeCalls(state: LoopState, step: StepData): Promise<void> {
   const { run, settings, signal, chatId } = state;
@@ -240,6 +274,10 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       state.runState = addArtifactIds(state.runState, [part.outcome.artifact.id]);
     }
 
+    if (part.status === "ok" && part.name === "finish") {
+      await applyFinishReport(state, draft, part);
+    }
+
     state.deps.events.onToolUpdate(draft.id, part);
     await chatStore.update(draft);
     await runStore.save(run);
@@ -247,6 +285,7 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
 
   for (const segment of segments) {
     if (signal.aborted) throw new Error("Cancelled by the user.");
+    if (state.finishReport) break;
     if (segment.kind === "wave") {
       const results = await Promise.allSettled(
         segment.parts.map((part) =>
@@ -269,6 +308,25 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
   }
 
   if (signal.aborted) throw new Error("Cancelled by the user.");
+
+  // A finish call in a batch ends the step; any calls the model queued after it
+  // must not run and must not look pending forever.
+  if (state.finishReport) {
+    let skipped = false;
+    for (const part of partsToRun) {
+      if (part.status !== "running") continue;
+      part.status = "error";
+      part.finishedAt = Date.now();
+      part.outcome = {
+        ok: false,
+        summary: "not run",
+        content: "The run finished before this call ran. It was not executed."
+      };
+      state.deps.events.onToolUpdate(draft.id, part);
+      skipped = true;
+    }
+    if (skipped) await chatStore.update(draft);
+  }
 
   let lastOutcome: StepData["lastOutcome"] = null;
   for (let index = partsToRun.length - 1; index >= 0; index -= 1) {

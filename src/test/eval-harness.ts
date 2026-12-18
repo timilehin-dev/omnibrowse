@@ -303,7 +303,18 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
       text: "Read example.com and tell me the headline",
       turns: [
         { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
-        { text: "The headline says Example.", finish: "stop" }
+        {
+          calls: [
+            {
+              name: "finish",
+              args: {
+                summary: "The headline says Example.",
+                evidence: ["page_snapshot showed the heading 'Example'"],
+                confidence: "high"
+              }
+            }
+          ]
+        }
       ]
     }
   },
@@ -331,7 +342,19 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
       approve: false,
       turns: [
         { calls: [{ name: "tab_close", args: { tabId: 1 } }] },
-        { text: "Understood, I will not close it.", finish: "stop" }
+        {
+          calls: [
+            {
+              name: "finish",
+              args: {
+                summary: "The tab is still open; you declined the close.",
+                evidence: ["tab_close was denied at the approval prompt and did not run"],
+                confidence: "high",
+                next_steps: ["Ask me to close it if you change your mind"]
+              }
+            }
+          ]
+        }
       ]
     }
   },
