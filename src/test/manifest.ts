@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readPanelCss } from "./panel-css";
+import { readChatView, readPanelCss } from "./panel-css";
 import { readFileSync } from "node:fs";
 import { readdirSync, statSync } from "node:fs";
 
@@ -140,7 +140,7 @@ await check("the panel is the only extension UI surface", () => {
   assert.match(html, /panel\.css/);
   const panel = readFileSync("src/panel/app.ts", "utf8");
   assert.doesNotMatch(panel, /getURL\("desk\.html"\)/, "no full-page desk is linked from the panel");
-  const chat = readFileSync("src/panel/views/chat.ts", "utf8");
+  const chat = readChatView();
   assert.match(chat, /renderMarkdown/, "the redesigned panel still renders rich chat content");
 });
 
