@@ -1,3 +1,4 @@
+import { downloadBlob } from "./download";
 import type { Message, Run, Settings } from "../shared/types";
 import { redactSecrets } from "../lib/redact";
 import { estimateCost, formatCost, spendCap } from "../lib/cost";
@@ -203,15 +204,6 @@ export function downloadRunReport(
   const filename = runReportFilename(run);
   const html = buildRunReport(run, messages, settings);
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.rel = "noopener";
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadBlob(blob, filename, true);
   return { filename, bytes: blob.size };
 }

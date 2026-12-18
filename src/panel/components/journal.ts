@@ -1,14 +1,10 @@
+import { clip } from "../../lib/clip";
 import { h } from "../dom";
 import type { State } from "../store";
 import type { ToolPart } from "../../shared/types";
 
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
-function clip(text: string, max = 90): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 /** Collapsible live tool log in the panel footer. */

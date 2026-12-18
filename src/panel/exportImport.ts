@@ -1,3 +1,4 @@
+import { downloadBlob } from "./download";
 import type {
   Artifact,
   Chat,
@@ -99,17 +100,7 @@ export async function exportAll(): Promise<{ filename: string; bytes: number }> 
   const blob = new Blob([json], { type: "application/json" });
   const filename = `omnibrowse-export-${stamp()}.json`;
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.rel = "noopener";
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-
+  downloadBlob(blob, filename, true);
   return { filename, bytes: blob.size };
 }
 

@@ -1,3 +1,4 @@
+export { describeError as textOf } from "../../shared/protocol";
 // Shared parameter helpers for service-worker routes.
 
 import { getTab } from "../tabs";
@@ -39,16 +40,6 @@ export function strList(params: Record<string, unknown>, key: string): string[] 
   const value = params[key];
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is string => typeof item === "string");
-}
-
-export function textOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return "unknown error";
-  }
 }
 
 export function requireTabId(params: Record<string, unknown>): number {

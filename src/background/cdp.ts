@@ -8,21 +8,13 @@
  * attached when a call returns.
  */
 
+import { describeError as textOf } from "../shared/protocol";
+
 export type CdpSend = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
 export type CdpEvent = { method: string; params: Record<string, unknown> };
 
 const PROTOCOL_VERSION = "1.3";
-
-function textOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return "unknown error";
-  }
-}
 
 function attachError(tabId: number, error: unknown): Error {
   const raw = textOf(error);

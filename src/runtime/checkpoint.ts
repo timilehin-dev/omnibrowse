@@ -1,3 +1,4 @@
+import { clipValue as clip } from "../lib/clip";
 import { db } from "../lib/db";
 import { redactClip } from "../lib/redact";
 
@@ -52,11 +53,6 @@ const keyFor = (runId: string) => `${KEY_PREFIX}${runId}`;
 const MAX_GOAL = 200;
 const MAX_SUMMARY = 160;
 const MAX_TOOL = 80;
-
-function clip(value: unknown, max: number): string {
-  const clean = String(value ?? "").replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
 
 function isNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
