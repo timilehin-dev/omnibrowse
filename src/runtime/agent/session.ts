@@ -12,6 +12,14 @@ import type { AgentDeps } from "./types";
 import { TOOL_SUPPORT_CACHE, newId } from "./helpers";
 import { runLoop } from "./loop";
 
+export function modeForSettings(settings: Settings): "native" | "text" {
+  if (settings.toolMode === "native") return "native";
+  if (settings.toolMode === "text") return "text";
+  if (settings.textProtocolFallback === false) return "native";
+  const key = `${settings.baseUrl}::${settings.model}`;
+  return TOOL_SUPPORT_CACHE.get(key) === false ? "text" : "native";
+}
+
 export class AgentSession {
   private controller: AbortController | null = null;
   private running = false;
@@ -27,10 +35,7 @@ export class AgentSession {
   }
 
   private modeFor(settings: Settings): "native" | "text" {
-    if (settings.toolMode === "native") return "native";
-    if (settings.toolMode === "text") return "text";
-    const key = `${settings.baseUrl}::${settings.model}`;
-    return TOOL_SUPPORT_CACHE.get(key) === false ? "text" : "native";
+    return modeForSettings(settings);
   }
 
   async send(chatId: string, text: string): Promise<void> {

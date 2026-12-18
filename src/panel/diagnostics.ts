@@ -26,7 +26,7 @@ function safeSettings(settings: Settings): Record<string, unknown> {
     maxSteps: settings.maxSteps,
     approvalMode: settings.approvalMode,
     autonomy: settings.autonomy,
-    textProtocolDisabled: settings.textProtocolDisabled,
+    textProtocolFallback: settings.textProtocolFallback !== false,
     embeddingsConfigured: Boolean(settings.embeddingsModel?.trim()),
     memoryExtraction: settings.memoryExtraction,
     skillProposal: settings.skillProposal,

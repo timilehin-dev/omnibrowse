@@ -15,7 +15,7 @@ import { documentsBlock } from "../../memory/documents";
 import { RunContext } from "../../run-context";
 import { loadCheckpoint } from "../../checkpoint";
 import { restoreRunState, setPlanRef, setSummary } from "../run-state";
-import { textProtocolInstructions } from "../../../providers/text-protocol";
+import { loadTextProtocolInstructions } from "../../../providers/text-adapter";
 import type { LoopState } from "./state";
 
 const CONTEXT_BUDGET = 40_000;
@@ -104,6 +104,7 @@ export async function seedLoop(
     finishReport: null,
     settings,
     mode,
+    textProtocolInstructions: mode === "text" ? await loadTextProtocolInstructions() : null,
     step: checkpoint ? Math.max(0, Math.floor(checkpoint.step)) : 0,
     repeats: new Map(),
     failures: new Map(),
@@ -129,7 +130,9 @@ export async function seedLoop(
         soul: state.documents.soul,
         userProfile: state.documents.user,
         notes: state.documents.memory,
-        textProtocol: state.mode === "text" ? textProtocolInstructions(toolPromptIndex(state.mounted)) : ""
+        textProtocol: state.mode === "text" && state.textProtocolInstructions
+          ? state.textProtocolInstructions(toolPromptIndex(state.mounted))
+          : ""
       });
       state.stableHeadKey = key;
     }

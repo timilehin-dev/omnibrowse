@@ -7,7 +7,7 @@ import { parseHeaders } from "../../../lib/providers-text";
 import { describeError } from "../../../shared/protocol";
 import { ProviderError, streamCompletion, type OpenAIMessage } from "../../../providers/openai";
 import { streamWithFallback } from "../../../providers/fallback";
-import { parseTextProtocol } from "../../../providers/text-protocol";
+import { decideTextFallback, loadTextProtocolInstructions, parseTextTurn } from "../../../providers/text-adapter";
 import { toOpenAITools } from "../../../tools/registry";
 import { buildFreshContext, ephemeralNoteLines } from "../../prompt";
 import { planBlock, loadPlan, nextPending } from "../../planner";
@@ -189,15 +189,18 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
       break;
     } catch (error) {
       lastError = error;
-      const canFallback =
-        attempt === 0 &&
-        state.mode === "native" &&
-        settings.toolMode === "auto" &&
-        error instanceof ProviderError &&
-        error.looksLikeToolRejection;
-      if (!canFallback) throw error;
+      const decision = decideTextFallback({
+        attempt,
+        mode: state.mode,
+        toolMode: settings.toolMode,
+        textProtocolFallback: settings.textProtocolFallback,
+        rejectedNative: error instanceof ProviderError && error.looksLikeToolRejection,
+        error
+      });
+      if (decision.action !== "fallback") throw decision.error;
 
       state.mode = "text";
+      state.textProtocolInstructions = await loadTextProtocolInstructions();
       TOOL_SUPPORT_CACHE.set(`${settings.baseUrl}::${settings.model}`, false);
       buffer = "";
       draft.parts = [{ type: "text", text: "" }];
@@ -223,7 +226,7 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
     run.completionTokens += estimateTokens(turn.text);
   }
 
-  const parsed = state.mode === "text" ? parseTextProtocol(turn.text) : { text: turn.text, calls: turn.toolCalls };
+  const parsed = state.mode === "text" ? await parseTextTurn(turn.text) : { text: turn.text, calls: turn.toolCalls };
   const storedText = state.mode === "text" ? turn.text : parsed.text;
   const calls = parsed.calls;
 

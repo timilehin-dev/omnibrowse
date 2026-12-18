@@ -26,9 +26,10 @@ export type Settings = {
   temperature: number;
   maxTokens: number;
   toolMode: "auto" | "native" | "text";
+  /** Allow an automatic native→text-protocol retry when a provider rejects native tool calls. */
+  textProtocolFallback: boolean;
   maxSteps: number;
   approvalMode: "ask" | "allow-all";
-  textProtocolDisabled: boolean;
   /** How much an unattended run (schedule or detached task) may do without a human. */
   autonomy: "strict" | "standard" | "full";
   /** Empty disables semantic memory search. */
@@ -75,9 +76,9 @@ export const DEFAULT_SETTINGS: Settings = {
   temperature: 0.2,
   maxTokens: 2048,
   toolMode: "auto",
+  textProtocolFallback: true,
   maxSteps: 30,
   approvalMode: "ask",
-  textProtocolDisabled: false,
   autonomy: "standard",
   embeddingsModel: "",
   memoryExtraction: true,
