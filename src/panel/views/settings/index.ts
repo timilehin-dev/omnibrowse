@@ -93,76 +93,36 @@ export class SettingsView extends SettingsBase {
       }
     );
 
-    const exfiltrationGuard = h("input", {
-      type: "checkbox",
-      id: "exfiltrationGuard",
-      checked: this.draft.exfiltrationGuard !== false
-    });
-    exfiltrationGuard.addEventListener("change", () => {
-      this.draft.exfiltrationGuard = exfiltrationGuard.checked;
+    const exfiltrationGuard = this.checkbox("exfiltrationGuard", this.draft.exfiltrationGuard !== false, (value) => {
+      this.draft.exfiltrationGuard = value;
     });
 
-    const memoryExtraction = h("input", {
-      type: "checkbox",
-      id: "memoryExtraction",
-      checked: this.draft.memoryExtraction !== false
-    });
-    memoryExtraction.addEventListener("change", () => {
-      this.draft.memoryExtraction = memoryExtraction.checked;
+    const memoryExtraction = this.checkbox("memoryExtraction", this.draft.memoryExtraction !== false, (value) => {
+      this.draft.memoryExtraction = value;
     });
 
-    const skillProposal = h("input", {
-      type: "checkbox",
-      id: "skillProposal",
-      checked: this.draft.skillProposal !== false
-    });
-    skillProposal.addEventListener("change", () => {
-      this.draft.skillProposal = skillProposal.checked;
+    const skillProposal = this.checkbox("skillProposal", this.draft.skillProposal !== false, (value) => {
+      this.draft.skillProposal = value;
     });
 
-    const parallelToolCalls = h("input", {
-      type: "checkbox",
-      id: "parallelToolCalls",
-      checked: this.draft.parallelToolCalls !== false
-    });
-    parallelToolCalls.addEventListener("change", () => {
-      this.draft.parallelToolCalls = parallelToolCalls.checked;
+    const parallelToolCalls = this.checkbox("parallelToolCalls", this.draft.parallelToolCalls !== false, (value) => {
+      this.draft.parallelToolCalls = value;
     });
 
-    const knowledgeNudge = h("input", {
-      type: "checkbox",
-      id: "knowledgeNudge",
-      checked: this.draft.knowledgeNudge !== false
-    });
-    knowledgeNudge.addEventListener("change", () => {
-      this.draft.knowledgeNudge = knowledgeNudge.checked;
+    const knowledgeNudge = this.checkbox("knowledgeNudge", this.draft.knowledgeNudge !== false, (value) => {
+      this.draft.knowledgeNudge = value;
     });
 
-    const progressNudge = h("input", {
-      type: "checkbox",
-      id: "progressNudge",
-      checked: this.draft.progressNudge !== false
-    });
-    progressNudge.addEventListener("change", () => {
-      this.draft.progressNudge = progressNudge.checked;
+    const progressNudge = this.checkbox("progressNudge", this.draft.progressNudge !== false, (value) => {
+      this.draft.progressNudge = value;
     });
 
-    const planNudge = h("input", {
-      type: "checkbox",
-      id: "planNudge",
-      checked: this.draft.planNudge !== false
-    });
-    planNudge.addEventListener("change", () => {
-      this.draft.planNudge = planNudge.checked;
+    const planNudge = this.checkbox("planNudge", this.draft.planNudge !== false, (value) => {
+      this.draft.planNudge = value;
     });
 
-    const vision = h("input", {
-      type: "checkbox",
-      id: "vision",
-      checked: this.draft.vision === true
-    });
-    vision.addEventListener("change", () => {
-      this.draft.vision = vision.checked;
+    const vision = this.checkbox("vision", this.draft.vision === true, (value) => {
+      this.draft.vision = value;
     });
 
     const fallbacksInput = h("textarea", {

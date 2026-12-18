@@ -3,7 +3,7 @@
 import type { Settings } from "../../shared/types";
 import { chatStore } from "../../lib/db";
 import { streamCompletion } from "../../providers/openai";
-import { parseHeaders } from "../../lib/providers-text";
+import { completeText } from "../complete";
 import { generateChatTitle } from "../title";
 import { busEvent, publish } from "../../shared/bus";
 import { lastAssistantText } from "./text";
@@ -21,27 +21,8 @@ export async function maybeTitleChat(chatId: string, prompt: string, settings: S
     const reply = await lastAssistantText(chatId);
     if (!reply) return;
 
-    const complete = async (turns: Parameters<typeof streamCompletion>[0]["messages"]): Promise<string> => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), TITLE_TIMEOUT_MS);
-      try {
-        const turn = await streamCompletion({
-          config: {
-            baseUrl: settings.baseUrl,
-            apiKey: settings.apiKey,
-            model: settings.routing?.extraction || settings.model,
-            temperature: 0,
-            maxTokens: 32,
-            headers: parseHeaders(settings.extraHeaders)
-          },
-          messages: turns,
-          signal: controller.signal
-        });
-        return turn.text;
-      } finally {
-        window.clearTimeout(timer);
-      }
-    };
+    const complete = (turns: Parameters<typeof streamCompletion>[0]["messages"]): Promise<string> =>
+      completeText(settings, turns, settings.routing?.extraction || settings.model, 32, TITLE_TIMEOUT_MS);
 
     const title = await generateChatTitle({ text: prompt, reply, complete });
     const fresh = await chatStore.get(chatId);

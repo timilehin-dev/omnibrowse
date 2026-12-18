@@ -25,6 +25,12 @@ export abstract class SettingsBase {
     return input;
   }
 
+  protected checkbox(id: string, checked: boolean, onChange: (value: boolean) => void): HTMLInputElement {
+    const input = h("input", { type: "checkbox", id, checked });
+    input.addEventListener("change", () => onChange(input.checked));
+    return input;
+  }
+
   protected number(id: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void): HTMLInputElement {
     const input = h("input", { id, type: "number", value: String(value), min: String(min), max: String(max), step: String(step) });
     input.addEventListener("input", () => {

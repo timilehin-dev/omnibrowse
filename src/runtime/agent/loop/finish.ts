@@ -2,6 +2,7 @@
 
 import { parseHeaders } from "../../../lib/providers-text";
 import { streamCompletion } from "../../../providers/openai";
+import { completeText } from "../../complete";
 import { runStore } from "../../../lib/db";
 import { saveCheckpoint } from "../../checkpoint";
 import { nextPending } from "../../planner";
@@ -74,56 +75,32 @@ export async function finishStep(state: LoopState, step: StepData): Promise<bool
     const plan = state.context.planEviction();
     if (plan) {
       const result = await summarizeWire(plan.messages, async (digest) => {
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 30_000);
-        try {
-          const turn = await streamCompletion({
-            config: {
-              baseUrl: settings.baseUrl,
-              apiKey: settings.apiKey,
-              model: settings.routing?.compaction || settings.model,
-              temperature: 0,
-              maxTokens: 400,
-              headers: parseHeaders(settings.extraHeaders)
-            },
-            messages: [
-              { role: "system", content: SUMMARY_SYSTEM_PROMPT },
-              { role: "user", content: summaryUserPrompt(digest) }
-            ],
-            signal: controller.signal
-          });
-          return turn.text;
-        } finally {
-          window.clearTimeout(timer);
-        }
+        return completeText(
+          settings,
+          [
+            { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+            { role: "user", content: summaryUserPrompt(digest) }
+          ],
+          settings.routing?.compaction || settings.model,
+          400,
+          30_000
+        );
       }).catch(() => ({ ok: false as const, reason: "provider-error" as const }));
 
       if (result.ok) {
         const merged: string = state.summary ? `${state.summary}\n\n${result.summary}` : result.summary;
         if (merged.length > 3_600) {
           const condensed = await summariseRollingSummary(merged, async (digest) => {
-            const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 30_000);
-            try {
-              const turn = await streamCompletion({
-                config: {
-                  baseUrl: settings.baseUrl,
-                  apiKey: settings.apiKey,
-                  model: settings.routing?.compaction || settings.model,
-                  temperature: 0,
-                  maxTokens: 400,
-                  headers: parseHeaders(settings.extraHeaders)
-                },
-                messages: [
-                  { role: "system", content: SUMMARY_SYSTEM_PROMPT },
-                  { role: "user", content: digest }
-                ],
-                signal: controller.signal
-              });
-              return turn.text;
-            } finally {
-              window.clearTimeout(timer);
-            }
+            return completeText(
+              settings,
+              [
+                { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+                { role: "user", content: digest }
+              ],
+              settings.routing?.compaction || settings.model,
+              400,
+              30_000
+            );
           });
           state.summary = condensed ?? merged;
         } else {
