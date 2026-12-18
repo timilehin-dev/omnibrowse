@@ -1,6 +1,6 @@
 // The Settings view: model, providers, budgets and site policies.
 
-import type { Settings } from "../../../shared/types";
+import { DEFAULT_SETTINGS, type DecisionSettings, type Settings } from "../../../shared/types";
 import { actions, store } from "../../store";
 import { clear, h } from "../../dom";
 import { rpc } from "../../rpc";
@@ -17,6 +17,7 @@ export class SettingsView extends SettingsBase {
   constructor() {
     super();
     this.draft = { ...store.get().settings };
+    this.draft.decision = { ...DEFAULT_SETTINGS.decision, ...this.draft.decision };
 
     const baseUrl = this.input("https://api.openai.com/v1", this.draft.baseUrl, (value) => (this.draft.baseUrl = value));
     const apiKey = this.input("sk-…", this.draft.apiKey, (value) => (this.draft.apiKey = value), "password");
@@ -54,6 +55,42 @@ export class SettingsView extends SettingsBase {
     const maxSteps = this.number("maxSteps", this.draft.maxSteps, 1, 200, 1, (value) => {
       this.draft.maxSteps = value;
     });
+
+    const patchDecision = (patch: Partial<DecisionSettings>): void => {
+      this.draft.decision = { ...this.draft.decision, ...patch };
+    };
+
+    const decisionEnabled = this.checkbox("decisionEnabled", this.draft.decision.enabled === true, (value) => {
+      patchDecision({ enabled: value });
+    });
+    const decisionBaseUrl = this.input("https://provider.example/api/v1", this.draft.decision.baseUrl, (value) => {
+      patchDecision({ baseUrl: value });
+    });
+    const decisionEndpoint = this.input("https://provider.example/custom/decisions", this.draft.decision.endpoint, (value) => {
+      patchDecision({ endpoint: value });
+    });
+    const decisionModel = this.input("provider/model-name", this.draft.decision.model, (value) => {
+      patchDecision({ model: value });
+    });
+    const decisionKey = this.input("classifier API key", this.draft.decision.apiKey, (value) => {
+      patchDecision({ apiKey: value });
+    }, "password");
+    const decisionTimeout = this.number(
+      "decisionTimeoutMs",
+      this.draft.decision.timeoutMs,
+      250,
+      60_000,
+      100,
+      (value) => patchDecision({ timeoutMs: value })
+    );
+    const decisionThreshold = this.number(
+      "decisionConfidenceThreshold",
+      this.draft.decision.confidenceThreshold,
+      0,
+      1,
+      0.05,
+      (value) => patchDecision({ confidenceThreshold: value })
+    );
 
     const toolMode = this.select(
       "toolMode",
@@ -201,6 +238,37 @@ export class SettingsView extends SettingsBase {
             { class: "field-row" },
             this.field("Temperature", temperature),
             this.field("Max output tokens", maxTokens)
+          ),
+
+          h("div", { class: "section-title", text: "Decision model" }),
+          h("div", {
+            class: "help",
+            text:
+              "Optional external constrained classifier. It advises on routing and yes/no gates only — never tool arguments or page content. It receives an allowlisted summary: goal, plan step, recent tool names and outcomes, active host and a progress note. Page text, snapshots, cookies, storage, memories, profile, credentials and tool payloads are never sent. Disabled or empty means every caller uses its local heuristic and no request is made."
+          }),
+          this.checkField(
+            "Enable decision model",
+            decisionEnabled,
+            "Use the external classifier as an advisory router and gate",
+            "Off by default. When off, no decision request is made and the agent behaves exactly as before."
+          ),
+          this.field(
+            "Base URL",
+            decisionBaseUrl,
+            "Any service implementing POST {baseUrl}/decisions with { model, state, questions }. /decisions is appended automatically."
+          ),
+          this.field(
+            "Endpoint override",
+            decisionEndpoint,
+            "Optional full endpoint URL for providers with a different path. Overrides the base URL."
+          ),
+          this.field("Model", decisionModel, "The classifier model name the provider expects."),
+          this.field("API key", decisionKey, "Stored locally in this browser profile and sent only to the URL above. Never exported or logged."),
+          h(
+            "div",
+            { class: "field-row" },
+            this.field("Timeout (ms)", decisionTimeout, "A slow classifier never blocks the run; it falls back locally."),
+            this.field("Confidence threshold", decisionThreshold, "Below this, callers fall back to local heuristics.")
           ),
 
           h("div", { class: "section-title", text: "Agent" }),
