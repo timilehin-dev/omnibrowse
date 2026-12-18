@@ -1,5 +1,24 @@
 // User settings and the defaults every store merges over.
 
+/**
+ * Optional external constrained-classifier provider. It is advisory only:
+ * policy, provenance and approvals stay deterministic and local. Disabled and
+ * empty by default, so an unconfigured install never makes a network call.
+ */
+export type DecisionSettings = {
+  enabled: boolean;
+  /** Base URL; `/decisions` is appended unless an endpoint override is set. */
+  baseUrl: string;
+  /** Full endpoint override for providers with a different path. */
+  endpoint: string;
+  model: string;
+  apiKey: string;
+  /** Request timeout in milliseconds. */
+  timeoutMs: number;
+  /** Answers below this confidence fall back to local heuristics. */
+  confidenceThreshold: number;
+};
+
 export type Settings = {
   baseUrl: string;
   apiKey: string;
@@ -32,6 +51,8 @@ export type Settings = {
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
   fallbacks: Array<{ baseUrl: string; apiKey: string; model: string }>;
   routing: { extraction?: string; compaction?: string; drift?: string };
+  /** Optional constrained-classifier provider used for routing hints and gates. */
+  decision: DecisionSettings;
   extraHeaders: string;
   /** Remote MCP servers whose tools are registered for every run. */
   mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;
@@ -69,6 +90,15 @@ export const DEFAULT_SETTINGS: Settings = {
   exfiltrationGuard: true,
   fallbacks: [],
   routing: {},
+  decision: {
+    enabled: false,
+    baseUrl: "",
+    endpoint: "",
+    model: "",
+    apiKey: "",
+    timeoutMs: 2500,
+    confidenceThreshold: 0.6
+  },
   extraHeaders: "",
   mcpServers: [],
   costPerMTokIn: 0,
