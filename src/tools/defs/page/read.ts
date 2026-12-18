@@ -5,6 +5,7 @@ import { renderSnapshot, subtreeOf } from "../../../shared/protocol";
 import { displayUrl, isScriptableUrl } from "../../../lib/url";
 import type { ToolDefinition } from "../types";
 import { frameIdParam, snapshotOf, tabIdParam } from "../helpers";
+import { toolOk, toolFail } from "..";
 
 export const PAGE_READ_TOOLS: ToolDefinition[] = [
   {
@@ -33,12 +34,7 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       const snap = await snapshotOf(ctx, tabId, frameId, mode, (args.max as number | undefined) ?? 900);
       const tree = renderSnapshot(snap.nodes);
       const note = snap.truncated ? `\n\n…truncated at ${snap.nodes.length} of ${snap.total} nodes. Narrow the view with page_find.` : "";
-      return {
-        ok: true,
-        summary: `${snap.nodes.length} nodes`,
-        content: `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`,
-        data: { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url }
-      };
+      return toolOk(`${snap.nodes.length} nodes`, `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`, { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url });
     }
   },
 
@@ -61,7 +57,7 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
     handler: async (args, ctx) => {
       const ref = String(args.ref ?? "").trim();
       if (!ref) {
-        return { ok: false, summary: "no ref", error: "ref required", content: "page_node needs a ref from a recent page_snapshot, e.g. e42." };
+        return toolFail("no ref", "ref required", "page_node needs a ref from a recent page_snapshot, e.g. e42.");
       }
       const tabId = args.tabId as number | undefined;
       const frameId = (args.frameId as number | undefined) ?? 0;
@@ -73,23 +69,13 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       const sub = subtreeOf(snap.nodes, ref, max);
 
       if (!sub.root) {
-        return {
-          ok: true,
-          summary: "ref not found",
-          content: `${snap.title}\n${displayUrl(snap.url)}\n\nReference ${ref} is not in the current page. The page may have navigated or re-rendered — call page_snapshot again and use a fresh reference.`,
-          data: { found: false }
-        };
+        return toolOk("ref not found", `${snap.title}\n${displayUrl(snap.url)}\n\nReference ${ref} is not in the current page. The page may have navigated or re-rendered — call page_snapshot again and use a fresh reference.`, { found: false });
       }
 
       const lead = `Interior of [${ref}] ${sub.root.role}${sub.root.name ? ` \"${sub.root.name}\"` : ""}:`;
       const tree = renderSnapshot(sub.nodes, 12000);
       const note = sub.truncated ? `\n(subtree truncated at ${sub.nodes.length} nodes.)` : "";
-      return {
-        ok: true,
-        summary: `${sub.nodes.length - 1} nodes under [${ref}]`,
-        content: `${snap.title}\n${displayUrl(snap.url)}\n\n${lead}\n${tree || "(no children)"}${note}`,
-        data: { found: true, nodes: sub.nodes.length, truncated: sub.truncated }
-      };
+      return toolOk(`${sub.nodes.length - 1} nodes under [${ref}]`, `${snap.title}\n${displayUrl(snap.url)}\n\n${lead}\n${tree || "(no children)"}${note}`, { found: true, nodes: sub.nodes.length, truncated: sub.truncated });
     }
   },
 
@@ -117,12 +103,7 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
           payload: { selector: args.selector }
         }
       );
-      return {
-        ok: true,
-        summary: `${result.characters} characters`,
-        content: `${result.title}\n${displayUrl(result.url)}\n\n${result.text || "(no readable text)"}`,
-        data: { characters: result.characters, truncated: result.truncated }
-      };
+      return toolOk(`${result.characters} characters`, `${result.title}\n${displayUrl(result.url)}\n\n${result.text || "(no readable text)"}`, { characters: result.characters, truncated: result.truncated });
     }
   },
 
@@ -151,12 +132,7 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       });
       const rows = result.results;
       const text = rows.length ? renderSnapshot(rows, 6000) : "No matching elements.";
-      return {
-        ok: true,
-        summary: `${rows.length} match${rows.length === 1 ? "" : "es"}`,
-        content: text,
-        data: { count: rows.length }
-      };
+      return toolOk(`${rows.length} match${rows.length === 1 ? "" : "es"}`, text, { count: rows.length });
     }
   },
 ];

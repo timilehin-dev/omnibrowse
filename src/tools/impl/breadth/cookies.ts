@@ -4,6 +4,7 @@ import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { when } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk } from "../../defs";
 
 export const COOKIE_TOOLS: ToolDefinition[] = [
   tool("storage", "cookie_get", "List the cookies a URL would send: name, value, domain, path, expiry and flags. Use it to check whether a session is still valid, which flags a site sets, or what changed after a login.", "read", "never", {
@@ -26,12 +27,7 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
       }>("cookie.list", { url: args.url });
 
       if (result.count === 0) {
-        return {
-          ok: true,
-          summary: "no cookies",
-          content: `No cookies are stored for ${displayUrl(result.url)}. Either the site is not signed in or it keeps state in localStorage — try storage_get.`,
-          data: result
-        };
+        return toolOk("no cookies", `No cookies are stored for ${displayUrl(result.url)}. Either the site is not signed in or it keeps state in localStorage — try storage_get.`, result);
       }
 
       const lines = result.cookies.map((cookie) => {
@@ -44,12 +40,7 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
         return `${cookie.name}=${cookie.value} — ${cookie.domain}${cookie.path} [${flags.join(" ")}]`;
       });
 
-      return {
-        ok: true,
-        summary: `${result.count} cookies`,
-        content: `Cookies for ${displayUrl(result.url)}:\n${lines.join("\n")}`,
-        data: result
-      };
+      return toolOk(`${result.count} cookies`, `Cookies for ${displayUrl(result.url)}:\n${lines.join("\n")}`, result);
     }),
 
   tool("storage", "cookie_set", "Create or overwrite a cookie for a URL. Values are stored verbatim. Handy for seeding a session token or a feature flag; the domain and path must be compatible with the URL or Chrome rejects it.", "write", "never", {
@@ -79,12 +70,7 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
       });
 
       const cookie = result.cookie;
-      return {
-        ok: true,
-        summary: `set cookie ${cookie.name}`,
-        content: `Set ${cookie.name} for ${cookie.domain}${cookie.path}${cookie.session ? " as a session cookie" : ""}. Reload the tab if the page needs to pick it up.`,
-        data: result
-      };
+      return toolOk(`set cookie ${cookie.name}`, `Set ${cookie.name} for ${cookie.domain}${cookie.path}${cookie.session ? " as a session cookie" : ""}. Reload the tab if the page needs to pick it up.`, result);
     }),
 
   tool("storage", "cookie_clear", "Delete one cookie by name for a URL. This signs the user out of that site if the cookie was the session — it cannot be undone.", "destructive", "always", {
@@ -95,11 +81,6 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
         url: args.url,
         name: args.name
       });
-      return {
-        ok: true,
-        summary: `removed ${result.removed.name}`,
-        content: `Deleted the cookie ${result.removed.name} for ${displayUrl(result.removed.url)}. If it was a session cookie, that site is now signed out.`,
-        data: result
-      };
+      return toolOk(`removed ${result.removed.name}`, `Deleted the cookie ${result.removed.name} for ${displayUrl(result.removed.url)}. If it was a session cookie, that site is now signed out.`, result);
     }),
 ];

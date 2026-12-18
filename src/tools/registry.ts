@@ -16,6 +16,7 @@ import { TOOLS as BREADTH_TOOLS } from "./impl/breadth";
 import { TOOLS as EXTRACT_TOOLS } from "./impl/extract";
 import { schemaToPrompt, validateArgs } from "./schema";
 import { classifyError, isRetryable, NEXT_STEP } from "./errors";
+import { toolFail } from "./defs";
 
 export type OpenAITool = {
   type: "function";
@@ -196,26 +197,16 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
   const started = Date.now();
   const tool = TOOL_BY_NAME.get(name);
   if (!tool) {
-    return {
-      ok: false,
-      summary: "unknown tool",
-      content: `There is no tool named "${name}". Call toolbox_load if it belongs to a group you have not loaded.`,
-      error: `unknown tool ${name}`
-    };
+    return toolFail("unknown tool", `unknown tool ${name}`, `There is no tool named "${name}". Call toolbox_load if it belongs to a group you have not loaded.`);
   }
 
   const validation = validateArgs(tool.parameters, rawArgs);
   if (!validation.ok) {
-    return {
-      ok: false,
-      summary: "invalid arguments",
-      content: `${validation.error} Re-issue the call with corrected arguments.`,
-      error: validation.error
-    };
+    return toolFail("invalid arguments", validation.error, `${validation.error} Re-issue the call with corrected arguments.`);
   }
 
   if (ctx.signal.aborted) {
-    return { ok: false, summary: "cancelled", content: "The run was cancelled before this tool executed.", error: "cancelled" };
+    return toolFail("cancelled", "cancelled", "The run was cancelled before this tool executed.");
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -224,12 +215,7 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
     const timeoutMs = 45_000;
     const cancelled = new Promise<ToolOutcome>((resolve) => {
       onAbort = () =>
-        resolve({
-          ok: false,
-          summary: "cancelled",
-          content: `${name} was cancelled before it finished. The run was stopped by the user.`,
-          error: "cancelled"
-        });
+        resolve(toolFail("cancelled", "cancelled", `${name} was cancelled before it finished. The run was stopped by the user.`));
       if (ctx.signal.aborted) onAbort();
       else ctx.signal.addEventListener("abort", onAbort, { once: true });
     });
@@ -237,7 +223,7 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
       tool.handler(validation.value, ctx),
       new Promise<ToolOutcome>((resolve) => {
         timer = setTimeout(
-          () => resolve({ ok: false, summary: "timeout", content: `${name} did not finish within ${timeoutMs / 1000}s.`, error: "timeout" }),
+          () => resolve(toolFail("timeout", "timeout", `${name} did not finish within ${timeoutMs / 1000}s.`)),
           timeoutMs
         );
       }),

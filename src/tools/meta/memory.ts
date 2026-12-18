@@ -18,6 +18,7 @@ import {
 import { searchTranscript } from "../../runtime/memory/transcript";
 import type { ToolDefinition } from "../defs";
 import { tool } from "../defs";
+import { toolOk, toolFail } from "../defs";
 
 const KINDS: MemoryKind[] = ["fact", "preference", "entity", "episode", "procedure"];
 
@@ -41,7 +42,7 @@ export const TOOLS: ToolDefinition[] = [
       }, ["text"], async (args, ctx) => {
       const text = String(args.text ?? "").trim();
       if (!text) {
-        return { ok: false, summary: "empty memory", content: "memory_write needs a non-empty `text` statement.", error: "empty text" };
+        return toolFail("empty memory", "empty text", "memory_write needs a non-empty `text` statement.");
       }
 
       const kind = KINDS.includes(args.kind as MemoryKind) ? (args.kind as MemoryKind) : "fact";
@@ -51,14 +52,9 @@ export const TOOLS: ToolDefinition[] = [
       const memory = await writeMemory({ text, kind, tags, scope, sourceRunId: ctx.run.id });
       const reinforced = memory.lastUsedAt > memory.createdAt;
 
-      return {
-        ok: true,
-        summary: reinforced ? `reinforced ${memory.id}` : `stored ${memory.id}`,
-        content: reinforced
+      return toolOk(reinforced ? `reinforced ${memory.id}` : `stored ${memory.id}`, reinforced
           ? `Reinforced an existing memory (${memory.id}) in scope ${memory.scope}; it is now stronger and more recent. Text: ${memory.text}`
-          : `Stored memory ${memory.id} in scope ${memory.scope} (${memory.kind}). It will surface automatically when relevant — you do not need to repeat it.`,
-        data: { id: memory.id, scope: memory.scope, kind: memory.kind, reinforced, strength: memory.strength }
-      };
+          : `Stored memory ${memory.id} in scope ${memory.scope} (${memory.kind}). It will surface automatically when relevant — you do not need to repeat it.`, { id: memory.id, scope: memory.scope, kind: memory.kind, reinforced, strength: memory.strength });
     }),
 
   tool("memory", "memory_search", "Search long-term memory by keyword before asking the user something they may already have told you, or before re-deriving a site quirk you solved before. Pass scope 'site:<host>' when the answer is probably site-specific so those memories rank first.", "read", "never", {
@@ -68,7 +64,7 @@ export const TOOLS: ToolDefinition[] = [
       }, ["query"], async (args) => {
       const query = String(args.query ?? "").trim();
       if (!query) {
-        return { ok: false, summary: "empty query", content: "memory_search needs a `query`.", error: "empty query" };
+        return toolFail("empty query", "empty query", "memory_search needs a `query`.");
       }
 
       const results = await searchMemories(query, {
@@ -77,12 +73,7 @@ export const TOOLS: ToolDefinition[] = [
       });
 
       if (results.length === 0) {
-        return {
-          ok: true,
-          summary: "no memories",
-          content: `No stored memory matches "${query}". Ask the user rather than guessing, and write the answer with memory_write once you know it.`,
-          data: { count: 0 }
-        };
+        return toolOk("no memories", `No stored memory matches "${query}". Ask the user rather than guessing, and write the answer with memory_write once you know it.`, { count: 0 });
       }
 
       const lines = results.map((entry, index) => {
@@ -91,11 +82,7 @@ export const TOOLS: ToolDefinition[] = [
         return `${index + 1}. [${entry.score.toFixed(2)}] (${memory.kind}) ${clip(memory.text, 240)} — scope ${memory.scope} · ${memory.id}${tags}`;
       });
 
-      return {
-        ok: true,
-        summary: `${results.length} memories`,
-        content: `Memories ranked by relevance (score in brackets):\n${lines.join("\n")}`,
-        data: {
+      return toolOk(`${results.length} memories`, `Memories ranked by relevance (score in brackets):\n${lines.join("\n")}`, {
           results: results.map((entry) => ({
             id: entry.memory.id,
             text: entry.memory.text,
@@ -104,8 +91,7 @@ export const TOOLS: ToolDefinition[] = [
             tags: entry.memory.tags,
             score: Number(entry.score.toFixed(3))
           }))
-        }
-      };
+        });
     }),
 
   tool("memory", "memory_list", "List recently used memories, newest first. Use this to audit what you already know before writing duplicates.", "read", "never", {
@@ -115,7 +101,7 @@ export const TOOLS: ToolDefinition[] = [
       const memories = await listMemories(limit);
 
       if (memories.length === 0) {
-        return { ok: true, summary: "memory is empty", content: "No memories stored yet.", data: { count: 0 } };
+        return toolOk("memory is empty", "No memories stored yet.", { count: 0 });
       }
 
       const lines = memories.map((memory: Memory) => {
@@ -123,12 +109,7 @@ export const TOOLS: ToolDefinition[] = [
         return `- ${memory.id} (${memory.kind}, ${memory.scope}, strength ${memory.strength.toFixed(1)}, ${when}) ${clip(memory.text, 200)}`;
       });
 
-      return {
-        ok: true,
-        summary: `${memories.length} memories`,
-        content: `Stored memories, most recently used first:\n${lines.join("\n")}`,
-        data: { count: memories.length }
-      };
+      return toolOk(`${memories.length} memories`, `Stored memories, most recently used first:\n${lines.join("\n")}`, { count: memories.length });
     }),
 
   tool("memory", "memory_delete", "Delete one memory by id when it is wrong, outdated, or the user asked you to forget it. This cannot be undone.", "destructive", "never", {
@@ -136,26 +117,16 @@ export const TOOLS: ToolDefinition[] = [
       }, ["id"], async (args) => {
       const id = String(args.id ?? "").trim();
       if (!id) {
-        return { ok: false, summary: "missing id", content: "memory_delete needs an `id`.", error: "missing id" };
+        return toolFail("missing id", "missing id", "memory_delete needs an `id`.");
       }
 
       const existing = await db.get<Memory>("memories", id);
       if (!existing) {
-        return {
-          ok: false,
-          summary: "not found",
-          content: `No memory with id ${id}. Call memory_list or memory_search to find the right id.`,
-          error: "not found"
-        };
+        return toolFail("not found", "not found", `No memory with id ${id}. Call memory_list or memory_search to find the right id.`);
       }
 
       await deleteMemory(id);
-      return {
-        ok: true,
-        summary: `deleted ${id}`,
-        content: `Deleted memory ${id} (${existing.kind}, ${existing.scope}): ${clip(existing.text, 160)}`,
-        data: { id }
-      };
+      return toolOk(`deleted ${id}`, `Deleted memory ${id} (${existing.kind}, ${existing.scope}): ${clip(existing.text, 160)}`, { id });
     }),
 
   tool("memory", "memory_document", "Read or update the three standing documents that are injected into every step: SOUL.md (how you talk), MEMORY.md (durable notes about the work) and USER.md (stable conclusions about the user). Keep entries short and factual. Each has a hard character budget; when one fills, the oldest bullets are evicted, so consolidate instead of dumping.", "write", "never", {
@@ -175,12 +146,7 @@ export const TOOLS: ToolDefinition[] = [
 
       if (action === "read") {
         const document = await readDocument(name);
-        return {
-          ok: true,
-          summary: `${file} (${document.text.length}/${budget})`,
-          content: `${file} (${document.text.length}/${budget} chars):\n${document.text || "(empty)"}`,
-          data: document
-        };
+        return toolOk(`${file} (${document.text.length}/${budget})`, `${file} (${document.text.length}/${budget} chars):\n${document.text || "(empty)"}`, document);
       }
 
       const text = String(args.text ?? "").trim();
@@ -191,12 +157,7 @@ export const TOOLS: ToolDefinition[] = [
         const evicted = result.evicted.length
           ? ` Evicted ${result.evicted.length} older bullet(s) to stay within ${budget} chars.`
           : "";
-        return {
-          ok: true,
-          summary: `appended to ${file}`,
-          content: `Added to ${file} (${result.document.text.length}/${budget} chars).${evicted}`,
-          data: { length: result.document.text.length, evicted: result.evicted }
-        };
+        return toolOk(`appended to ${file}`, `Added to ${file} (${result.document.text.length}/${budget} chars).${evicted}`, { length: result.document.text.length, evicted: result.evicted });
       }
 
       if (action === "replace") {
@@ -224,17 +185,12 @@ export const TOOLS: ToolDefinition[] = [
       const hits = await searchTranscript(query, limit);
 
       if (hits.length === 0) {
-        return {
-          ok: true,
-          summary: "no matches",
-          content: `No past messages match "${query}".`,
-          data: { hits: [] }
-        };
+        return toolOk("no matches", `No past messages match "${query}".`, { hits: [] });
       }
 
       const lines = hits.map(
         (hit) => `- [${new Date(hit.at).toLocaleString()}] ${hit.role}: ${hit.snippet}`
       );
-      return { ok: true, summary: `${hits.length} hits`, content: lines.join("\n"), data: { hits } };
+      return toolOk(`${hits.length} hits`, lines.join("\n"), { hits });
     })
 ];

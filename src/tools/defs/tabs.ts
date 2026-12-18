@@ -4,6 +4,7 @@ import type { TabInfo } from "../../shared/types";
 import { displayUrl, isScriptableUrl } from "../../lib/url";
 import type { ToolDefinition } from "./types";
 import { observeAfter, tabIdParam, waitForComplete } from "./helpers";
+import { toolOk } from ".";
 
 export const TAB_TOOLS: ToolDefinition[] = [
   {
@@ -20,12 +21,7 @@ export const TAB_TOOLS: ToolDefinition[] = [
             isScriptableUrl(tab.url) ? "" : " (not scriptable)"
           }`
       );
-      return {
-        ok: true,
-        summary: `${tabs.length} tabs`,
-        content: `Open tabs (* = active in its window):\n${lines.join("\n")}`,
-        data: { tabs }
-      };
+      return toolOk(`${tabs.length} tabs`, `Open tabs (* = active in its window):\n${lines.join("\n")}`, { tabs });
     }
   },
 
@@ -45,12 +41,7 @@ export const TAB_TOOLS: ToolDefinition[] = [
       const { tab } = await ctx.rpc<{ tab: TabInfo }>("tabs.create", { url: args.url, active: args.active !== false });
       const loaded = await waitForComplete(ctx, tab.id);
       const status = loaded.complete ? "" : " The page is still loading, so wait or snapshot again before reading it.";
-      return {
-        ok: true,
-        summary: `opened tab ${tab.id}`,
-        content: `Opened tab ${tab.id}${loaded.url ? ` at ${displayUrl(loaded.url)}` : ""}.${status}`,
-        data: { tabId: tab.id, complete: loaded.complete }
-      };
+      return toolOk(`opened tab ${tab.id}`, `Opened tab ${tab.id}${loaded.url ? ` at ${displayUrl(loaded.url)}` : ""}.${status}`, { tabId: tab.id, complete: loaded.complete });
     }
   },
 
@@ -69,12 +60,7 @@ export const TAB_TOOLS: ToolDefinition[] = [
       const { tab } = await ctx.rpc<{ tab: TabInfo }>("tabs.activate", { tabId: args.tabId });
       const loaded = await waitForComplete(ctx, tab.id, 5000);
       const status = loaded.complete ? "" : " It is still loading.";
-      return {
-        ok: true,
-        summary: `switched to ${tab.id}`,
-        content: `Switched to tab ${tab.id}: ${tab.title} — ${displayUrl(tab.url)}.${status}`,
-        data: { tabId: tab.id, complete: loaded.complete }
-      };
+      return toolOk(`switched to ${tab.id}`, `Switched to tab ${tab.id}: ${tab.title} — ${displayUrl(tab.url)}.${status}`, { tabId: tab.id, complete: loaded.complete });
     }
   },
 
@@ -90,12 +76,7 @@ export const TAB_TOOLS: ToolDefinition[] = [
     },
     handler: async (args, ctx) => {
       await ctx.rpc("tabs.close", { tabId: args.tabId });
-      return {
-        ok: true,
-        summary: `closed tab ${String(args.tabId)}`,
-        content: `Closed tab ${String(args.tabId)}.`,
-        data: {}
-      };
+      return toolOk(`closed tab ${String(args.tabId)}`, `Closed tab ${String(args.tabId)}.`, {});
     }
   },
 
@@ -126,12 +107,7 @@ export const TAB_TOOLS: ToolDefinition[] = [
         : `Opened a new tab (${tab.id}) at ${displayUrl(loaded.url)}; the previous tab was left open.`;
       const observed = await observeAfter(ctx, tab.id, 0, lead);
       const suffix = loaded.complete ? "" : "\nThe page had not finished loading after 12s — treat the content above as partial.";
-      return {
-        ok: true,
-        summary: reuse ? `navigated to ${displayUrl(loaded.url)}` : `opened tab ${tab.id} at ${displayUrl(loaded.url)}`,
-        content: observed.content + suffix,
-        data: { ...observed.data, complete: loaded.complete, newTab: !reuse }
-      };
+      return toolOk(reuse ? `navigated to ${displayUrl(loaded.url)}` : `opened tab ${tab.id} at ${displayUrl(loaded.url)}`, observed.content + suffix, { ...observed.data, complete: loaded.complete, newTab: !reuse });
     }
   }
 ];

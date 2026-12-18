@@ -5,6 +5,7 @@ import { displayUrl } from "../../../lib/url";
 import { guardedRefOp } from "../../refop";
 import type { ToolDefinition } from "../types";
 import { frameIdParam, observeAfter, snapshotOf, tabIdParam } from "../helpers";
+import { toolOk } from "..";
 
 export const PAGE_ACT_TOOLS: ToolDefinition[] = [
   {
@@ -62,12 +63,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         lines.join(" ")
       );
 
-      return {
-        ok: true,
-        summary: `clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`,
-        content: observed.content,
-        data: { ...observed.data, effect: result.effect, recovered: result.recovered, healed: guard.healed }
-      };
+      return toolOk(`clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, effect: result.effect, recovered: result.recovered, healed: guard.healed });
     }
   },
 
@@ -129,12 +125,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         lines.join(" ")
       );
 
-      return {
-        ok: true,
-        summary: `typed into ${String(args.ref)}${guard.healed ? " · healed" : ""}`,
-        content: observed.content,
-        data: { ...observed.data, healed: guard.healed }
-      };
+      return toolOk(`typed into ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
     }
   },
 
@@ -194,12 +185,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         (args.frameId as number | undefined) ?? 0,
         lines.join(" ")
       );
-      return {
-        ok: true,
-        summary: `pressed ${String(args.key)}${guard.healed ? " · healed" : ""}`,
-        content: observed.content,
-        data: { ...observed.data, healed: guard.healed }
-      };
+      return toolOk(`pressed ${String(args.key)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
     }
   },
 
@@ -268,12 +254,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         op: "select",
         payload: { ref: args.ref, value: args.value }
       });
-      return {
-        ok: true,
-        summary: `selected ${result.selected}`,
-        content: `Selected "${result.selected}" (value ${result.value}). The control confirmed the change.`,
-        data: result
-      };
+      return toolOk(`selected ${result.selected}`, `Selected "${result.selected}" (value ${result.value}). The control confirmed the change.`, result);
     }
   },
 
@@ -317,12 +298,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         (args.frameId as number | undefined) ?? 0,
         `Hovered ${String((guard.result as { hovered?: unknown }).hovered ?? args.ref)}.`
       );
-      return {
-        ok: true,
-        summary: `hovered ${String(args.ref)}${guard.healed ? " · healed" : ""}`,
-        content: observed.content,
-        data: { ...observed.data, healed: guard.healed }
-      };
+      return toolOk(`hovered ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
     }
   },
 

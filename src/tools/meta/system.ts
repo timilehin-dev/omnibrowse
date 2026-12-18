@@ -2,6 +2,7 @@ import type { ToolDefinition, ToolGroup } from "../defs";
 import type { SitePolicy } from "../../shared/types";
 import { searchAudit } from "../../runtime/audit";
 import { tool } from "../defs";
+import { toolOk } from "../defs";
 
 export const TOOLS: ToolDefinition[] = [
   tool("system", "toolbox_load", "Mount an extra tool group for the rest of this run. Groups are listed in your system prompt. Load one before using a capability you do not currently have, for example network inspection, cookies, downloads, or trusted input.", "read", "never", {
@@ -21,21 +22,11 @@ export const TOOLS: ToolDefinition[] = [
         );
       }
       if (match.loaded) {
-        return {
-          ok: true,
-          summary: `${group} already loaded`,
-          content: `The ${group} group is already available: ${match.tools.join(", ")}.`,
-          data: { group }
-        };
+        return toolOk(`${group} already loaded`, `The ${group} group is already available: ${match.tools.join(", ")}.`, { group });
       }
 
       ctx.toolbox.load(match.group as ToolGroup);
-      return {
-        ok: true,
-        summary: `loaded ${group}`,
-        content: `Loaded ${group} — ${match.description}. New tools: ${match.tools.join(", ")}. They are available from your next step.`,
-        data: { group, tools: match.tools }
-      };
+      return toolOk(`loaded ${group}`, `Loaded ${group} — ${match.description}. New tools: ${match.tools.join(", ")}. They are available from your next step.`, { group, tools: match.tools });
     }),
 
   tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts their groups so they can be called immediately.", "read", "never", {
@@ -44,24 +35,14 @@ export const TOOLS: ToolDefinition[] = [
       const query = String(args.query ?? "");
       const matches = ctx.toolbox.search(query);
       if (matches.length === 0) {
-        return {
-          ok: true,
-          summary: "no matches",
-          content: `No tool matches "${query}". Loaded groups: ${ctx.toolbox.mounted().join(", ")}.`,
-          data: { matches: [] }
-        };
+        return toolOk("no matches", `No tool matches "${query}". Loaded groups: ${ctx.toolbox.mounted().join(", ")}.`, { matches: [] });
       }
 
       const groups = [...new Set(matches.map((match) => match.group))];
       for (const group of groups) ctx.toolbox.load(group);
 
       const lines = matches.map((match) => `- ${match.name} [${match.group}] — ${match.description}`);
-      return {
-        ok: true,
-        summary: `${matches.length} tools`,
-        content: `${lines.join("\n")}\n\nTheir groups (${groups.join(", ")}) are now loaded.`,
-        data: { matches }
-      };
+      return toolOk(`${matches.length} tools`, `${lines.join("\n")}\n\nTheir groups (${groups.join(", ")}) are now loaded.`, { matches });
     }),
 
   tool("system", "site_policy", "Inspect or change which websites the agent may automate. Use block for sites it must never touch, ask for sites that need confirmation, and allow to remove a restriction. The browser enforces block before any page tool runs, including in unattended schedules.", "write", "never", {
@@ -84,12 +65,7 @@ export const TOOLS: ToolDefinition[] = [
         const lines = policies.length
           ? policies.map((row) => `${row.host} — ${row.policy}${row.notes ? ` (${row.notes})` : ""}`)
           : ["No site restrictions. Every host is currently allow."];
-        return {
-          ok: true,
-          summary: `${policies.length} policies`,
-          content: `Site automation policies:\n${lines.join("\n")}`,
-          data: { policies }
-        };
+        return toolOk(`${policies.length} policies`, `Site automation policies:\n${lines.join("\n")}`, { policies });
       }
 
       const host = String(args.host ?? "").trim();
@@ -99,12 +75,7 @@ export const TOOLS: ToolDefinition[] = [
 
       if (action === "clear") {
         await ctx.rpc("site.policy.delete", { host });
-        return {
-          ok: true,
-          summary: `cleared ${host}`,
-          content: `${host} now uses the default policy (allow).`,
-          data: { host }
-        };
+        return toolOk(`cleared ${host}`, `${host} now uses the default policy (allow).`, { host });
       }
 
       const policy = String(args.policy ?? "");
@@ -112,17 +83,11 @@ export const TOOLS: ToolDefinition[] = [
         throw new Error('policy must be "allow", "ask" or "block".');
       }
       await ctx.rpc("site.policy.set", { host, policy });
-      return {
-        ok: true,
-        summary: `${host} → ${policy}`,
-        content:
-          policy === "block"
+      return toolOk(`${host} → ${policy}`, policy === "block"
             ? `${host} is now blocked. The browser will refuse every page action there, including in unattended runs.`
             : policy === "ask"
               ? `${host} now requires approval before each action. Unattended runs will be denied after the approval timeout.`
-              : `${host} is allowed again.`,
-        data: { host, policy }
-      };
+              : `${host} is allowed again.`, { host, policy });
     }),
   tool("system", "audit_search", "Search the durable, redacted action history. Use it when the user asks what the agent did, which tools it ran, whether an action failed, or to confirm a site was changed — the chat transcript is not a reliable audit trail after compaction.", "read", "never", {
         query: { type: "string", description: "Words to match in tool names or outcome summaries. Empty means recent history." },
@@ -132,21 +97,11 @@ export const TOOLS: ToolDefinition[] = [
       const limit = typeof args.limit === "number" ? args.limit : 20;
       const entries = await searchAudit(query, limit);
       if (entries.length === 0) {
-        return {
-          ok: true,
-          summary: "no audit entries",
-          content: query ? `No recorded actions match "${query}".` : "No actions have been recorded yet.",
-          data: { entries: [] }
-        };
+        return toolOk("no audit entries", query ? `No recorded actions match "${query}".` : "No actions have been recorded yet.", { entries: [] });
       }
       const lines = entries.map(
         (entry) => `- ${new Date(entry.at).toLocaleString()} ${entry.kind}:${entry.name} — ${entry.ok ? "ok" : "failed"} — ${entry.detail}`
       );
-      return {
-        ok: true,
-        summary: `${entries.length} audit entries`,
-        content: lines.join("\n"),
-        data: { entries }
-      };
+      return toolOk(`${entries.length} audit entries`, lines.join("\n"), { entries });
     })
 ];

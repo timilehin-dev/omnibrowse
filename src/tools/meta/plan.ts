@@ -3,6 +3,7 @@ import type { PlanItem, PlanItemStatus } from "../../runtime/planner";
 import { clearPlan, loadPlan, nextPending, planBlock, planProgress, revisePlan, savePlan } from "../../runtime/planner";
 import type { ToolDefinition } from "../defs";
 import { tool } from "../defs";
+import { toolOk, toolFail } from "../defs";
 
 const STATUSES: PlanItemStatus[] = ["pending", "done", "skipped"];
 
@@ -87,34 +88,29 @@ export const TOOLS: ToolDefinition[] = [
           const goal = String(args.goal ?? "").trim();
           const items = asPlanItems(args.items, "s");
           if (items.length === 0) {
-            return {
-              ok: false,
-              summary: "no items",
-              error: "empty plan",
-              content: "plan set needs at least one sub-goal in items. Keep it to 3-7 concrete steps in order."
-            };
+            return toolFail("no items", "empty plan", "plan set needs at least one sub-goal in items. Keep it to 3-7 concrete steps in order.");
           }
           const plan = await savePlan({ chatId, goal, items, updatedAt: 0 });
-          return { ok: true, summary: `plan set: ${items.length} sub-goals`, content: render(plan, items.length), data: { plan } };
+          return toolOk(`plan set: ${items.length} sub-goals`, render(plan, items.length), { plan });
         }
 
         case "add": {
           const base = existing ?? (await savePlan({ chatId, goal: "", items: [], updatedAt: 0 }));
           const next = asPlanItems(args.items, `a${Date.now().toString(36)}`);
           if (next.length === 0) {
-            return { ok: false, summary: "no items", error: "empty add", content: "plan add needs at least one sub-goal." };
+            return toolFail("no items", "empty add", "plan add needs at least one sub-goal.");
           }
           const updated = await savePlan({ ...base, items: [...base.items, ...next], updatedAt: 0 });
-          return { ok: true, summary: `added ${next.length}`, content: render(updated, next.length), data: { plan: updated } };
+          return toolOk(`added ${next.length}`, render(updated, next.length), { plan: updated });
         }
 
         case "update": {
           if (!existing) {
-            return { ok: false, summary: "no plan", error: "nothing to update", content: "There is no plan yet. Use action \"set\" first, then update." };
+            return toolFail("no plan", "nothing to update", "There is no plan yet. Use action \"set\" first, then update.");
           }
           const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
           if (ids.length === 0) {
-            return { ok: false, summary: "no ids", error: "ids required", content: "plan update needs the item ids to change, from the shown checklist." };
+            return toolFail("no ids", "ids required", "plan update needs the item ids to change, from the shown checklist.");
           }
           const status = asStatus(args.status ?? "done");
           const note = args.note ? String(args.note).trim() : undefined;
@@ -128,59 +124,54 @@ export const TOOLS: ToolDefinition[] = [
           const { done, total } = planProgress(plan);
           const next = nextPending(plan);
           const tail = total > 0 && next === null && done === total ? " All sub-goals are complete." : next ? ` Next: ${next.text}.` : "";
-          return {
-            ok: true,
-            summary: `${changed} item${changed === 1 ? "" : "s"} -> ${status}`,
-            content: `Updated ${changed} sub-goal(s). Progress: ${done}/${total}.${tail}\n\n${planBlock(plan)}`,
-            data: { plan }
-          };
+          return toolOk(`${changed} item${changed === 1 ? "" : "s"} -> ${status}`, `Updated ${changed} sub-goal(s). Progress: ${done}/${total}.${tail}\n\n${planBlock(plan)}`, { plan });
         }
 
         case "show":
-          return { ok: true, summary: existing ? "plan shown" : "no plan", content: render(existing), data: { plan: existing } };
+          return toolOk(existing ? "plan shown" : "no plan", render(existing), { plan: existing });
 
         case "revise": {
           if (!existing) {
-            return { ok: false, summary: "no plan", error: "nothing to revise", content: "There is no plan yet. Use action \"set\" first, then revise." };
+            return toolFail("no plan", "nothing to revise", "There is no plan yet. Use action \"set\" first, then revise.");
           }
           const rev = (args.revision ?? {}) as Record<string, unknown>;
           const op = String(rev.op ?? "").trim();
           if (op === "obsolete") {
             const ids = Array.isArray(rev.ids) ? rev.ids.map(String) : [];
             if (ids.length === 0) {
-              return { ok: false, summary: "no ids", error: "ids required", content: 'plan revise obsolete needs the item ids in the "ids" field.' };
+              return toolFail("no ids", "ids required", 'plan revise obsolete needs the item ids in the "ids" field.');
             }
             const plan = await savePlan(revisePlan(existing, { op: "obsolete", ids }));
             const { obsolete } = planProgress(plan);
-            return { ok: true, summary: `dropped ${ids.length} as obsolete`, content: `Revised the plan. ${obsolete} sub-goal${obsolete === 1 ? "" : "s"} now obsolete — they will not be retried.\n\n${planBlock(plan)}`, data: { plan } };
+            return toolOk(`dropped ${ids.length} as obsolete`, `Revised the plan. ${obsolete} sub-goal${obsolete === 1 ? "" : "s"} now obsolete — they will not be retried.\n\n${planBlock(plan)}`, { plan });
           }
           if (op === "split") {
             const id = String(rev.id ?? "").trim();
             const into = Array.isArray(rev.into) ? rev.into.map((entry) => String(entry)).filter(Boolean) : [];
             if (!id || into.length === 0) {
-              return { ok: false, summary: "bad split", error: "id and into required", content: 'plan revise split needs the item id and at least one replacement text in "into".' };
+              return toolFail("bad split", "id and into required", 'plan revise split needs the item id and at least one replacement text in "into".');
             }
             const plan = await savePlan(revisePlan(existing, { op: "split", id, into }));
-            return { ok: true, summary: `split ${id} into ${into.length}`, content: `Replaced sub-goal ${id} with ${into.length} steps.\n\n${planBlock(plan)}`, data: { plan } };
+            return toolOk(`split ${id} into ${into.length}`, `Replaced sub-goal ${id} with ${into.length} steps.\n\n${planBlock(plan)}`, { plan });
           }
           if (op === "reorder") {
             const order = Array.isArray(rev.order) ? rev.order.map(String) : [];
             if (order.length === 0) {
-              return { ok: false, summary: "bad reorder", error: "order required", content: 'plan revise reorder needs the item ids in the new leading order in the "order" field.' };
+              return toolFail("bad reorder", "order required", 'plan revise reorder needs the item ids in the new leading order in the "order" field.');
             }
             const plan = await savePlan(revisePlan(existing, { op: "reorder", order }));
-            return { ok: true, summary: `reordered ${order.length}`, content: `Reordered the plan.\n\n${planBlock(plan)}`, data: { plan } };
+            return toolOk(`reordered ${order.length}`, `Reordered the plan.\n\n${planBlock(plan)}`, { plan });
           }
-          return { ok: false, summary: "unknown revision", error: op, content: `plan revise op must be obsolete, split or reorder — got "${op}".` };
+          return toolFail("unknown revision", op, `plan revise op must be obsolete, split or reorder — got "${op}".`);
         }
 
         case "clear": {
           await clearPlan(chatId);
-          return { ok: true, summary: "plan cleared", content: "The plan was dropped. This run now has no checklist." };
+          return toolOk("plan cleared", "The plan was dropped. This run now has no checklist.");
         }
 
         default:
-          return { ok: false, summary: "unknown action", error: action, content: `plan supports set, add, update, revise, show, clear - got "${action}".` };
+          return toolFail("unknown action", action, `plan supports set, add, update, revise, show, clear - got "${action}".`);
       }
     })
 ];

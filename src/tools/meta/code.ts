@@ -1,5 +1,6 @@
 import type { ToolDefinition } from "../defs";
 import { tool } from "../defs";
+import { toolOk, toolFail } from "../defs";
 
 /**
  * Programmatic tool calling: run a short JavaScript program in the sandboxed
@@ -23,17 +24,12 @@ export const TOOLS: ToolDefinition[] = [
         }
       }, ["code"], async (args, ctx) => {
       if (!ctx.host) {
-        return {
-          ok: false,
-          summary: "no sandbox host",
-          content: "execute_code needs the background host, which is not available in this context.",
-          error: "no host"
-        };
+        return toolFail("no sandbox host", "no host", "execute_code needs the background host, which is not available in this context.");
       }
 
       const code = String(args.code ?? "");
       if (!code.trim()) {
-        return { ok: false, summary: "empty code", content: "execute_code needs a non-empty `code` body.", error: "empty code" };
+        return toolFail("empty code", "empty code", "execute_code needs a non-empty `code` body.");
       }
 
       const params = (args.params ?? {}) as Record<string, unknown>;
@@ -62,11 +58,6 @@ export const TOOLS: ToolDefinition[] = [
       if (rendered.length > 6000) rendered = `${rendered.slice(0, 6000)}\n…[truncated]`;
 
       const logs = result.logs?.length ? `\nLogs:\n${result.logs.join("\n")}` : "";
-      return {
-        ok: true,
-        summary: "code ran",
-        content: `Result:\n${rendered}${logs}`,
-        data: { result: data, logs: result.logs ?? [] }
-      };
+      return toolOk("code ran", `Result:\n${rendered}${logs}`, { result: data, logs: result.logs ?? [] });
     })
 ];

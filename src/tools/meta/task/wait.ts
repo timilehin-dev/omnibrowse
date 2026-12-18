@@ -3,6 +3,7 @@
 import type { ToolDefinition } from "../../defs";
 import { FANOUT_CEILING, MISSING_HOST, WAIT_BUDGET_MS, describeTask, fanoutWidth, isTerminal, pollTask, startFanout, waitBudget } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk, toolFail } from "../../defs";
 
 export const TASK_WAIT_TOOLS: ToolDefinition[] = [
   tool("task", "task_wait", "Block until a detached task finishes or the wait budget runs out, then return its result. Use it when you genuinely need the child's output before continuing; otherwise keep working and poll later.", "read", "never", {
@@ -16,27 +17,17 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
       }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
-        return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_create." };
+        return toolFail("missing taskId", "taskId is required", "Pass the task id from task_create.");
       }
 
       const budget = waitBudget(args.timeoutMs);
       const task = await pollTask(ctx, taskId, budget);
       if (!task) {
-        return {
-          ok: false,
-          summary: "unknown task",
-          error: "not found",
-          content: `No task with id "${taskId}". Call task_list to see recent tasks.`
-        };
+        return toolFail("unknown task", "not found", `No task with id "${taskId}". Call task_list to see recent tasks.`);
       }
 
       if (!isTerminal(task.status)) {
-        return {
-          ok: true,
-          summary: `still ${task.status}`,
-          content: `Task ${taskId} is still ${task.status} after ${Math.round(budget / 1000)}s. It keeps running — call task_wait again, or do something else and check task_status later.`,
-          data: task
-        };
+        return toolOk(`still ${task.status}`, `Task ${taskId} is still ${task.status} after ${Math.round(budget / 1000)}s. It keeps running — call task_wait again, or do something else and check task_status later.`, task);
       }
 
       return {
@@ -66,7 +57,7 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
         }
       }, ["goal", "goals"], async (args, ctx) => {
       if (!ctx.host) {
-        return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
+        return toolFail("no background host", "host unavailable", MISSING_HOST);
       }
       const goal = String(args.goal ?? "").trim();
       const width = fanoutWidth(ctx.settings);
@@ -75,12 +66,7 @@ export const TASK_WAIT_TOOLS: ToolDefinition[] = [
         .filter(Boolean)
         .slice(0, FANOUT_CEILING);
       if (goals.length < 2) {
-        return {
-          ok: false,
-          summary: "need at least two sub-goals",
-          error: "goals must have two or more entries",
-          content: `task_fanout splits one goal into 2 to ${FANOUT_CEILING} self-contained sub-goals. Give at least two complete instructions the children can each act on alone.`
-        };
+        return toolFail("need at least two sub-goals", "goals must have two or more entries", `task_fanout splits one goal into 2 to ${FANOUT_CEILING} self-contained sub-goals. Give at least two complete instructions the children can each act on alone.`);
       }
 
       const budget = waitBudget(args.timeoutMs);

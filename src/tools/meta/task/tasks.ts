@@ -5,6 +5,7 @@ import { db } from "../../../lib/db";
 import type { ToolDefinition } from "../../defs";
 import { MISSING_HOST, describeTask, isTerminal, pollTask, readTask, startDetached, waitBudget } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk, toolFail } from "../../defs";
 
 export const TASK_TOOLS: ToolDefinition[] = [
   tool("task", "task_create", "Hand a self-contained goal to a detached background run that works in its own chat while you continue. Use it for long or independent side-quests (research, monitoring, bulk extraction). The goal must stand alone: the child cannot see this conversation.", "write", "never", {
@@ -25,15 +26,10 @@ export const TASK_TOOLS: ToolDefinition[] = [
       }, ["goal"], async (args, ctx) => {
       const goal = String(args.goal ?? "").trim();
       if (!goal) {
-        return {
-          ok: false,
-          summary: "missing goal",
-          error: "goal is required",
-          content: "task_create needs a goal. Describe the outcome the background run should produce, in full."
-        };
+        return toolFail("missing goal", "goal is required", "task_create needs a goal. Describe the outcome the background run should produce, in full.");
       }
       if (!ctx.host) {
-        return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
+        return toolFail("no background host", "host unavailable", MISSING_HOST);
       }
 
       let started: { taskId: string; chatId: string };
@@ -41,22 +37,12 @@ export const TASK_TOOLS: ToolDefinition[] = [
         started = await ctx.host.startTask({ goal, parentTaskId: ctx.run.taskId });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return {
-          ok: false,
-          summary: "could not start task",
-          error: message,
-          content: `The task was not started: ${message}`
-        };
+        return toolFail("could not start task", message, `The task was not started: ${message}`);
       }
 
       const wantsWait = args.wait === true;
       if (!wantsWait) {
-        return {
-          ok: true,
-          summary: `started ${started.taskId.slice(0, 8)}`,
-          content: `Started background task ${started.taskId} in chat ${started.chatId}. It runs independently — poll it with task_status or task_wait, and keep working on your own goal meanwhile.`,
-          data: { taskId: started.taskId, chatId: started.chatId, status: "queued" }
-        };
+        return toolOk(`started ${started.taskId.slice(0, 8)}`, `Started background task ${started.taskId} in chat ${started.chatId}. It runs independently — poll it with task_status or task_wait, and keep working on your own goal meanwhile.`, { taskId: started.taskId, chatId: started.chatId, status: "queued" });
       }
 
       const budget = waitBudget(args.timeoutMs);
@@ -72,12 +58,7 @@ export const TASK_TOOLS: ToolDefinition[] = [
       }
 
       if (!isTerminal(task.status)) {
-        return {
-          ok: true,
-          summary: `still running ${task.status}`,
-          content: `Task ${started.taskId} is still ${task.status} after ${Math.round(budget / 1000)}s. It keeps running in the background — call task_wait on it again, or continue and check later.`,
-          data: { taskId: task.id, chatId: started.chatId, status: task.status }
-        };
+        return toolOk(`still running ${task.status}`, `Task ${started.taskId} is still ${task.status} after ${Math.round(budget / 1000)}s. It keeps running in the background — call task_wait on it again, or continue and check later.`, { taskId: task.id, chatId: started.chatId, status: task.status });
       }
 
       return {
@@ -92,31 +73,21 @@ export const TASK_TOOLS: ToolDefinition[] = [
   tool("task", "task_status", "Check one detached task: its status, its result if it finished, or the error that stopped it. Use it after task_create without wait, or when a result is missing.", "read", "never", { taskId: { type: "string", description: "Task id returned by task_create." } }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
-        return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_create." };
+        return toolFail("missing taskId", "taskId is required", "Pass the task id from task_create.");
       }
 
       const task = await readTask(ctx, taskId);
       if (!task) {
-        return {
-          ok: false,
-          summary: "unknown task",
-          error: "not found",
-          content: `No task with id "${taskId}". Call task_list to see recent tasks.`
-        };
+        return toolFail("unknown task", "not found", `No task with id "${taskId}". Call task_list to see recent tasks.`);
       }
 
-      return {
-        ok: true,
-        summary: `${taskId.slice(0, 8)} ${task.status}`,
-        content: describeTask(task),
-        data: task
-      };
+      return toolOk(`${taskId.slice(0, 8)} ${task.status}`, describeTask(task), task);
     }),
 
   tool("task", "task_list", "List recent detached tasks, newest first, with status and the start of each goal. Use it when you lost a task id or want to see what is still running.", "read", "never", {}, undefined, async () => {
       const tasks = (await db.all<Task>("tasks")).sort((a, b) => b.createdAt - a.createdAt).slice(0, 25);
       if (tasks.length === 0) {
-        return { ok: true, summary: "no tasks", content: "No detached tasks have been created yet.", data: { tasks: [] } };
+        return toolOk("no tasks", "No detached tasks have been created yet.", { tasks: [] });
       }
 
       const lines = tasks.map((task) => {
@@ -124,49 +95,29 @@ export const TASK_TOOLS: ToolDefinition[] = [
         return `- ${task.id} [${task.status}] depth ${task.depth} — ${task.goal.slice(0, 100)}${tail}`;
       });
 
-      return {
-        ok: true,
-        summary: `${tasks.length} tasks`,
-        content: `Recent tasks (newest first):\n${lines.join("\n")}`,
-        data: { tasks }
-      };
+      return toolOk(`${tasks.length} tasks`, `Recent tasks (newest first):\n${lines.join("\n")}`, { tasks });
     }),
 
   tool("task", "task_cancel", "Stop a detached task that is queued or running. Its chat and transcript stay; only the run stops. Cancelling an already finished task is a no-op.", "write", "never", { taskId: { type: "string", description: "Task id to cancel." } }, ["taskId"], async (args, ctx) => {
       const taskId = String(args.taskId ?? "").trim();
       if (!taskId) {
-        return { ok: false, summary: "missing taskId", error: "taskId is required", content: "Pass the task id from task_list." };
+        return toolFail("missing taskId", "taskId is required", "Pass the task id from task_list.");
       }
       if (!ctx.host) {
-        return { ok: false, summary: "no background host", error: "host unavailable", content: MISSING_HOST };
+        return toolFail("no background host", "host unavailable", MISSING_HOST);
       }
 
       const before = await readTask(ctx, taskId);
       if (!before) {
-        return {
-          ok: false,
-          summary: "unknown task",
-          error: "not found",
-          content: `No task with id "${taskId}". Call task_list to see recent tasks.`
-        };
+        return toolFail("unknown task", "not found", `No task with id "${taskId}". Call task_list to see recent tasks.`);
       }
       if (isTerminal(before.status)) {
-        return {
-          ok: true,
-          summary: `already ${before.status}`,
-          content: `Task ${taskId} already finished (${before.status}); nothing to cancel.`,
-          data: before
-        };
+        return toolOk(`already ${before.status}`, `Task ${taskId} already finished (${before.status}); nothing to cancel.`, before);
       }
 
       await ctx.host.cancelTask(taskId);
       const after = (await readTask(ctx, taskId)) ?? before;
 
-      return {
-        ok: true,
-        summary: `cancel requested`,
-        content: `Cancellation sent for task ${taskId}. Status is now ${after.status}; the run stops at its next step.`,
-        data: after
-      };
+      return toolOk(`cancel requested`, `Cancellation sent for task ${taskId}. Status is now ${after.status}; the run stops at its next step.`, after);
     }),
 ];

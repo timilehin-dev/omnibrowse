@@ -5,6 +5,7 @@ import { clip } from "../../../lib/clip";
 import type { ToolDefinition } from "../../defs";
 import { asParams, asTags } from "./helpers";
 import { tool } from "../../defs";
+import { toolOk, toolFail } from "../../defs";
 
 export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
   tool("skill", "skill_learn", "Distil a run that just worked into a reusable skill. Call this once, at the end, when the task took several steps and is likely to recur. Steps must be concrete and tool-level (\"call page_find with by=role\"), not narrative. Do not include secrets or one-off data — use {{param}} placeholders instead.", "write", "never", {
@@ -30,12 +31,7 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         : [];
 
       if (!name || steps.length === 0) {
-        return {
-          ok: false,
-          summary: "nothing to learn",
-          content: "skill_learn needs a name and at least one step.",
-          error: "missing name or steps"
-        };
+        return toolFail("nothing to learn", "missing name or steps", "skill_learn needs a name and at least one step.");
       }
 
       const body = steps.map((step, index) => `${index + 1}. ${step}`).join("\n");
@@ -47,12 +43,7 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         tags: asTags(args.tags)
       });
 
-      return {
-        ok: true,
-        summary: `learned ${skill.name} v${skill.version}`,
-        content: `Learned skill "${skill.name}" (v${skill.version}, ${steps.length} steps, id ${skill.id}). It will appear in the skill index when a future goal matches it.`,
-        data: { id: skill.id, name: skill.name, version: skill.version, steps: steps.length }
-      };
+      return toolOk(`learned ${skill.name} v${skill.version}`, `Learned skill "${skill.name}" (v${skill.version}, ${steps.length} steps, id ${skill.id}). It will appear in the skill index when a future goal matches it.`, { id: skill.id, name: skill.name, version: skill.version, steps: steps.length });
     }),
 
   tool("skill", "skill_delete", "Delete a skill by name or id when it is wrong or no longer wanted. This cannot be undone.", "destructive", "never", {
@@ -60,26 +51,16 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
       }, ["name"], async (args) => {
       const key = String(args.name ?? "").trim();
       if (!key) {
-        return { ok: false, summary: "missing name", content: "skill_delete needs a skill name or id.", error: "missing name" };
+        return toolFail("missing name", "missing name", "skill_delete needs a skill name or id.");
       }
 
       const found = await getSkill(key);
       if (!found) {
-        return {
-          ok: false,
-          summary: "no such skill",
-          content: `No skill named "${key}". Use skill_list to see what exists.`,
-          error: "not found"
-        };
+        return toolFail("no such skill", "not found", `No skill named "${key}". Use skill_list to see what exists.`);
       }
 
       await deleteSkill(found.id);
-      return {
-        ok: true,
-        summary: `deleted ${found.name}`,
-        content: `Deleted skill "${found.name}" (${found.id}).`,
-        data: { id: found.id, name: found.name }
-      };
+      return toolOk(`deleted ${found.name}`, `Deleted skill "${found.name}" (${found.id}).`, { id: found.id, name: found.name });
     }),
 
   tool("skill", "skill_import", "Import a skill written in the agentskills.io SKILL.md format (YAML frontmatter plus a markdown body). Use it when the user pastes a skill from another tool, or to restore one you exported.", "write", "never", {
@@ -90,13 +71,7 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
 
       const parsed = parseSkillMarkdown(markdown);
       if (!parsed.name || !parsed.body) {
-        return {
-          ok: false,
-          summary: "not a skill document",
-          content:
-            "That text has no usable name/body. A SKILL.md needs --- frontmatter with name and description, then the procedure below the closing ---.",
-          error: "missing name or body"
-        };
+        return toolFail("not a skill document", "missing name or body", "That text has no usable name/body. A SKILL.md needs --- frontmatter with name and description, then the procedure below the closing ---.");
       }
 
       const skill = await saveSkill({
@@ -111,12 +86,7 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         fallbackForToolsets: parsed.fallbackForToolsets
       });
 
-      return {
-        ok: true,
-        summary: `imported ${skill.name}`,
-        content: `Imported "${skill.name}" v${skill.version} from SKILL.md. It is indexed by name and description; call skill_get for the full steps.`,
-        data: { id: skill.id, name: skill.name, version: skill.version }
-      };
+      return toolOk(`imported ${skill.name}`, `Imported "${skill.name}" v${skill.version} from SKILL.md. It is indexed by name and description; call skill_get for the full steps.`, { id: skill.id, name: skill.name, version: skill.version });
     }),
 
   tool("skill", "skill_export", "Export a skill as an agentskills.io SKILL.md document that can be pasted into another agent or saved to disk. Round-trips through skill_import.", "read", "never", {
@@ -126,19 +96,9 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
       if (!wanted) throw new Error("name is required.");
       const skill = await getSkill(wanted);
       if (!skill) {
-        return {
-          ok: false,
-          summary: "no such skill",
-          content: `There is no skill named "${wanted}". Call skill_list to see what exists.`,
-          error: "not found"
-        };
+        return toolFail("no such skill", "not found", `There is no skill named "${wanted}". Call skill_list to see what exists.`);
       }
       const markdown = toSkillMarkdown(skill);
-      return {
-        ok: true,
-        summary: `exported ${skill.name}`,
-        content: markdown,
-        data: { name: skill.name, markdown }
-      };
+      return toolOk(`exported ${skill.name}`, markdown, { name: skill.name, markdown });
     })
 ];

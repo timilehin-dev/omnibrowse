@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "../defs";
 import { deleteTrigger, listTriggers, saveTrigger, setTriggerEnabled } from "../../runtime/triggers";
 import { tool } from "../defs";
+import { toolOk } from "../defs";
 
 /** Event-driven scheduling: browser events that start a normal agent run. */
 export const TOOLS: ToolDefinition[] = [
@@ -26,19 +27,13 @@ export const TOOLS: ToolDefinition[] = [
         pattern: String(args.pattern ?? ""),
         cooldownMs: typeof args.cooldownMs === "number" ? args.cooldownMs : undefined
       });
-      return {
-        ok: true,
-        summary: `trigger ${trigger.id.slice(0, 8)}`,
-        content:
-          `Created "${trigger.name}" for ${trigger.event}${trigger.pattern ? ` matching ${trigger.pattern}` : ""}. ` +
-          `It will start a run with a ${Math.round(trigger.cooldownMs / 1000)}s cooldown. Manage it from the Ledger notebook.`,
-        data: { trigger }
-      };
+      return toolOk(`trigger ${trigger.id.slice(0, 8)}`, `Created "${trigger.name}" for ${trigger.event}${trigger.pattern ? ` matching ${trigger.pattern}` : ""}. ` +
+          `It will start a run with a ${Math.round(trigger.cooldownMs / 1000)}s cooldown. Manage it from the Ledger notebook.`, { trigger });
     }),
   tool("schedule", "trigger_list", "List browser-event triggers with their state, last fire and cooldown.", "read", "never", {}, [], async () => {
       const triggers = await listTriggers();
       if (triggers.length === 0) {
-        return { ok: true, summary: "no triggers", content: "No event triggers are configured.", data: { triggers: [] } };
+        return toolOk("no triggers", "No event triggers are configured.", { triggers: [] });
       }
       const lines = triggers.map(
         (trigger) =>
@@ -46,7 +41,7 @@ export const TOOLS: ToolDefinition[] = [
           `${trigger.enabled ? "enabled" : "disabled"}, cooldown ${Math.round(trigger.cooldownMs / 1000)}s, ` +
           `last ${trigger.lastFiredAt ? new Date(trigger.lastFiredAt).toLocaleString() : "never"}`
       );
-      return { ok: true, summary: `${triggers.length} triggers`, content: lines.join("\n"), data: { triggers } };
+      return toolOk(`${triggers.length} triggers`, lines.join("\n"), { triggers });
     }),
   tool("schedule", "trigger_update", "Enable or disable a browser-event trigger by id.", "write", "never", {
         id: { type: "string", description: "Trigger id from trigger_list." },
@@ -56,17 +51,12 @@ export const TOOLS: ToolDefinition[] = [
       if (!id) throw new Error("id is required.");
       const enabled = args.enabled === true;
       await setTriggerEnabled(id, enabled);
-      return {
-        ok: true,
-        summary: enabled ? "enabled" : "disabled",
-        content: `Trigger ${id} is now ${enabled ? "enabled" : "disabled"}.`,
-        data: { id, enabled }
-      };
+      return toolOk(enabled ? "enabled" : "disabled", `Trigger ${id} is now ${enabled ? "enabled" : "disabled"}.`, { id, enabled });
     }),
   tool("schedule", "trigger_delete", "Remove a browser-event trigger permanently.", "destructive", "always", { id: { type: "string", description: "Trigger id from trigger_list." } }, ["id"], async (args) => {
       const id = String(args.id ?? "").trim();
       if (!id) throw new Error("id is required.");
       await deleteTrigger(id);
-      return { ok: true, summary: `deleted ${id.slice(0, 8)}`, content: `Trigger ${id} was removed.`, data: { id } };
+      return toolOk(`deleted ${id.slice(0, 8)}`, `Trigger ${id} was removed.`, { id });
     })
 ];
