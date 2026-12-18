@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **93 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **94 tools**. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -122,6 +122,7 @@ Today the extension exposes **93 tools**. This document lists roughly **110 capa
 | Find documents on the open web | Public search endpoint, parsed results | `web_search` | ✅ |
 | Download and read a document from a URL | Bounded service-worker fetch + site policy + artifact store | `document_fetch` | ✅ |
 | Artifact store for oversized tool output | IndexedDB | `artifact_get` | ✅ |
+| Read back an oversized tool result | Content-addressed internal artifacts + offset/limit/query reader | `artifact_read` | ✅ |
 | Export transcript or artifacts | Blob download | `export` | ✅ |
 | Share a run as a standalone HTML report | Pure report builder + Blob download | panel “Export report” | ✅ |
 

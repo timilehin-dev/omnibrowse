@@ -5,6 +5,13 @@ import { db } from "../../../lib/db";
 import { redactSecrets } from "../../../lib/redact";
 import type { ToolDefinition } from "../../defs";
 import { utf8ToBase64, DATA_SAVE_MAX_BYTES } from "./helpers";
+import {
+  ARTIFACT_DEFAULT_MATCHES,
+  ARTIFACT_DEFAULT_SLICE,
+  getArtifact,
+  searchArtifact,
+  sliceArtifact
+} from "../../../runtime/toolResults";
 import { tool } from "../../defs";
 import { toolOk, toolFail } from "../../defs";
 
@@ -17,11 +24,74 @@ export const DATA_TOOLS: ToolDefinition[] = [
       const name = String(args.name ?? "").trim();
       if (!id && !name) throw new Error("id or name is required.");
       const artifacts = await db.all<Artifact>("artifacts");
-      const found = id ? artifacts.find((entry) => entry.id === id) : artifacts.find((entry) => entry.name === name);
+      const found = id ? artifacts.find((entry) => entry.id === id) : artifacts.find((entry) => entry.internal !== true && entry.name === name);
       if (!found) {
         return toolFail("no such artifact", "not found", `No attached file matches "${id || name}". Ask the user to re-attach it.`);
       }
+      if (found.internal) {
+        return toolFail("internal artifact", "use artifact_read", `Artifact ${found.id} is an internal tool result. Read it with artifact_read instead, using offset/limit or query.`);
+      }
       return toolOk(`${found.name} (${found.size} chars)`, `Attached file ${found.name} (${found.kind}, ${found.size} chars):\n${found.text ?? ""}`, { artifact: found });
+    }),
+
+  tool("data", "artifact_read", "Read back a large tool result that was stored as an artifact. Oversized page reads, snapshots and structured results are replaced in the transcript by a short digest plus an artifact id; call this to read the rest. Pass offset/limit to read a character range, or query to return matching lines. The result says when more remains.", "read", "never", {
+        id: { type: "string", description: "Artifact id from a tool result digest, e.g. art_9f2c…." },
+        offset: { type: "number", description: "Character offset for a range read, or match index to skip when query is set. Default 0.", minimum: 0 },
+        limit: { type: "number", description: "Maximum characters for a range read (default 4000, max 20000), or maximum matching lines for a query (default 40, max 200).", minimum: 1 },
+        query: { type: "string", description: "Return lines containing this text instead of a character range." }
+      }, ["id"], async (args) => {
+      const id = String(args.id ?? "").trim();
+      if (!id) {
+        return toolFail("missing id", "id is required", "Pass the artifact id from the tool result digest, e.g. artifact_read({ id: \"art_…\" }).");
+      }
+      const artifact = await getArtifact(id);
+      if (!artifact) {
+        return toolFail("no such artifact", "not found", `No artifact ${id} is stored. It may have been deleted; call the original tool again to regenerate it.`);
+      }
+      const offset = typeof args.offset === "number" ? args.offset : 0;
+
+      if (typeof artifact.text !== "string") {
+        return toolFail("binary artifact", "artifact has no text body", `${artifact.name} is a binary ${artifact.kind} artifact (${artifact.size} bytes). This reader only handles text; use artifact_get for attached files.`);
+      }
+
+      const query = String(args.query ?? "").trim();
+      if (query) {
+        const limit = typeof args.limit === "number" ? args.limit : ARTIFACT_DEFAULT_MATCHES;
+        const found = searchArtifact(artifact, query, offset, limit);
+        if (found.total === 0) {
+          return toolOk(`no matches in ${artifact.name}`, `No lines in ${artifact.name} match ${JSON.stringify(query)}.`, {
+            artifact: { id: artifact.id, name: artifact.name, kind: artifact.kind, total: artifact.text.length },
+            total: 0,
+            matches: []
+          });
+        }
+        const moreNote = found.hasMore
+          ? `\n\n${found.total - found.nextOffset} more match(es). Call artifact_read with id="${artifact.id}", query=${JSON.stringify(query)} and offset=${found.nextOffset} for more.`
+          : "\n\n(End of matches.)";
+        const body = found.matches.map((match) => `${match.line}: ${match.text}`).join("\n");
+        return toolOk(`${found.matches.length} of ${found.total} matching lines in ${artifact.name}`, `${artifact.name}: ${found.total} line(s) match ${JSON.stringify(query)}.\n${body}${moreNote}`, {
+          artifact: { id: artifact.id, name: artifact.name, kind: artifact.kind, total: artifact.text.length },
+          total: found.total,
+          offset: found.offset,
+          nextOffset: found.nextOffset,
+          hasMore: found.hasMore,
+          matches: found.matches
+        });
+      }
+
+      const limit = typeof args.limit === "number" ? args.limit : ARTIFACT_DEFAULT_SLICE;
+      const slice = sliceArtifact(artifact, offset, limit);
+      const moreNote = slice.hasMore
+        ? `\n\nShowing chars ${slice.offset}–${slice.end} of ${slice.total}. Call artifact_read with id="${artifact.id}" and offset=${slice.nextOffset} for more.`
+        : `\n\n(End of artifact; ${slice.total} chars.)`;
+      return toolOk(`${artifact.name}: chars ${slice.offset}–${slice.end} of ${slice.total}`, `${artifact.name} (${artifact.kind}, ${slice.total} chars)\n\n${slice.text}${moreNote}`, {
+        artifact: { id: artifact.id, name: artifact.name, kind: artifact.kind, total: slice.total },
+        offset: slice.offset,
+        end: slice.end,
+        total: slice.total,
+        hasMore: slice.hasMore,
+        nextOffset: slice.nextOffset
+      });
     }),
 
   tool("data", "data_save", "Save text you produced - a CSV of scraped rows, a JSON export, a Markdown report - as a real file in the Downloads folder. Use it when the user wants their data out of the chat and into a file. For a table, pipe it through a CSV writer (quote cells containing commas or quotes).", "write", "never", {

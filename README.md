@@ -12,7 +12,7 @@ load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key
 
 ## What works today (P0–P8)
 
-The full surface is implemented: **93 tools** across 14 groups.
+The full surface is implemented: **94 tools** across 14 groups.
 
 - **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
 - **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
@@ -78,7 +78,7 @@ Open **Settings** in the panel.
 
 ## The core tools
 
-These 19 are the core page and tab tools. The full surface is **93 tools across 14 groups** — schedules, event triggers, detached tasks, memory, skills, document ingestion and web search, audit, page watches, structured extraction, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+These 19 are the core page and tab tools. The full surface is **94 tools across 14 groups** — schedules, event triggers, detached tasks, memory, skills, document ingestion and web search, audit, page watches, structured extraction, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. Oversized tool results are moved out of the transcript into internal artifacts and read back with `artifact_read`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
 
 | Tool | Effect | What it is for |
 |---|---|---|

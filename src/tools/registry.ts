@@ -68,6 +68,7 @@ export const DEFAULT_GROUPS: ToolGroup[] = [
   "memory",
   "skill",
   "documents",
+  "data",
   "mcp"
 ];
 

@@ -13,6 +13,7 @@ import type {
 } from "../shared/types";
 import type { KvRow } from "../lib/db";
 import { db, SETTINGS_KEY, type StoreName } from "../lib/db";
+import { userArtifacts } from "../lib/artifacts";
 
 export const EXPORT_VERSION = 1;
 
@@ -75,7 +76,7 @@ export async function collectExportData(): Promise<ExportData> {
     db.all<Memory>("memories"),
     db.all<Skill>("skills"),
     db.all<SitePolicy>("sites"),
-    db.all<Artifact>("artifacts"),
+    db.all<Artifact>("artifacts").then(userArtifacts),
     db.all<KvRow>("kv")
   ]);
 
@@ -153,6 +154,8 @@ export async function importAll(file: File): Promise<{ imported: number }> {
     for (const row of rows as Array<Record<string, unknown>>) {
       // A hand-edited export must not be able to overwrite the live API key.
       if (collection.store === "kv" && row.key === SETTINGS_KEY) continue;
+      // Internal artifacts are runtime tool results, never user Clippings.
+      if (collection.store === "artifacts") delete row.internal;
       await db.put(collection.store, row);
       imported += 1;
     }
