@@ -142,33 +142,3 @@ export function ephemeralNoteLines(input: {
   if (input.budget) lines.push({ role: "system", content: input.budget });
   return lines;
 }
-
-/**
- * Backward-compatible single system prompt: the stable head followed by the
- * fresh tail. Prefer buildStablePrompt + buildFreshContext in the loop so the
- * two layers can be sent as separate, cache-friendly messages.
- */
-export function buildSystemPrompt(options: {
-  toolCatalog: string;
-  memory: string;
-  skills: string;
-  soul?: string;
-  userProfile?: string;
-  notes?: string;
-  textProtocol: string;
-  activeTab?: TabInfo | null;
-}): string {
-  const head = buildStablePrompt({
-    toolCatalog: options.toolCatalog,
-    soul: options.soul,
-    userProfile: options.userProfile,
-    notes: options.notes,
-    textProtocol: options.textProtocol
-  });
-  const tail = buildFreshContext({
-    activeTab: options.activeTab,
-    memory: options.memory,
-    skills: options.skills
-  });
-  return `${head}\n\n${tail}`;
-}

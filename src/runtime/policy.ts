@@ -1,8 +1,6 @@
 import type { RunSource, Settings } from "../shared/types";
 import { toolEffects } from "../tools/registry";
 
-export type ApprovalDecision = "allow" | "deny";
-
 export type { ApprovalRequest } from "../shared/types";
 
 /**
@@ -50,11 +48,3 @@ export function requiresApproval(
   return { required: false, reason: "" };
 }
 
-export function describeApproval(tool: string, args: Record<string, unknown>): string {
-  switch (tool) {
-    case "tab_close":
-      return `Close tab ${String(args.tabId ?? "")}`;
-    default:
-      return `${tool} ${JSON.stringify(args).slice(0, 120)}`;
-  }
-}

@@ -24,14 +24,3 @@ export type Artifact = {
   sourceUrl?: string;
   createdAt: number;
 };
-
-export type ModelProfile = {
-  id: string;
-  label: string;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  temperature: number;
-  maxTokens: number;
-  toolMode: "auto" | "native" | "text";
-};
