@@ -1,5 +1,6 @@
 import { actions, type State } from "../store";
-import { clear, h } from "../dom";
+import { ListDetail, type ListContext } from "../components/listDetail";
+import { h } from "../dom";
 
 function when(timestamp: number): string {
   const date = new Date(timestamp);
@@ -26,6 +27,7 @@ export function historyGroup(timestamp: number, now = Date.now()): string {
   return "Older";
 }
 
+type Chat = State["chats"][number];
 type Section = { label: string; chats: State["chats"] };
 
 function sectionChats(chats: State["chats"]): Section[] {
@@ -49,15 +51,12 @@ function sectionChats(chats: State["chats"]): Section[] {
 
 export class HistoryView {
   readonly root: HTMLElement;
-  private readonly listHost: HTMLElement;
+  private readonly list: ListDetail<Chat>;
   private readonly search: HTMLInputElement;
   private readonly searchClear: HTMLButtonElement;
-  private readonly count = h("span", { class: "desk-mono", text: "" });
   private query = "";
-  private signature = "";
   private renaming: string | null = null;
-  private pendingDelete: string | null = null;
-  private deleteTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastState: State | null = null;
 
   constructor() {
     this.search = h("input", {
@@ -69,16 +68,14 @@ export class HistoryView {
     this.search.addEventListener("input", () => {
       this.query = this.search.value;
       this.searchClear.hidden = this.query.length === 0;
-      this.signature = "";
-      this.render(this.lastState);
+      this.render();
     });
     this.search.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "Escape" && this.query) {
         this.query = "";
         this.search.value = "";
         this.searchClear.hidden = true;
-        this.signature = "";
-        this.render(this.lastState);
+        this.render();
       }
     });
 
@@ -94,143 +91,74 @@ export class HistoryView {
       this.query = "";
       this.search.value = "";
       this.searchClear.hidden = true;
-      this.signature = "";
-      this.render(this.lastState);
+      this.render();
       this.search.focus();
     });
 
-    this.listHost = h("div", { class: "list" });
-
-    this.root = h(
-      "div",
-      { class: "view-root history-view" },
-      h(
-        "div",
-        { class: "view-head" },
-        h(
-          "div",
-          {},
-          h("h2", { class: "view-title", text: "History" }),
-          h("p", { class: "view-hint", text: "Every conversation, grouped by when you last worked on it." })
-        ),
-        this.count
-      ),
-      h(
-        "div",
-        { class: "scroller" },
-        h("div", { class: "search-wrap" }, this.search, this.searchClear),
-        this.listHost
-      )
-    );
+    this.list = new ListDetail<Chat>({
+      rootClass: "view-root history-view",
+      title: "History",
+      hint: "Every conversation, grouped by when you last worked on it.",
+      header: h("div", { class: "search-wrap" }, this.search, this.searchClear),
+      idOf: (chat) => chat.id,
+      signatureOf: (chat) => `${chat.id}:${chat.updatedAt}:${chat.title}:${chat.pinned ? 1 : 0}:${chat.messageCount}`,
+      count: (chats) => `${chats.length} chat${chats.length === 1 ? "" : "s"}`,
+      groups: (chats) => sectionChats(chats).map((section) => ({ label: section.label, items: section.chats })),
+      groupClass: "history-group",
+      groupLabelClass: "history-group-title",
+      rowClass: (_chat, selected) => `list-row history-row${selected ? " active" : ""}`,
+      rowAttributes: (_chat, selected) => ({ "aria-current": selected ? "true" : undefined }),
+      rowContent: (chat, context) => this.rowContent(chat, context),
+      empty: () => this.empty(),
+      onActivate: (chat) => void actions.openChat(chat.id),
+      canActivate: () => !this.renaming,
+      onDelete: (chat) => void actions.deleteChat(chat.id).catch(() => undefined)
+    });
+    this.root = this.list.root;
   }
-
-  private lastState: State | null = null;
-  private rendering = false;
-  private pendingRender = false;
 
   /** True while the inline rename input owns focus. */
   private editing(): boolean {
     const active = document.activeElement;
-    return !!active && active !== this.search && this.listHost.contains(active);
+    return !!active && active !== this.search && this.list.listHost.contains(active);
   }
 
   update(state: State): void {
     this.lastState = state;
-    const signature = [
-      this.query,
-      state.activeChatId ?? "",
-      this.renaming ?? "",
-      this.pendingDelete ?? "",
-      ...state.chats.map((chat) => `${chat.id}:${chat.updatedAt}:${chat.title}:${chat.pinned ? 1 : 0}:${chat.messageCount}`)
-    ].join("|");
-    if (signature === this.signature) return;
+    this.list.setSelected(state.activeChatId ?? null);
     // The 2.5s poll re-renders the whole list; while the user is typing a new
     // title, defer that render so the input (and the caret) survives. The blur
     // handler re-renders with the latest state once the edit ends.
     if (this.renaming && this.editing()) return;
-    this.signature = signature;
-    this.render(state);
+    this.render();
   }
 
-  private rerender(): void {
-    this.signature = "";
-    this.render(this.lastState);
-  }
-
-  private armDelete(chatId: string): void {
-    if (this.deleteTimer) clearTimeout(this.deleteTimer);
-    if (this.pendingDelete === chatId) {
-      this.pendingDelete = null;
-      this.deleteTimer = null;
-      void actions.deleteChat(chatId).catch(() => undefined);
-      return;
-    }
-    this.pendingDelete = chatId;
-    this.deleteTimer = setTimeout(() => {
-      this.pendingDelete = null;
-      this.deleteTimer = null;
-      this.rerender();
-    }, 3000);
-    this.rerender();
-  }
-
-  private render(state: State | null): void {
+  private render(): void {
+    const state = this.lastState;
     if (!state) return;
-    // Removing the focused rename input fires `blur` synchronously; its handler
-    // calls rerender() while this render is still rebuilding the list. Coalesce
-    // that into one follow-up pass instead of nesting a second clear/append.
-    if (this.rendering) {
-      this.pendingRender = true;
-      return;
-    }
-    this.rendering = true;
-    try {
-      this.renderList(state);
-    } finally {
-      this.rendering = false;
-    }
-    if (this.pendingRender) {
-      this.pendingRender = false;
-      this.rerender();
-    }
-  }
-
-  private renderList(state: State): void {
-    clear(this.listHost);
-
     const needle = this.query.trim().toLowerCase();
     const chats = needle ? state.chats.filter((chat) => chat.title.toLowerCase().includes(needle)) : state.chats;
-    this.count.textContent = `${chats.length} chat${chats.length === 1 ? "" : "s"}`;
-
-    if (chats.length === 0) {
-      const searching = state.chats.length > 0;
-      this.listHost.append(
-        h(
-          "div",
-          { class: "empty" },
-          h("h2", { text: searching ? "Nothing matches" : "No chats yet" }),
-          h("p", { text: searching ? `No conversation contains “${this.query.trim()}”.` : "Start a conversation and it will appear here." })
-        )
-      );
-      return;
-    }
-
-    for (const section of sectionChats(chats)) {
-      this.listHost.append(
-        h(
-          "div",
-          { class: "history-group" },
-          h("div", { class: "history-group-title", text: section.label }),
-          ...section.chats.map((chat) => this.row(chat, state))
-        )
-      );
-    }
+    // The base keys its signature on the selection, so a changed active chat
+    // re-applies the active row without the view tracking it.
+    this.list.render(chats, `${this.query}|${this.renaming ?? ""}`);
   }
 
-  private row(chat: State["chats"][number], state: State): HTMLElement {
-    const active = chat.id === state.activeChatId;
+  private empty(): HTMLElement {
+    const searching = (this.lastState?.chats.length ?? 0) > 0;
+    return h(
+      "div",
+      { class: "empty" },
+      h("h2", { text: searching ? "Nothing matches" : "No chats yet" }),
+      h("p", {
+        text: searching
+          ? `No conversation contains “${this.query.trim()}”.`
+          : "Start a conversation and it will appear here."
+      })
+    );
+  }
+
+  private rowContent(chat: Chat, context: ListContext): Array<HTMLElement | null> {
     const renaming = this.renaming === chat.id;
-    const confirming = this.pendingDelete === chat.id;
 
     let titleArea: HTMLElement;
     if (renaming) {
@@ -240,14 +168,14 @@ export class HistoryView {
         if (this.renaming !== chat.id) return;
         this.renaming = null;
         void actions.renameChat(chat.id, input.value).catch(() => undefined);
-        this.rerender();
+        this.render();
       });
       input.addEventListener("keydown", (event: KeyboardEvent) => {
         event.stopPropagation();
         if (event.key === "Enter") input.blur();
         if (event.key === "Escape") {
           this.renaming = null;
-          this.rerender();
+          this.render();
         }
       });
       queueMicrotask(() => input.focus());
@@ -269,7 +197,7 @@ export class HistoryView {
             "aria-label": `Rename ${chat.title}`,
             onclick: () => {
               this.renaming = chat.id;
-              this.rerender();
+              this.render();
             }
           }),
           h("button", {
@@ -281,27 +209,16 @@ export class HistoryView {
             onclick: () => void actions.togglePin(chat.id)
           }),
           h("button", {
-            class: `act-btn${confirming ? " danger" : ""}`,
+            class: `act-btn${context.confirming ? " danger" : ""}`,
             type: "button",
-            text: confirming ? "✓" : "🗑",
-            title: confirming ? "Click again to delete" : "Delete chat",
-            "aria-label": confirming ? `Confirm deleting ${chat.title}` : `Delete ${chat.title}`,
-            onclick: () => this.armDelete(chat.id)
+            text: context.confirming ? "✓" : "🗑",
+            title: context.confirming ? "Click again to delete" : "Delete chat",
+            "aria-label": context.confirming ? `Confirm deleting ${chat.title}` : `Delete ${chat.title}`,
+            onclick: () => context.armDelete()
           })
         );
 
-    return h(
-      "div",
-      {
-        class: `list-row history-row${active ? " active" : ""}`,
-        role: "button",
-        tabindex: 0,
-        "aria-current": active ? "true" : undefined,
-        onclick: () => void actions.openChat(chat.id),
-        onkeydown: (event: KeyboardEvent) => {
-          if (event.key === "Enter" && !renaming) void actions.openChat(chat.id);
-        }
-      },
+    return [
       h(
         "div",
         { class: "list-main" },
@@ -315,6 +232,6 @@ export class HistoryView {
         )
       ),
       actionsHost
-    );
+    ];
   }
 }
