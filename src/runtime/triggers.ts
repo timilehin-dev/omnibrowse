@@ -1,6 +1,7 @@
-import { chatStore, db } from "../lib/db";
+import { chatStore } from "../lib/db";
 import { busRequest, publish } from "../shared/bus";
 import type { Trigger } from "../shared/types";
+import { newRecordId, recordStore } from "./recordStore";
 
 /**
  * Event triggers live in the service worker, where webNavigation, bookmarks
@@ -8,22 +9,11 @@ import type { Trigger } from "../shared/types";
  * its own chat, so the transcript is inspectable like any other run.
  */
 
-const KEY_PREFIX = "trigger:";
 const DEFAULT_COOLDOWN_MS = 5 * 60_000;
-
-function id(): string {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-}
-
-async function loadAll(): Promise<Trigger[]> {
-  const rows = await db.all<{ key: string; value: Trigger }>("kv");
-  return rows.filter((row) => row.key.startsWith(KEY_PREFIX)).map((row) => row.value);
-}
+const triggers = recordStore<Trigger>("trigger:", { id: () => newRecordId("t") });
 
 export async function listTriggers(): Promise<Trigger[]> {
-  return loadAll();
+  return triggers.list();
 }
 
 export async function saveTrigger(input: {
@@ -35,7 +25,7 @@ export async function saveTrigger(input: {
   enabled?: boolean;
 }): Promise<Trigger> {
   const trigger: Trigger = {
-    id: id(),
+    id: triggers.newId(),
     name: String(input.name ?? "").trim() || "Untitled trigger",
     event: input.event,
     prompt: String(input.prompt ?? "").trim(),
@@ -45,19 +35,15 @@ export async function saveTrigger(input: {
     createdAt: Date.now()
   };
   if (!trigger.prompt) throw new Error("prompt is required — the trigger needs an instruction to run.");
-  await db.put("kv", { key: `${KEY_PREFIX}${trigger.id}`, value: trigger });
-  return trigger;
+  return triggers.put(trigger);
 }
 
 export async function setTriggerEnabled(triggerId: string, enabled: boolean): Promise<void> {
-  const row = await db.get<{ key: string; value: Trigger }>("kv", `${KEY_PREFIX}${triggerId}`);
-  if (!row) return;
-  row.value.enabled = enabled;
-  await db.put("kv", row);
+  return triggers.setEnabled(triggerId, enabled);
 }
 
 export async function deleteTrigger(triggerId: string): Promise<void> {
-  await db.delete("kv", `${KEY_PREFIX}${triggerId}`);
+  return triggers.delete(triggerId);
 }
 
 function matches(trigger: Trigger, url: string): boolean {
@@ -72,7 +58,7 @@ export async function fireTrigger(trigger: Trigger, detail: string): Promise<boo
   const now = Date.now();
   if (trigger.lastFiredAt && now - trigger.lastFiredAt < trigger.cooldownMs) return false;
 
-  const chatId = id();
+  const chatId = newRecordId("t");
   const created = Date.now();
   await chatStore.save({
     id: chatId,
@@ -85,7 +71,7 @@ export async function fireTrigger(trigger: Trigger, detail: string): Promise<boo
     model: ""
   });
   trigger.lastFiredAt = now;
-  await db.put("kv", { key: `${KEY_PREFIX}${trigger.id}`, value: trigger });
+  await triggers.put(trigger);
 
   const text = `${trigger.prompt}\n\nTrigger: ${trigger.event}${detail ? ` — ${detail}` : ""}`;
   await publish(busRequest({ kind: "run.start", chatId, text, source: "trigger" }));
@@ -94,7 +80,7 @@ export async function fireTrigger(trigger: Trigger, detail: string): Promise<boo
 
 export async function onNavigation(details: chrome.webNavigation.WebNavigationFramedCallbackDetails): Promise<void> {
   if (details.frameId !== 0 || !details.url.startsWith("http")) return;
-  for (const trigger of await loadAll()) {
+  for (const trigger of await triggers.list()) {
     if (trigger.event !== "navigation" || !matches(trigger, details.url)) continue;
     await fireTrigger(trigger, details.url).catch(() => undefined);
   }
@@ -102,7 +88,7 @@ export async function onNavigation(details: chrome.webNavigation.WebNavigationFr
 
 export async function onBookmarkCreated(_id: string, bookmark: chrome.bookmarks.BookmarkTreeNode): Promise<void> {
   if (!bookmark.url) return;
-  for (const trigger of await loadAll()) {
+  for (const trigger of await triggers.list()) {
     if (trigger.event !== "bookmark" || !matches(trigger, bookmark.url)) continue;
     await fireTrigger(trigger, `${bookmark.title || "Bookmark"} — ${bookmark.url}`).catch(() => undefined);
   }
@@ -110,7 +96,7 @@ export async function onBookmarkCreated(_id: string, bookmark: chrome.bookmarks.
 
 export async function onIdleStateChanged(state: chrome.idle.IdleState): Promise<void> {
   if (state !== "active") return;
-  for (const trigger of await loadAll()) {
+  for (const trigger of await triggers.list()) {
     if (trigger.event !== "idle") continue;
     await fireTrigger(trigger, "Browser became active").catch(() => undefined);
   }

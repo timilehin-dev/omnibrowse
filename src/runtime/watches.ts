@@ -1,6 +1,7 @@
-import { chatStore, db } from "../lib/db";
+import { chatStore } from "../lib/db";
 import { busRequest, publish } from "../shared/bus";
 import type { Watch } from "../shared/types";
+import { newRecordId, recordStore } from "./recordStore";
 
 /**
  * Page watches live in the service worker, next to the other auto-start
@@ -13,22 +14,11 @@ import type { Watch } from "../shared/types";
  * diff, fire-once — lives here, headless.
  */
 
-const KEY_PREFIX = "watch:";
 const DEFAULT_COOLDOWN_MS = 5 * 60_000;
-
-function id(): string {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-}
-
-async function loadAll(): Promise<Watch[]> {
-  const rows = await db.all<{ key: string; value: Watch }>("kv");
-  return rows.filter((row) => row.key.startsWith(KEY_PREFIX)).map((row) => row.value);
-}
+const watches = recordStore<Watch>("watch:", { id: () => newRecordId("w") });
 
 export async function listWatches(): Promise<Watch[]> {
-  return loadAll();
+  return watches.list();
 }
 
 /**
@@ -37,15 +27,13 @@ export async function listWatches(): Promise<Watch[]> {
  * compare against. Disabled watches and URL-scoped misses are left out.
  */
 export async function watchesForUrl(url: string): Promise<Array<Pick<Watch, "id" | "target" | "lastSeen">>> {
-  const watches = await loadAll();
-  return watches
+  return (await watches.list())
     .filter((watch) => watch.enabled && matches(watch, url))
     .map((watch) => ({ id: watch.id, target: watch.target, lastSeen: watch.lastSeen }));
 }
 
 export async function getWatch(watchId: string): Promise<Watch | undefined> {
-  const row = await db.get<{ key: string; value: Watch }>("kv", `${KEY_PREFIX}${watchId}`);
-  return row?.value;
+  return watches.get(watchId);
 }
 
 export async function saveWatch(input: {
@@ -62,7 +50,7 @@ export async function saveWatch(input: {
   if (!prompt) throw new Error("prompt is required — the watch needs an instruction to run.");
 
   const watch: Watch = {
-    id: id(),
+    id: watches.newId(),
     name: String(input.name ?? "").trim() || "Untitled watch",
     target,
     prompt,
@@ -71,19 +59,15 @@ export async function saveWatch(input: {
     enabled: input.enabled !== false,
     createdAt: Date.now()
   };
-  await db.put("kv", { key: `${KEY_PREFIX}${watch.id}`, value: watch });
-  return watch;
+  return watches.put(watch);
 }
 
 export async function setWatchEnabled(watchId: string, enabled: boolean): Promise<void> {
-  const row = await db.get<{ key: string; value: Watch }>("kv", `${KEY_PREFIX}${watchId}`);
-  if (!row) return;
-  row.value.enabled = enabled;
-  await db.put("kv", row);
+  return watches.setEnabled(watchId, enabled);
 }
 
 export async function deleteWatch(watchId: string): Promise<void> {
-  await db.delete("kv", `${KEY_PREFIX}${watchId}`);
+  return watches.delete(watchId);
 }
 
 function matches(watch: Watch, url: string): boolean {
@@ -188,16 +172,14 @@ async function observeNow(
   if (decision.action === "skip") return { ...decision, started: false };
 
   if (decision.action === "seed") {
-    const row = await db.get<{ key: string; value: Watch }>("kv", `${KEY_PREFIX}${watch.id}`);
-    if (row) {
-      row.value.lastSeen = observed;
-      await db.put("kv", row);
-    }
+    await watches.update(watch.id, (stored) => {
+      stored.lastSeen = observed;
+    });
     return { ...decision, started: false };
   }
 
   // action === "fire"
-  const chatId = id();
+  const chatId = newRecordId("w");
   const created = now;
   await chatStore.save({
     id: chatId,
@@ -210,12 +192,10 @@ async function observeNow(
     model: ""
   });
 
-  const row = await db.get<{ key: string; value: Watch }>("kv", `${KEY_PREFIX}${watch.id}`);
-  if (row) {
-    row.value.lastFiredAt = now;
-    row.value.lastSeen = observed;
-    await db.put("kv", row);
-  }
+  await watches.update(watch.id, (stored) => {
+    stored.lastFiredAt = now;
+    stored.lastSeen = observed;
+  });
 
   const diff = decision.diff || "(changed)";
   const text = `${watch.prompt}\n\nWatch "${watch.name}" on ${url} — the watched text changed:\n${diff}`;
