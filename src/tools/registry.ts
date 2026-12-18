@@ -17,6 +17,9 @@ import { TOOLS as EXTRACT_TOOLS } from "./impl/extract";
 import { schemaToPrompt, validateArgs } from "./schema";
 import { classifyError, isRetryable, NEXT_STEP } from "./errors";
 import { toolFail } from "./defs";
+import { buildOps, OPS, OPS_MAP, OLD_TO_OP, OLD_TO_FACADE } from "./ops";
+
+export { OPS, OPS_MAP, OLD_TO_OP, OLD_TO_FACADE };
 
 export type OpenAITool = {
   type: "function";
@@ -38,7 +41,8 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
   data: "Downloads, clipboard, artifacts",
   emulation: "Viewport, user agent, timezone, geolocation, throttling",
   history: "Browsing history, bookmarks, reading list",
-  documents: "Read local attachments and documents found online"
+  documents: "Read local attachments and documents found online",
+  extract: "Typed row extraction from page text or documents"
 };
 
 export const ALL_TOOLS: ToolDefinition[] = [
@@ -58,6 +62,20 @@ export const ALL_TOOLS: ToolDefinition[] = [
   ...EXTRACT_TOOLS
 ];
 
+/**
+ * Old definitions stay reachable for aliases, tests and the deletion follow-up.
+ * Facades are built only after this map exists, so `ops.ts` never imports the
+ * registry (which would create a cycle).
+ */
+const OLD_TOOL_BY_NAME = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
+buildOps((name) => OLD_TOOL_BY_NAME.get(name));
+
+/** Model-facing built-ins: one facade per domain, plus the meta groups. */
+export const MODEL_TOOLS: ToolDefinition[] = [
+  ...OPS,
+  ...ALL_TOOLS.filter((tool) => !OLD_TO_OP[tool.name])
+];
+
 /** Mounted on every request. Everything else is one toolbox_load away. */
 export const DEFAULT_GROUPS: ToolGroup[] = [
   "page",
@@ -69,6 +87,7 @@ export const DEFAULT_GROUPS: ToolGroup[] = [
   "skill",
   "documents",
   "data",
+  "extract",
   "mcp"
 ];
 
@@ -93,7 +112,7 @@ export function clearDynamicTools(): void {
 }
 
 function registeredTools(): ToolDefinition[] {
-  return [...ALL_TOOLS, ...DYNAMIC_TOOLS];
+  return [...MODEL_TOOLS, ...DYNAMIC_TOOLS];
 }
 
 export function groupOf(tool: ToolDefinition): ToolGroup {
@@ -106,7 +125,10 @@ export const TOOL_BY_NAME = new Map<string, ToolDefinition>();
 
 function rebuildToolIndex(): void {
   TOOL_BY_NAME.clear();
-  for (const tool of registeredTools()) TOOL_BY_NAME.set(tool.name, tool);
+  // Old names stay callable as aliases; facade names are what the model sees.
+  for (const tool of ALL_TOOLS) TOOL_BY_NAME.set(tool.name, tool);
+  for (const tool of OPS) TOOL_BY_NAME.set(tool.name, tool);
+  for (const tool of DYNAMIC_TOOLS) TOOL_BY_NAME.set(tool.name, tool);
 }
 rebuildToolIndex();
 
@@ -168,12 +190,25 @@ export function toolCatalogPrompt(mounted: Iterable<ToolGroup>): string {
   return lines.join("\n");
 }
 
+function opSearchText(tool: ToolDefinition): string {
+  const ops = OPS_MAP[tool.name as keyof typeof OPS_MAP];
+  if (!ops) return "";
+  return Object.entries(ops)
+    .map(([op, oldName]) => {
+      const old = OLD_TOOL_BY_NAME.get(oldName);
+      return `${op} ${oldName} ${old?.description ?? ""}`;
+    })
+    .join(" ");
+}
+
 export function searchTools(query: string): Array<{ name: string; group: ToolGroup; description: string }> {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
   const words = needle.split(/\s+/);
   return registeredTools().map((tool) => {
-    const haystack = `${tool.name} ${tool.description}`.toLowerCase();
+    // Facades also match their op names and the old capability descriptions, so
+    // "cookie" or "page_snapshot" still reaches the facade that owns it.
+    const haystack = `${tool.name} ${tool.description} ${opSearchText(tool)}`.toLowerCase();
     let score = 0;
     for (const word of words) if (haystack.includes(word)) score += 1;
     if (tool.name.toLowerCase().includes(needle)) score += 3;

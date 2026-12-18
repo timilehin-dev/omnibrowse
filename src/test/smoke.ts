@@ -8,7 +8,7 @@ import { buildTranscript, trimHistory } from "../runtime/context";
 import { normalizeUrl, isScriptableUrl } from "../lib/url";
 import { chatCompletionsUrl } from "../providers/openai";
 import { readSse } from "../providers/sse";
-import { ALL_TOOLS, DEFAULT_GROUPS } from "../tools/registry";
+import { ALL_TOOLS, MODEL_TOOLS, DEFAULT_GROUPS } from "../tools/registry";
 import { toOpenAITools } from "../tools/registry";
 
 let passed = 0;
@@ -92,10 +92,12 @@ async function main(): Promise<void> {
   test("openai schema carries name and parameters", () => {
     const tools = toOpenAITools(DEFAULT_GROUPS);
     assert.ok(tools.length > 10);
-    assert.ok(tools.length <= ALL_TOOLS.length);
-    const snapshot = tools.find((tool) => tool.function.name === "page_snapshot");
-    assert.ok(snapshot);
-    assert.equal(snapshot.type, "function");
+    assert.ok(tools.length <= MODEL_TOOLS.length);
+    const page = tools.find((tool) => tool.function.name === "page");
+    assert.ok(page);
+    assert.equal(page.type, "function");
+    const params = page.function.parameters as { properties?: { op?: { enum?: string[] } } };
+    assert.ok(params.properties?.op?.enum?.includes("snapshot"), "page exposes snapshot as an op");
   });
 
   console.log("\ntext protocol");
@@ -316,14 +318,14 @@ async function main(): Promise<void> {
   });
 
   await test("the documented tool count matches the live registry", () => {
-    const count = ALL_TOOLS.length;
-    const names = ALL_TOOLS.map((tool) => tool.name);
+    const count = MODEL_TOOLS.length;
+    const names = MODEL_TOOLS.map((tool) => tool.name);
     assert.equal(new Set(names).size, count, "tool names are unique");
     const readme = readFileSync("README.md", "utf8");
     const capabilities = readFileSync("docs/CAPABILITIES.md", "utf8");
     assert.ok(readme.includes(`${count} tools`), `README must state the live count (${count} tools)`);
     assert.ok(capabilities.includes(`${count} tools`), `CAPABILITIES must state the live count (${count} tools)`);
-    const stale = readme.match(/\b(?:77|78|88) tools\b/);
+    const stale = readme.match(/\b(?:77|78|88|94) tools\b/);
     assert.equal(stale, null, "no stale tool count remains in README");
   });
 
