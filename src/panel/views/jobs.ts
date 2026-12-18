@@ -1,6 +1,7 @@
 import type { Job, RunStatus, Schedule, Task, TaskStatus } from "../../shared/types";
+import { FlatList } from "../components/flatList";
 import { actions, type State } from "../store";
-import { clear, h } from "../dom";
+import { h } from "../dom";
 
 const RUN_STATUS: Record<RunStatus, string> = {
   running: "running",
@@ -86,15 +87,39 @@ function send(instruction: string): void {
   });
 }
 
+function emptyState(title: string, body: string): HTMLElement {
+  return h("div", { class: "empty" }, h("h2", { text: title }), h("p", { text: body }));
+}
+
 export class JobsView {
   readonly root: HTMLElement;
-  private readonly jobsHost: HTMLElement;
-  private readonly tasksHost: HTMLElement;
-  private signature = "";
+  private readonly jobs: FlatList<Job>;
+  private readonly tasks: FlatList<Task>;
 
   constructor() {
-    this.jobsHost = h("div", { class: "list" });
-    this.tasksHost = h("div", { class: "list" });
+    this.jobs = new FlatList<Job>({
+      idOf: (job) => job.id,
+      signatureOf: (job) =>
+        `${job.id}:${job.updatedAt}:${job.nextRunAt ?? 0}:${job.lastStatus ?? ""}:${job.enabled ? 1 : 0}:${job.runCount}`,
+      rowClass: () => "list-row",
+      rowContent: (job) => [this.jobMain(job)],
+      empty: () =>
+        emptyState(
+          "No scheduled jobs",
+          "A job runs a saved prompt on a schedule, for example every morning. Ask the agent to create one."
+        )
+    });
+    this.tasks = new FlatList<Task>({
+      idOf: (task) => task.id,
+      signatureOf: (task) => `${task.id}:${task.status}:${task.endedAt ?? 0}`,
+      rowClass: () => "list-row",
+      rowContent: (task) => [this.taskMain(task)],
+      empty: () =>
+        emptyState(
+          "No detached tasks",
+          "A task is longer work the agent continues in the background while you do something else."
+        )
+    });
 
     this.root = h(
       "div",
@@ -106,67 +131,20 @@ export class JobsView {
           "div",
           { class: "form" },
           h("div", { class: "section-title", text: "Scheduled jobs" }),
-          this.jobsHost,
+          this.jobs.root,
           h("div", { class: "section-title", text: "Detached tasks" }),
-          this.tasksHost
+          this.tasks.root
         )
       )
     );
   }
 
   update(state: State): void {
-    const signature = [
-      state.jobs
-        .map(
-          (job) =>
-            `${job.id}:${job.updatedAt}:${job.nextRunAt ?? 0}:${job.lastStatus ?? ""}:${job.enabled ? 1 : 0}:${job.runCount}`
-        )
-        .join(","),
-      "|",
-      state.tasks.map((task) => `${task.id}:${task.status}:${task.endedAt ?? 0}`).join(",")
-    ].join(";");
-
-    if (signature === this.signature) return;
-    this.signature = signature;
-    this.render(state);
+    this.jobs.render(state.jobs);
+    this.tasks.render(state.tasks);
   }
 
-  private render(state: State): void {
-    clear(this.jobsHost);
-    clear(this.tasksHost);
-
-    if (state.jobs.length === 0) {
-      this.jobsHost.append(
-        h(
-          "div",
-          { class: "empty" },
-          h("h2", { text: "No scheduled jobs" }),
-          h("p", {
-            text: "A job runs a saved prompt on a schedule, for example every morning. Ask the agent to create one."
-          })
-        )
-      );
-    } else {
-      for (const job of state.jobs) this.jobsHost.append(this.jobRow(job));
-    }
-
-    if (state.tasks.length === 0) {
-      this.tasksHost.append(
-        h(
-          "div",
-          { class: "empty" },
-          h("h2", { text: "No detached tasks" }),
-          h("p", {
-            text: "A task is longer work the agent continues in the background while you do something else."
-          })
-        )
-      );
-    } else {
-      for (const task of state.tasks) this.tasksHost.append(this.taskRow(task));
-    }
-  }
-
-  private jobRow(job: Job): HTMLElement {
+  private jobMain(job: Job): HTMLElement {
     const status = job.lastStatus ? RUN_STATUS[job.lastStatus] : "never run";
     const dot = h("span", { class: `dot ${job.lastStatus ? DOT[job.lastStatus] ?? "" : ""}` });
 
@@ -197,27 +175,23 @@ export class JobsView {
 
     return h(
       "div",
-      { class: "list-row" },
+      { class: "list-main" },
+      h("span", { class: "list-title", text: job.name }),
       h(
-        "div",
-        { class: "list-main" },
-        h("span", { class: "list-title", text: job.name }),
-        h(
-          "span",
-          { class: "list-meta" },
-          h("span", { text: humanSchedule(job.schedule) }),
-          h("span", { text: "·" }),
-          h("span", { text: `next ${job.enabled ? formatWhen(job.nextRunAt) : "paused"}` }),
-          h("span", { text: "·" }),
-          dot,
-          h("span", { text: status })
-        ),
-        h("div", { class: "row", style: { marginTop: "6px" } }, toggle, runNow, remove)
-      )
+        "span",
+        { class: "list-meta" },
+        h("span", { text: humanSchedule(job.schedule) }),
+        h("span", { text: "·" }),
+        h("span", { text: `next ${job.enabled ? formatWhen(job.nextRunAt) : "paused"}` }),
+        h("span", { text: "·" }),
+        dot,
+        h("span", { text: status })
+      ),
+      h("div", { class: "row", style: { marginTop: "6px" } }, toggle, runNow, remove)
     );
   }
 
-  private taskRow(task: Task): HTMLElement {
+  private taskMain(task: Task): HTMLElement {
     const dot = h("span", { class: `dot ${task.status === "running" ? "running" : task.status === "error" ? "error" : ""}` });
     const meta = h(
       "span",
@@ -254,6 +228,6 @@ export class JobsView {
       );
     }
 
-    return h("div", { class: "list-row" }, h("div", { class: "list-main" }, ...children));
+    return h("div", { class: "list-main" }, ...children);
   }
 }

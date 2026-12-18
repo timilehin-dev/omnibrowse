@@ -1,4 +1,6 @@
-import { clear, h } from "../dom";
+import { SectionList } from "../components/sectionList";
+import type { SectionGroup } from "../components/sectionList";
+import { h } from "../dom";
 import { db } from "../../lib/db";
 import type { Job, Memory, Skill, Watch } from "../../shared/types";
 import type { State } from "../store";
@@ -18,11 +20,7 @@ export type LedgerItem = {
   toggle?: { id: string; enabled: boolean };
 };
 
-export type LedgerSection = {
-  key: string;
-  title: string;
-  items: LedgerItem[];
-};
+export type LedgerSection = SectionGroup<LedgerItem>;
 
 export type LedgerData = {
   memories: Memory[];
@@ -123,29 +121,38 @@ export function buildLedgerSections(data: LedgerData): LedgerSection[] {
 /** The Memory Ledger notebook: durable memories, skills, schedules and recent actions. */
 export class LedgerView {
   readonly root: HTMLElement;
-  private readonly counts = h("span", { class: "desk-mono", text: "" });
-  private readonly sections = h("div", { class: "ledger-sections" });
+  private readonly sections: SectionList<LedgerItem>;
   private signature = "";
   private data: LedgerData = { memories: [], skills: [], jobs: [], audit: [], watches: [] };
-  private readonly expanded = new Set<string>();
 
   constructor() {
-    this.root = h(
-      "div",
-      { class: "view-root ledger-view" },
-      h(
-        "div",
-        { class: "view-head" },
+    this.sections = new SectionList<LedgerItem>({
+      title: "Memory Ledger",
+      hint: "What the agent remembers, learned and scheduled.",
+      classes: {
+        root: "view-root ledger-view",
+        sections: "ledger-sections",
+        section: "ledger-section",
+        head: "ledger-section-head",
+        title: "ledger-section-title",
+        count: "ledger-count",
+        group: "ledger-group",
+        more: "ledger-more"
+      },
+      limit: SECTION_LIMIT,
+      count: (groups) => {
+        const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+        return `${total} entr${total === 1 ? "y" : "ies"}`;
+      },
+      item: (item) => this.item(item),
+      empty: () =>
         h(
           "div",
-          {},
-          h("h2", { class: "view-title", text: "Memory Ledger" }),
-          h("p", { class: "view-hint", text: "What the agent remembers, learned and scheduled." })
-        ),
-        this.counts
-      ),
-      h("div", { class: "scroller" }, this.sections)
-    );
+          { class: "empty" },
+          h("p", { text: "Nothing saved yet. Memories, skills and schedules the agent keeps will appear here." })
+        )
+    });
+    this.root = this.sections.root;
   }
 
   async refresh(): Promise<void> {
@@ -177,55 +184,7 @@ export class LedgerView {
   }
 
   private render(): void {
-    clear(this.sections);
-    const sections = buildLedgerSections(this.data);
-    const total = sections.reduce((sum, section) => sum + section.items.length, 0);
-    this.counts.textContent = `${total} entr${total === 1 ? "y" : "ies"}`;
-
-    if (sections.length === 0) {
-      this.sections.append(
-        h("div", { class: "empty" }, h("p", { text: "Nothing saved yet. Memories, skills and schedules the agent keeps will appear here." }))
-      );
-      return;
-    }
-
-    for (const section of sections) {
-      const expanded = this.expanded.has(section.key);
-      const visible = expanded ? section.items.slice(0, 60) : section.items.slice(0, SECTION_LIMIT);
-      const group = h("div", { class: "ledger-group" });
-      for (const item of visible) group.append(this.item(item));
-
-      const hidden = section.items.length - SECTION_LIMIT;
-      if (hidden > 0) {
-        const more = h("button", {
-          class: "ledger-more",
-          type: "button",
-          text: expanded ? "Show less" : `Show ${hidden} more`,
-          "aria-expanded": String(expanded),
-          "aria-label": expanded ? `Collapse ${section.title}` : `Show all ${section.title}`
-        });
-        more.addEventListener("click", () => {
-          if (this.expanded.has(section.key)) this.expanded.delete(section.key);
-          else this.expanded.add(section.key);
-          this.render();
-        });
-        group.append(more);
-      }
-
-      this.sections.append(
-        h(
-          "section",
-          { class: "ledger-section" },
-          h(
-            "div",
-            { class: "ledger-section-head" },
-            h("h3", { class: "ledger-section-title", text: section.title }),
-            h("span", { class: "ledger-count", text: String(section.items.length) })
-          ),
-          group
-        )
-      );
-    }
+    this.sections.render(buildLedgerSections(this.data));
   }
 
   private item(item: LedgerItem): HTMLElement {
