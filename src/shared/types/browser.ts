@@ -41,15 +41,6 @@ export type SnapshotNode = {
   flags: string[];
 };
 
-export type SnapshotPayload = {
-  url: string;
-  title: string;
-  nodes: SnapshotNode[];
-  total: number;
-  truncated: boolean;
-  generation: number;
-};
-
 export type TabInfo = {
   id: number;
   windowId: number;

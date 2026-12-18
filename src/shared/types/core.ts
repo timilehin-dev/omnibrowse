@@ -1,7 +1,5 @@
 // Core message, run and tool shapes shared by every bundle.
 
-export type Role = "system" | "user" | "assistant" | "tool";
-
 export type ToolEffect = "read" | "write" | "destructive" | "external";
 
 export type ApprovalState = "not-required" | "pending" | "approved" | "denied" | "expired";

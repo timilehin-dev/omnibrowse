@@ -101,7 +101,3 @@ export function isRetryable(class_: ErrorClass): boolean {
   return RETRYABLE.has(class_);
 }
 
-/** A ready-made error string: class first, so machine readers get the key. */
-export function errorOf(class_: ErrorClass, detail?: string): string {
-  return detail ? `${class_}: ${detail}` : class_;
-}

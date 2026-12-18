@@ -101,6 +101,3 @@ export function trimHistory(
 }
 
 /** Kept for callers that predate the dedicated title helper. */
-export function summarizeForTitle(text: string): string {
-  return fallbackTitle(text);
-}

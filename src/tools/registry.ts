@@ -187,10 +187,6 @@ export function searchTools(query: string): Array<{ name: string; group: ToolGro
     }));
 }
 
-export function isKnownTool(name: string): boolean {
-  return TOOL_BY_NAME.has(name);
-}
-
 export function toolEffects(name: string): { effects: string; approval: "never" | "always" } {
   const tool = TOOL_BY_NAME.get(name);
   return { effects: tool?.effects ?? "write", approval: tool?.approval ?? "never" };
