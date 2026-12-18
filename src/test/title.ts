@@ -107,10 +107,11 @@ await check("generateChatTitle falls back when the provider fails or answers jun
 
 await check("host, agent and store wire auto-titling with a rename lock", () => {
   const host = readFileSync("src/runtime/host/host.ts", "utf8");
-  assert.match(host, /maybeTitleChat\(chatId, input\.text\)/, "finished first runs trigger a title pass");
-  assert.match(host, /chat\.titleLocked/, "renamed chats are never overwritten");
-  assert.match(host, /routing\?\.extraction \|\| settings\.model/, "title calls use the extraction model");
-  assert.match(host, /filter\(\(message\) => message\.role === "user"\)\.length !== 1/, "only the first exchange is titled");
+  const titles = readFileSync("src/runtime/host/titles.ts", "utf8");
+  assert.match(host, /maybeTitleChat\(chatId, input\.text, settings\)/, "finished first runs trigger a title pass");
+  assert.match(titles, /chat\.titleLocked/, "renamed chats are never overwritten");
+  assert.match(titles, /routing\?\.extraction \|\| settings\.model/, "title calls use the extraction model");
+  assert.match(titles, /filter\(\(message\) => message\.role === "user"\)\.length !== 1/, "only the first exchange is titled");
   const agent = readFileSync("src/runtime/agent.ts", "utf8");
   assert.match(agent, /!chat\.titleLocked && chat\.messageCount <= 1/);
   assert.match(agent, /fallbackTitle\(text\)/);
