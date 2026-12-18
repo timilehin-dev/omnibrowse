@@ -103,86 +103,34 @@ export function tagOf(el: Element): string {
   return el.tagName.toUpperCase();
 }
 
+const TAG_ROLES: Record<string, string> = {
+  BUTTON: "button", TEXTAREA: "textbox", IMG: "img", UL: "list", OL: "list", LI: "listitem",
+  TABLE: "table", TR: "row", TD: "cell", TH: "cell", FORM: "form", NAV: "navigation",
+  MAIN: "main", HEADER: "banner", FOOTER: "contentinfo", ASIDE: "complementary",
+  ARTICLE: "article", SECTION: "region", DIALOG: "dialog", SUMMARY: "button",
+  DETAILS: "group", IFRAME: "iframe", P: "paragraph", LABEL: "label", HR: "separator",
+  OPTION: "option", H1: "heading", H2: "heading", H3: "heading", H4: "heading",
+  H5: "heading", H6: "heading"
+};
+
 export function implicitRole(el: Element): string {
   const explicit = el.getAttribute("role");
   if (explicit) return explicit.split(/\s+/)[0] ?? "generic";
   const tag = tagOf(el);
-  switch (tag) {
-    case "A":
-      return el.hasAttribute("href") ? "link" : "generic";
-    case "BUTTON":
-      return "button";
-    case "INPUT": {
-      const type = (el.getAttribute("type") ?? "text").toLowerCase();
-      if (type === "checkbox") return "checkbox";
-      if (type === "radio") return "radio";
-      if (type === "file") return "file";
-      if (type === "range") return "slider";
-      if (type === "number") return "spinbutton";
-      if (type === "search") return "searchbox";
-      if (type === "submit" || type === "button" || type === "reset" || type === "image") return "button";
-      return "textbox";
-    }
-    case "TEXTAREA":
-      return "textbox";
-    case "SELECT":
-      return el.hasAttribute("multiple") ? "listbox" : "combobox";
-    case "IMG":
-      return "img";
-    case "H1":
-    case "H2":
-    case "H3":
-    case "H4":
-    case "H5":
-    case "H6":
-      return "heading";
-    case "UL":
-    case "OL":
-      return "list";
-    case "LI":
-      return "listitem";
-    case "TABLE":
-      return "table";
-    case "TR":
-      return "row";
-    case "TD":
-    case "TH":
-      return "cell";
-    case "FORM":
-      return "form";
-    case "NAV":
-      return "navigation";
-    case "MAIN":
-      return "main";
-    case "HEADER":
-      return "banner";
-    case "FOOTER":
-      return "contentinfo";
-    case "ASIDE":
-      return "complementary";
-    case "ARTICLE":
-      return "article";
-    case "SECTION":
-      return "region";
-    case "DIALOG":
-      return "dialog";
-    case "SUMMARY":
-      return "button";
-    case "DETAILS":
-      return "group";
-    case "IFRAME":
-      return "iframe";
-    case "P":
-      return "paragraph";
-    case "LABEL":
-      return "label";
-    case "HR":
-      return "separator";
-    case "OPTION":
-      return "option";
-    default:
-      return "generic";
+  if (tag === "A") return el.hasAttribute("href") ? "link" : "generic";
+  if (tag === "INPUT") {
+    const type = (el.getAttribute("type") ?? "text").toLowerCase();
+    if (type === "checkbox") return "checkbox";
+    if (type === "radio") return "radio";
+    if (type === "file") return "file";
+    if (type === "range") return "slider";
+    if (type === "number") return "spinbutton";
+    if (type === "search") return "searchbox";
+    if (type === "submit" || type === "button" || type === "reset" || type === "image") return "button";
+    return "textbox";
   }
+  if (tag === "SELECT") return el.hasAttribute("multiple") ? "listbox" : "combobox";
+  return TAG_ROLES[tag] ?? "generic";
 }
 
 export function isInteractive(el: Element): boolean {
