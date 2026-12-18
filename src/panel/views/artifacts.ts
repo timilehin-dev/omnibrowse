@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download";
 import type { Artifact } from "../../shared/types";
 import type { State } from "../store";
 import { clear, h } from "../dom";
@@ -50,15 +51,7 @@ export function artifactBlob(artifact: Artifact): Blob | null {
 export function downloadArtifact(artifact: Artifact): boolean {
   const blob = artifactBlob(artifact);
   if (!blob) return false;
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = artifact.name || `artifact-${artifact.id}`;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadBlob(blob, artifact.name || `artifact-${artifact.id}`);
   return true;
 }
 

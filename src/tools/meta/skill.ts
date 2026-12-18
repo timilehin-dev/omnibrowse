@@ -1,3 +1,4 @@
+import { clip } from "../../lib/clip";
 import type { Skill, SkillParam } from "../../shared/types";
 import { db } from "../../lib/db";
 import { truncateMiddle } from "../../lib/text";
@@ -12,11 +13,6 @@ import {
 import type { ToolDefinition } from "../defs";
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
-
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
 
 function asParams(value: unknown): SkillParam[] {
   if (!Array.isArray(value)) return [];

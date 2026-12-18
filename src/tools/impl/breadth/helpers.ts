@@ -1,18 +1,10 @@
 // Shared helpers for the browser-API breadth tools.
 
 import type { ToolContext } from "../../defs";
+export { utf8ToBase64 } from "../../../lib/bytes";
 
 export const tabIdParam = { type: "number" as const, description: "Target tab id. Defaults to the active tab." };
 
-export function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
 
 /** Above this the export is split or shrunk by the model instead. */
 export const DATA_SAVE_MAX_BYTES = 4 * 1024 * 1024;

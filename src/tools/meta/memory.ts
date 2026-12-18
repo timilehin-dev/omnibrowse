@@ -1,3 +1,4 @@
+import { clip } from "../../lib/clip";
 import type { Memory, MemoryKind } from "../../shared/types";
 import { db } from "../../lib/db";
 import {
@@ -18,11 +19,6 @@ import { searchTranscript } from "../../runtime/memory/transcript";
 import type { ToolDefinition } from "../defs";
 
 const KINDS: MemoryKind[] = ["fact", "preference", "entity", "episode", "procedure"];
-
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
 
 export const TOOLS: ToolDefinition[] = [
   {

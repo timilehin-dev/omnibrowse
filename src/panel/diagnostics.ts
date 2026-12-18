@@ -1,3 +1,4 @@
+import { downloadBlob } from "./download";
 import { db } from "../lib/db";
 import { redactClip, redactSecrets } from "../lib/redact";
 import { searchAudit } from "../runtime/audit";
@@ -123,14 +124,6 @@ export async function downloadDiagnostics(input: DiagnosticsInput = {}): Promise
   const blob = new Blob([json], { type: "application/json" });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const filename = `omnibrowse-diagnostics-${stamp}.json`;
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadBlob(blob, filename);
   return { filename, bytes: blob.size };
 }
