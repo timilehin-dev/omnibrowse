@@ -10,6 +10,7 @@
 
 let version = 1;
 let scheduled = false;
+let started = false;
 
 export function currentDomVersion(): number {
   return version;
@@ -41,7 +42,9 @@ function scheduleBump(): void {
  * non-DOM environment (the test runner imports this module headlessly).
  */
 export function startDomVersionObserver(): void {
+  if (started) return;
   if (typeof MutationObserver === "undefined" || typeof document === "undefined") return;
+  started = true;
 
   const root = document.documentElement ?? document.body;
   if (root) {
