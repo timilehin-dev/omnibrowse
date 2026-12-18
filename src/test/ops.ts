@@ -11,7 +11,9 @@ import {
   groupOf,
   searchTools,
   registerDynamicTools,
-  clearDynamicTools
+  clearDynamicTools,
+  resolveToolTarget,
+  toolEffects
 } from "../tools/registry";
 import { OPS, OPS_MAP, OLD_TO_FACADE, OLD_TO_OP, OP_ARG_ALIASES, type OpDomain } from "../tools/ops";
 import { DEFAULT_SETTINGS } from "../shared/types/settings";
@@ -407,6 +409,103 @@ async function main(): Promise<void> {
       assert.equal(requiresApproval(name, DEFAULT_SETTINGS).required, true, `${name} is not gated`);
     }
     assert.equal(requiresApproval("finish", DEFAULT_SETTINGS).required, false, "finish must stay ungated");
+  });
+
+  await check("resolveToolTarget maps a facade op to its old tool", () => {
+    assert.deepEqual(resolveToolTarget("memory", { op: "list" }), {
+      facade: "memory",
+      op: "list",
+      target: "memory_list"
+    });
+    assert.deepEqual(resolveToolTarget("data", { op: "artifact_read", id: "a1" }), {
+      facade: "data",
+      op: "artifact_read",
+      target: "artifact_read"
+    });
+    for (const [oldName, ref] of Object.entries(OLD_TO_OP)) {
+      assert.deepEqual(
+        resolveToolTarget(ref.domain, { op: ref.op }),
+        { facade: ref.domain, op: ref.op, target: oldName },
+        `${ref.domain} ${ref.op} did not resolve to ${oldName}`
+      );
+    }
+  });
+
+  await check("resolveToolTarget leaves non-calls alone", () => {
+    const unresolved = { facade: null, op: null, target: "memory" };
+    assert.deepEqual(resolveToolTarget("memory"), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", {}), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", { op: "nope" }), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", { op: 7 }), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", null), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", "list"), unresolved);
+    assert.deepEqual(resolveToolTarget("memory", { op: "toString" }), unresolved);
+    assert.deepEqual(resolveToolTarget("memory_list", { op: "list" }), {
+      facade: null,
+      op: null,
+      target: "memory_list"
+    });
+    assert.deepEqual(resolveToolTarget("finish", { op: "list" }), { facade: null, op: null, target: "finish" });
+  });
+
+  await check("toolEffects reads the resolved op, not the facade", () => {
+    for (const domain of DOMAINS) {
+      for (const [op, oldName] of Object.entries(OPS_MAP[domain])) {
+        const old = TOOL_BY_NAME.get(oldName);
+        assert.ok(old, `missing old tool ${oldName}`);
+        assert.deepEqual(toolEffects(domain, { op }), { effects: old.effects, approval: old.approval }, `${domain} ${op}`);
+        assert.deepEqual(toolEffects(oldName), toolEffects(domain, { op }), `${oldName} disagrees with ${domain} ${op}`);
+      }
+      const facade = TOOL_BY_NAME.get(domain)!;
+      assert.deepEqual(toolEffects(domain), { effects: facade.effects, approval: facade.approval }, `${domain} lost its fallback`);
+    }
+  });
+
+  await check("policy gates every facade op exactly like its old alias", () => {
+    for (const domain of DOMAINS) {
+      for (const [op, oldName] of Object.entries(OPS_MAP[domain])) {
+        for (const context of [undefined, { unattended: true }]) {
+          const viaFacade = requiresApproval(domain, DEFAULT_SETTINGS, context, { op });
+          const viaAlias = requiresApproval(oldName, DEFAULT_SETTINGS, context);
+          assert.equal(viaFacade.required, viaAlias.required, `${domain} ${op} disagrees with ${oldName}`);
+          if (viaFacade.required) {
+            assert.match(viaFacade.reason, new RegExp(`^${domain} ${op}\\b`), `${domain} ${op} reason was "${viaFacade.reason}"`);
+          }
+        }
+      }
+    }
+  });
+
+  await check("read ops escape the facade's strongest effect", () => {
+    // The gated op is checked in the context that actually gates it: destructive
+    // and external ops always, outbound write ops (download_start) unattended.
+    const cases: Array<[string, string, string, { unattended?: boolean } | undefined]> = [
+      ["memory", "list", "write", undefined],
+      ["data", "artifact_read", "download_start", { unattended: true }],
+      ["task", "status", "fanout", undefined],
+      ["skill", "list", "execute_code", undefined],
+      ["system", "tool_search", "site_policy", undefined]
+    ];
+    for (const [domain, readOp, gatedOp, context] of cases) {
+      for (const readContext of [undefined, { unattended: true }]) {
+        const read = requiresApproval(domain, DEFAULT_SETTINGS, readContext, { op: readOp });
+        assert.equal(read.required, false, `${domain} ${readOp} is still gated by ${gatedOp}`);
+        assert.equal(read.reason, "", `${domain} ${readOp} produced a reason`);
+      }
+      const gated = requiresApproval(domain, DEFAULT_SETTINGS, context, { op: gatedOp });
+      assert.equal(gated.required, true, `${domain} ${gatedOp} lost its gate`);
+      assert.match(gated.reason, new RegExp(`^${domain} ${gatedOp}\\b`), `${domain} ${gatedOp} reason was "${gated.reason}"`);
+    }
+  });
+
+  await check("unknown or missing ops keep the facade's conservative gate", () => {
+    for (const args of [undefined, {}, { op: "nope" }]) {
+      const gate = requiresApproval("memory", DEFAULT_SETTINGS, undefined, args);
+      assert.equal(gate.required, true, `memory with ${JSON.stringify(args)} slipped through`);
+      assert.equal(gate.reason, "memory is irreversible", "the fallback must name only the facade");
+    }
+    assert.equal(requiresApproval("memory", DEFAULT_SETTINGS, { unattended: true }, { op: "nope" }).required, true);
+    assert.equal(requiresApproval("memory", DEFAULT_SETTINGS, { unattended: true }).required, true);
   });
 
   await check("page dispatches snapshot and click through one facade", async () => {

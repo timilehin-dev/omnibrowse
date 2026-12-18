@@ -79,6 +79,86 @@ await check("approvalMode allow-all does not weaken unattended autonomy", () => 
   assert.equal(gate.required, true);
 });
 
+console.log("\nfacade op approvals");
+
+const standard = settings({ autonomy: "standard" });
+
+await check("read ops inside gated facades stay ungated", () => {
+  const reads: Array<[string, Record<string, unknown>]> = [
+    ["memory", { op: "list" }],
+    ["memory", { op: "search", query: "editor" }],
+    ["data", { op: "artifact_read", id: "a1" }],
+    ["data", { op: "download_list" }],
+    ["task", { op: "status", taskId: "t1" }],
+    ["task", { op: "list" }],
+    ["skill", { op: "list" }],
+    ["skill", { op: "get", name: "publish" }],
+    ["system", { op: "tool_search", query: "cookie" }],
+    ["schedule", { op: "list" }]
+  ];
+  for (const [tool, args] of reads) {
+    assert.equal(requiresApproval(tool, standard, attended, args).required, false, `${tool} ${args.op} asks attended`);
+    assert.equal(requiresApproval(tool, standard, unattended, args).required, false, `${tool} ${args.op} asks unattended`);
+  }
+});
+
+await check("destructive and external ops inside those facades still ask", () => {
+  const gated: Array<[string, Record<string, unknown>, RegExp]> = [
+    ["memory", { op: "write", text: "the user prefers tabs" }, /irreversible/],
+    ["memory", { op: "delete", id: "m1" }, /destroys state/],
+    ["data", { op: "site_forget", host: "example.com" }, /irreversible/],
+    ["task", { op: "fanout", goals: ["a", "b"] }, /outside the browser/],
+    ["skill", { op: "execute_code", code: "return 1" }, /destroys state/],
+    ["system", { op: "site_policy", action: "list" }, /irreversible/],
+    ["system", { op: "toolbox_load", group: "cdp" }, /irreversible/],
+    ["schedule", { op: "create", when: "every 2h", prompt: "check prices" }, /irreversible/]
+  ];
+  for (const [tool, args, reason] of gated) {
+    const gate = requiresApproval(tool, standard, attended, args);
+    assert.equal(gate.required, true, `${tool} ${args.op} is not gated`);
+    assert.match(gate.reason, reason, `${tool} ${args.op} reason was "${gate.reason}"`);
+    assert.match(gate.reason, new RegExp(`^${tool} ${args.op}\\b`), `${tool} ${args.op} reason hides the op`);
+    assert.equal(requiresApproval(tool, standard, unattended, args).required, true, `${tool} ${args.op} is not gated unattended`);
+  }
+});
+
+await check("outbound write ops stay gated unattended through their own name", () => {
+  const gate = requiresApproval("data", standard, unattended, { op: "download_start", url: "https://example.com/f" });
+  assert.equal(gate.required, true);
+  assert.match(gate.reason, /^data download_start needs approval/);
+  assert.equal(requiresApproval("data", standard, attended, { op: "download_start", url: "https://example.com/f" }).required, false);
+});
+
+await check("a missing or unknown op falls back to the facade maximum", () => {
+  for (const args of [undefined, {}, { op: "nope" }, { op: 7 }]) {
+    const gate = requiresApproval("memory", standard, attended, args);
+    assert.equal(gate.required, true, `memory with ${JSON.stringify(args)} slipped through`);
+    assert.equal(gate.reason, "memory is irreversible", "the fallback should name the facade only");
+  }
+  assert.equal(requiresApproval("memory", standard, unattended, undefined).required, true);
+  assert.equal(requiresApproval("skill", standard, attended, { op: "nope" }).required, true);
+});
+
+await check("old aliases keep their own effects and reason text", () => {
+  const read = requiresApproval("memory_list", standard, unattended);
+  assert.equal(read.required, false);
+  const write = requiresApproval("memory_write", standard, attended);
+  assert.equal(write.required, true);
+  assert.match(write.reason, /^memory_write is irreversible$/);
+  const fanout = requiresApproval("task_fanout", standard, unattended);
+  assert.equal(fanout.required, true);
+  assert.match(fanout.reason, /^task_fanout needs approval/);
+});
+
+await check("an outbound op is gated by its own name, not its facade's", () => {
+  // `data` is itself an outbound entry, so only the resolved name proves the
+  // check follows the op: download_start is outbound, artifact_read is not.
+  assert.equal(requiresApproval("data", standard, unattended, { op: "download_start", url: "https://example.com/f" }).required, true);
+  assert.equal(requiresApproval("data", standard, unattended, { op: "artifact_read", id: "a1" }).required, false);
+  assert.equal(requiresApproval("network", standard, unattended, { op: "inspect", durationMs: 1000 }).required, false);
+  assert.equal(requiresApproval("network", standard, unattended, { op: "block", urlPattern: "*" }).required, true);
+});
+
 console.log("\ntarget resolution");
 
 await check("an explicit url determines the host", async () => {

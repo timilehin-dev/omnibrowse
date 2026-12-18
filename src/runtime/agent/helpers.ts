@@ -78,8 +78,8 @@ export function splitCalls(
   };
 
   for (const part of parts) {
-    const { effects } = toolEffects(part.name);
-    const gate = requiresApproval(part.name, settings, { unattended });
+    const { effects } = toolEffects(part.name, part.args);
+    const gate = requiresApproval(part.name, settings, { unattended }, part.args);
     const policy = sitePolicies.get(part.callId) ?? "allow";
     const parallelizable =
       settings.parallelToolCalls !== false &&

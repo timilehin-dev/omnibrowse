@@ -6,9 +6,10 @@
  * surface shrinks without rewriting every handler. Old tool names remain in the
  * registry as aliases until the follow-up deletion pass.
  *
- * Facade effects/approval are the strongest of their ops because policy is
- * name-based today. That over-gates some read ops; arg-aware per-op policy is a
- * follow-up, not a reason to under-gate destructive ops now.
+ * Facade effects/approval are the strongest of their ops. Policy resolves the
+ * `op` back to the old tool before reading those fields, so a read op stays
+ * ungated; the facade-level maximum is only the fallback for a call whose op is
+ * missing or unknown.
  */
 
 import type { ToolEffect } from "../shared/types";

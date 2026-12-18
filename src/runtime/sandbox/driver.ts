@@ -203,7 +203,7 @@ export class SandboxDriver {
       return `"${tool}" belongs to the "${group}" group, which the sandbox cannot use. Ask the agent to run that step itself.`;
     }
 
-    const gate = requiresApproval(tool, ctx.settings, { unattended: true });
+    const gate = requiresApproval(tool, ctx.settings, { unattended: true }, args);
     if (gate.required) {
       return `"${tool}" needs approval (${gate.reason}) and the sandbox cannot ask for it. Ask the agent to run this step directly.`;
     }

@@ -128,7 +128,7 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       state.deps.events.onNotice(`Provenance guard: ${part.name} sends page text from ${provenance.sourceHost} to ${provenance.targetHost}; allowed by Full autonomy.`);
     }
 
-    const gate = requiresApproval(part.name, settings, { unattended });
+    const gate = requiresApproval(part.name, settings, { unattended }, part.args);
     const provenanceApproval = verdict === "ask";
     const needsApproval = gate.required || sitePolicy === "ask" || provenanceApproval;
     const reason = provenanceApproval && provenance

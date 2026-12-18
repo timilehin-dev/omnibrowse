@@ -226,8 +226,33 @@ export function searchTools(query: string): Array<{ name: string; group: ToolGro
     }));
 }
 
-export function toolEffects(name: string): { effects: string; approval: "never" | "always" } {
-  const tool = TOOL_BY_NAME.get(name);
+export type ToolTarget = {
+  /** Facade the call went through, or null for a direct or old tool name. */
+  facade: string | null;
+  /** Op inside that facade, or null when no valid op was supplied. */
+  op: string | null;
+  /** The old tool that will actually run. */
+  target: string;
+};
+
+/**
+ * Work out which old tool a call will reach. Policy is per-op, so a facade call
+ * must be judged by the op it names — otherwise `memory({op:"list"})` inherits
+ * the effects of `memory_delete`. Anything that is not a facade call, or a
+ * facade call without a known op, resolves to the name itself, which keeps the
+ * facade's conservative whole-family fallback.
+ */
+export function resolveToolTarget(name: string, args?: unknown): ToolTarget {
+  const ops = Object.hasOwn(OPS_MAP, name) ? OPS_MAP[name as keyof typeof OPS_MAP] : undefined;
+  const op = args !== null && typeof args === "object" ? (args as Record<string, unknown>).op : undefined;
+  if (ops && typeof op === "string" && Object.hasOwn(ops, op)) {
+    return { facade: name, op, target: ops[op] };
+  }
+  return { facade: null, op: null, target: name };
+}
+
+export function toolEffects(name: string, args?: unknown): { effects: string; approval: "never" | "always" } {
+  const tool = TOOL_BY_NAME.get(resolveToolTarget(name, args).target);
   return { effects: tool?.effects ?? "write", approval: tool?.approval ?? "never" };
 }
 
