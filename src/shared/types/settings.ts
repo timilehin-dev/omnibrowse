@@ -1,0 +1,78 @@
+// User settings and the defaults every store merges over.
+
+export type Settings = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  toolMode: "auto" | "native" | "text";
+  maxSteps: number;
+  approvalMode: "ask" | "allow-all";
+  textProtocolDisabled: boolean;
+  /** How much an unattended run (schedule or detached task) may do without a human. */
+  autonomy: "strict" | "standard" | "full";
+  /** Empty disables semantic memory search. */
+  embeddingsModel: string;
+  memoryExtraction: boolean;
+  /** Offer a skill candidate after a run that was long or involved recovery. */
+  skillProposal: boolean;
+  /** Run independent read-only tool calls in a step concurrently. */
+  parallelToolCalls: boolean;
+  /** Nudge the model to consolidate knowledge mid-run when it has gone quiet on memory/skills. */
+  knowledgeNudge: boolean;
+  /** Periodic progress check: every few steps the model restates goal and position, which kills long-run drift. */
+  progressNudge: boolean;
+  /** One reminder when a multi-step run has no sub-goal plan yet: write the checklist so the run has a recovery anchor. */
+  planNudge: boolean;
+  /** When a screenshot tool runs, attach its image to the next model call so a vision-capable endpoint can actually see it. Off = text-only reasoning. */
+  vision: boolean;
+  /** Block page-derived text from being sent to another host or outbound channel. */
+  exfiltrationGuard: boolean;
+  /** Ordered fallback providers, tried when the primary errors or is unreachable. */
+  fallbacks: Array<{ baseUrl: string; apiKey: string; model: string }>;
+  routing: { extraction?: string; compaction?: string; drift?: string };
+  extraHeaders: string;
+  /** Remote MCP servers whose tools are registered for every run. */
+  mcpServers: Array<{ name: string; url: string; headers: Record<string, string> }>;
+  costPerMTokIn: number;
+  costPerMTokOut: number;
+  /** Hard stop for a run's estimated cost, in the same currency as the per-million prices. 0 disables the guard. */
+  maxSpendPerRun: number;
+  /** How many detached background runs may be in flight at once (fan-out width). Default 2, hard ceiling 8. */
+  maxConcurrentDetached: number;
+  /** Token budget for the agent's wire context. Defaults to 40,000. */
+  contextBudget?: number;
+  /** Re-check goal drift every N steps (Phase 4). Defaults to 8; a second consecutive drift stops the run. */
+  driftEvery?: number;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  baseUrl: "https://api.openai.com/v1",
+  apiKey: "",
+  model: "gpt-4o-mini",
+  temperature: 0.2,
+  maxTokens: 2048,
+  toolMode: "auto",
+  maxSteps: 30,
+  approvalMode: "ask",
+  textProtocolDisabled: false,
+  autonomy: "standard",
+  embeddingsModel: "",
+  memoryExtraction: true,
+  skillProposal: true,
+  parallelToolCalls: true,
+  knowledgeNudge: true,
+  progressNudge: true,
+  planNudge: true,
+  vision: false,
+  exfiltrationGuard: true,
+  fallbacks: [],
+  routing: {},
+  extraHeaders: "",
+  mcpServers: [],
+  costPerMTokIn: 0,
+  costPerMTokOut: 0,
+  maxSpendPerRun: 0,
+  maxConcurrentDetached: 2
+};
