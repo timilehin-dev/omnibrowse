@@ -20,6 +20,12 @@ export type PlanItem = {
   text: string;
   status: PlanItemStatus;
   note?: string;
+  /** What must be true before this item can be worked on. */
+  precondition?: string;
+  /** What was observed/verified that proves the item is done. */
+  evidence?: string;
+  /** Why the item was skipped or is blocked. */
+  blocker?: string;
   updatedAt: number;
 };
 
@@ -36,11 +42,29 @@ const keyFor = (chatId: string) => `${KEY_PREFIX}${chatId}`;
 /** How many items the injected block can carry before it clamps. */
 const MAX_INJECTED_ITEMS = 15;
 const ITEM_TEXT_MAX = 100;
+const ITEM_META_MAX = 60;
 const GOAL_MAX = 160;
 
 function itemText(text: string): string {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim();
   return clean.length > ITEM_TEXT_MAX ? `${clean.slice(0, ITEM_TEXT_MAX - 1)}…` : clean;
+}
+
+function itemMeta(label: string, value: string | undefined): string | null {
+  const clean = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  return `${label}: ${clean.length > ITEM_META_MAX ? `${clean.slice(0, ITEM_META_MAX - 1)}…` : clean}`;
+}
+
+/** Compact parenthetical with the item's note, precondition, evidence and blocker. */
+function itemAnnotation(item: PlanItem): string {
+  const parts = [
+    item.note ? item.note.replace(/\s+/g, " ").trim().slice(0, 40) : "",
+    itemMeta("needs", item.precondition),
+    itemMeta("evidence", item.evidence),
+    itemMeta("blocker", item.blocker)
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? ` (${parts.join("; ")})` : "";
 }
 
 export async function loadPlan(chatId: string): Promise<Plan | null> {
@@ -165,8 +189,7 @@ export function planBlock(plan: Plan | null): string {
   for (const item of plan.items.slice(0, MAX_INJECTED_ITEMS)) {
     const mark =
       item.status === "done" ? "x" : item.status === "skipped" ? "-" : item.status === "obsolete" ? "X" : " ";
-    const note = item.note ? ` (${item.note.slice(0, 40)})` : "";
-    lines.push(`[${mark}] ${itemText(item.text)}${note}`);
+    lines.push(`[${mark}] ${itemText(item.text)}${itemAnnotation(item)}`);
   }
   if (plan.items.length > MAX_INJECTED_ITEMS) {
     lines.push(`…${plan.items.length - MAX_INJECTED_ITEMS} more sub-goals.`);

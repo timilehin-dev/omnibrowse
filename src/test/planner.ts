@@ -143,19 +143,107 @@ await check("savePlan/loadPlan round-trips under the chat key", async () => {
 
 console.log("plan tool");
 
-await check("set builds a plan; update ticks the next item and reports progress", async () => {
+await check("set builds a plan; update ticks the next item with evidence and reports progress", async () => {
   const set = await planTool.handler({ action: "set", goal: "compare prices", items: [
     { text: "open site A" }, { text: "open site B" }, { text: "compare" }
   ] }, ctxOf("chat-plan"));
   assert.equal(set.ok, true);
 
-  const update = await planTool.handler({ action: "update", ids: ["s1"], status: "done" }, ctxOf("chat-plan"));
+  const update = await planTool.handler(
+    { action: "update", ids: ["s1"], status: "done", evidence: "site A showed the $20 price" },
+    ctxOf("chat-plan")
+  );
   assert.equal(update.ok, true);
   assert.match(String(update.content), /1\/3/);
   assert.match(String(update.content), /Next: open site B/);
 
   const show = await planTool.handler({ action: "show" }, ctxOf("chat-plan"));
   assert.match(String(show.content), /\[x\] open site A/);
+  assert.match(String(show.content), /evidence: site A showed the \$20 price/);
+});
+
+await check("update refuses done without evidence and tells the model to verify first", async () => {
+  await planTool.handler({ action: "set", goal: "g", items: [{ text: "a" }, { text: "b" }] }, ctxOf("chat-no-evidence"));
+  const result = await planTool.handler({ action: "update", ids: ["s1"], status: "done" }, ctxOf("chat-no-evidence"));
+  assert.equal(result.ok, false);
+  assert.match(String(result.error ?? ""), /evidence/i);
+  assert.match(String(result.content ?? ""), /observe|verify/i);
+  const plan = await loadPlan("chat-no-evidence");
+  assert.equal(plan?.items.find((item) => item.id === "s1")?.status, "pending", "the item is not ticked");
+});
+
+await check("a done item keeps its evidence across later updates", async () => {
+  await planTool.handler({ action: "set", goal: "g", items: [{ text: "a" }, { text: "b" }] }, ctxOf("chat-evidence-kept"));
+  await planTool.handler({ action: "update", ids: ["s1"], status: "done", evidence: "saw it" }, ctxOf("chat-evidence-kept"));
+  await planTool.handler({ action: "update", ids: ["s1"], status: "done", note: "confirmed twice" }, ctxOf("chat-evidence-kept"));
+  const plan = await loadPlan("chat-evidence-kept");
+  const item = plan?.items.find((entry) => entry.id === "s1");
+  assert.equal(item?.status, "done");
+  assert.equal(item?.evidence, "saw it", "existing evidence satisfies a later done update");
+});
+
+await check("skipped requires a blocker or note, and the reason is recorded", async () => {
+  await planTool.handler({ action: "set", goal: "g", items: [{ text: "a" }, { text: "b" }] }, ctxOf("chat-skip"));
+  const refused = await planTool.handler({ action: "update", ids: ["s1"], status: "skipped" }, ctxOf("chat-skip"));
+  assert.equal(refused.ok, false);
+  assert.match(String(refused.error ?? ""), /reason/i);
+
+  const skipped = await planTool.handler(
+    { action: "update", ids: ["s1"], status: "skipped", blocker: "the site has no guest checkout" },
+    ctxOf("chat-skip")
+  );
+  assert.equal(skipped.ok, true);
+  const plan = await loadPlan("chat-skip");
+  const item = plan?.items.find((entry) => entry.id === "s1");
+  assert.equal(item?.status, "skipped");
+  assert.equal(item?.blocker, "the site has no guest checkout");
+  assert.match(String(skipped.content ?? ""), /blocker: the site has no guest checkout/);
+});
+
+await check("set carries preconditions and refuses a done item with no evidence", async () => {
+  const withPrecondition = await planTool.handler({
+    action: "set",
+    goal: "g",
+    items: [{ text: "check out", precondition: "cart has an item" }]
+  }, ctxOf("chat-precondition"));
+  assert.equal(withPrecondition.ok, true);
+  assert.match(String(withPrecondition.content ?? ""), /needs: cart has an item/);
+
+  const refused = await planTool.handler({
+    action: "set",
+    goal: "g",
+    items: [{ text: "already done", status: "done" }]
+  }, ctxOf("chat-set-done"));
+  assert.equal(refused.ok, false);
+  assert.match(String(refused.error ?? ""), /evidence/i);
+});
+
+await check("add appends to the existing plan without dropping evidence or blockers", async () => {
+  await planTool.handler({ action: "set", goal: "g", items: [{ text: "a" }] }, ctxOf("chat-add"));
+  await planTool.handler({ action: "update", ids: ["s1"], status: "done", evidence: "saw a" }, ctxOf("chat-add"));
+  const added = await planTool.handler({ action: "add", items: [{ text: "b", precondition: "a is done" }] }, ctxOf("chat-add"));
+  assert.equal(added.ok, true);
+  const plan = await loadPlan("chat-add");
+  assert.equal(plan?.items.length, 2, "the existing item is kept");
+  assert.equal(plan?.items[0]?.evidence, "saw a", "existing evidence is kept");
+  assert.equal(plan?.items[1]?.precondition, "a is done");
+});
+
+await check("a legacy plan item without evidence still renders and can be completed", async () => {
+  const legacy: Plan = {
+    chatId: "chat-legacy",
+    goal: "old plan",
+    items: [{ id: "s1", text: "old step", status: "pending", updatedAt: 0 }],
+    updatedAt: 0
+  };
+  await savePlan(legacy);
+  const block = planBlock(await loadPlan("chat-legacy"));
+  assert.match(block, /old step/);
+  const result = await planTool.handler(
+    { action: "update", ids: ["s1"], status: "done", evidence: "verified on the page" },
+    ctxOf("chat-legacy")
+  );
+  assert.equal(result.ok, true);
 });
 
 await check("update on an empty chat is a clean error, not a crash", async () => {
