@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "../defs";
+import { tool } from "../defs";
 
 /**
  * Programmatic tool calling: run a short JavaScript program in the sandboxed
@@ -10,16 +11,7 @@ import type { ToolDefinition } from "../defs";
  * human to approve, because nobody is watching a sandbox run.
  */
 export const TOOLS: ToolDefinition[] = [
-  {
-    name: "execute_code",
-    group: "skill",
-    description:
-      "Run JavaScript in the isolated sandbox to combine several tool calls in one step. Inside, use `call(tool, args)` to call any mounted tool (it resolves with the full outcome: { ok, content, data, error }), `params` for your inputs, `console.log` for output, and `sleep(ms)` to wait. Return a value to get it back. Use it for loops, filters and multi-page pipelines instead of many round trips.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "execute_code", "Run JavaScript in the isolated sandbox to combine several tool calls in one step. Inside, use `call(tool, args)` to call any mounted tool (it resolves with the full outcome: { ok, content, data, error }), `params` for your inputs, `console.log` for output, and `sleep(ms)` to wait. Return a value to get it back. Use it for loops, filters and multi-page pipelines instead of many round trips.", "write", "never", {
         code: {
           type: "string",
           description:
@@ -29,10 +21,7 @@ export const TOOLS: ToolDefinition[] = [
           type: "object",
           description: "Values made available to the code as `params`. Optional."
         }
-      },
-      required: ["code"]
-    },
-    handler: async (args, ctx) => {
+      }, ["code"], async (args, ctx) => {
       if (!ctx.host) {
         return {
           ok: false,
@@ -79,6 +68,5 @@ export const TOOLS: ToolDefinition[] = [
         content: `Result:\n${rendered}${logs}`,
         data: { result: data, logs: result.logs ?? [] }
       };
-    }
-  }
+    })
 ];

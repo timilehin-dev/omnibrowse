@@ -6,28 +6,17 @@ import { describeSchedule } from "../../../lib/cron";
 import { busEvent, publish } from "../../../shared/bus";
 import type { ToolDefinition } from "../../defs";
 import { MIN_INTERVAL_MS, defaultTimezone, describeNext, formatInZone, parseWhen, pastOnce, readJob, relativeTo, validTimezone } from "./helpers";
+import { tool } from "../../defs";
 
 export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
-  {
-    name: "schedule_update",
-    group: "schedule",
-    description:
-      "Pause, resume, or retime an existing schedule. Use it instead of delete-and-recreate so the job keeps its chat history and counters. Always pass the job id from schedule_list.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("schedule", "schedule_update", "Pause, resume, or retime an existing schedule. Use it instead of delete-and-recreate so the job keeps its chat history and counters. Always pass the job id from schedule_list.", "write", "never", {
         id: { type: "string", description: "Job id from schedule_list." },
         enabled: { type: "boolean", description: "false pauses the job and clears its alarm; true resumes it." },
         prompt: { type: "string", description: "Replacement instruction for future runs." },
         when: { type: "string", description: "New cron expression, interval (\"every 2h\"), or ISO timestamp." },
         timezone: { type: "string", description: "New IANA zone for the schedule." },
         catchUp: { type: "string", enum: ["skip", "once"], description: "Change the missed-run policy." }
-      },
-      required: ["id"]
-    },
-    handler: async (args, ctx) => {
+      }, ["id"], async (args, ctx) => {
       const jobId = String(args.id ?? "").trim();
       const job = await readJob(jobId);
       if (!job) {
@@ -128,22 +117,9 @@ export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
         content: `Updated "${job.name}": ${changes.join(", ")}. Next run: ${nextText}.`,
         data: { job, nextRunAt }
       };
-    }
-  },
+    }),
 
-  {
-    name: "schedule_delete",
-    group: "schedule",
-    description:
-      "Remove a schedule permanently, along with its alarm and its dedicated chat. Only do this when the user asked for it or the job is clearly obsolete — pausing with schedule_update is reversible.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { id: { type: "string", description: "Job id from schedule_list." } },
-      required: ["id"]
-    },
-    handler: async (args, ctx) => {
+  tool("schedule", "schedule_delete", "Remove a schedule permanently, along with its alarm and its dedicated chat. Only do this when the user asked for it or the job is clearly obsolete — pausing with schedule_update is reversible.", "write", "never", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
       const jobId = String(args.id ?? "").trim();
       const job = await readJob(jobId);
       if (!job) {
@@ -177,22 +153,9 @@ export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
         content: `Deleted schedule "${job.name}" (${job.id}), its alarm, and its chat. It will not run again.`,
         data: { jobId: job.id, chatId: job.chatId }
       };
-    }
-  },
+    }),
 
-  {
-    name: "schedule_run_now",
-    group: "schedule",
-    description:
-      "Fire a schedule immediately without changing when it next runs. Use it after creating a job to prove it works, or when the user asks to run a saved job right now.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { id: { type: "string", description: "Job id from schedule_list." } },
-      required: ["id"]
-    },
-    handler: async (args, ctx) => {
+  tool("schedule", "schedule_run_now", "Fire a schedule immediately without changing when it next runs. Use it after creating a job to prove it works, or when the user asks to run a saved job right now.", "write", "never", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
       const jobId = String(args.id ?? "").trim();
       const job = await readJob(jobId);
       if (!job) {
@@ -235,6 +198,5 @@ export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
         content: `"${job.name}" has been triggered and starts within a few seconds in chat ${job.chatId}. This call returns immediately — check schedule_list for lastStatus once it finishes.`,
         data: { jobId: job.id, chatId: job.chatId }
       };
-    }
-  }
+    })
 ];

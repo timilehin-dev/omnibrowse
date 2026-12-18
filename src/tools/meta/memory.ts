@@ -17,20 +17,12 @@ import {
 } from "../../runtime/memory/documents";
 import { searchTranscript } from "../../runtime/memory/transcript";
 import type { ToolDefinition } from "../defs";
+import { tool } from "../defs";
 
 const KINDS: MemoryKind[] = ["fact", "preference", "entity", "episode", "procedure"];
 
 export const TOOLS: ToolDefinition[] = [
-  {
-    name: "memory_write",
-    group: "memory",
-    description:
-      "Store one durable fact for future sessions. Write when you learn something that will still matter later: a user preference (tone, format, units, language), a recurring account or identity detail, a site quirk or reliable workaround (\"GitHub's file search needs the repo filter\"), or a stable entity (\"the user's team is Platform\"). Do NOT write transient page state — current prices, a one-off search result, the page you are on, or anything the user asked you to do only once. Prefer one atomic sentence per call. Scope defaults to global; use site:<host> for facts that only hold on one site, and project:<name> for one project.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "memory_write", "Store one durable fact for future sessions. Write when you learn something that will still matter later: a user preference (tone, format, units, language), a recurring account or identity detail, a site quirk or reliable workaround (\"GitHub's file search needs the repo filter\"), or a stable entity (\"the user's team is Platform\"). Do NOT write transient page state — current prices, a one-off search result, the page you are on, or anything the user asked you to do only once. Prefer one atomic sentence per call. Scope defaults to global; use site:<host> for facts that only hold on one site, and project:<name> for one project.", "write", "never", {
         text: { type: "string", description: "One self-contained statement, e.g. 'Prefers prices in EUR and 24h time.'" },
         kind: {
           type: "string",
@@ -46,10 +38,7 @@ export const TOOLS: ToolDefinition[] = [
           type: "string",
           description: "global (default), site:<host> for one site, or project:<name>."
         }
-      },
-      required: ["text"]
-    },
-    handler: async (args, ctx) => {
+      }, ["text"], async (args, ctx) => {
       const text = String(args.text ?? "").trim();
       if (!text) {
         return { ok: false, summary: "empty memory", content: "memory_write needs a non-empty `text` statement.", error: "empty text" };
@@ -70,26 +59,13 @@ export const TOOLS: ToolDefinition[] = [
           : `Stored memory ${memory.id} in scope ${memory.scope} (${memory.kind}). It will surface automatically when relevant — you do not need to repeat it.`,
         data: { id: memory.id, scope: memory.scope, kind: memory.kind, reinforced, strength: memory.strength }
       };
-    }
-  },
+    }),
 
-  {
-    name: "memory_search",
-    group: "memory",
-    description:
-      "Search long-term memory by keyword before asking the user something they may already have told you, or before re-deriving a site quirk you solved before. Pass scope 'site:<host>' when the answer is probably site-specific so those memories rank first.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "memory_search", "Search long-term memory by keyword before asking the user something they may already have told you, or before re-deriving a site quirk you solved before. Pass scope 'site:<host>' when the answer is probably site-specific so those memories rank first.", "read", "never", {
         query: { type: "string", description: "What you are trying to recall, in plain words." },
         scope: { type: "string", description: "Optional scope to boost, e.g. site:github.com." },
         limit: { type: "number", description: "Maximum results. Default 8, max 50.", minimum: 1, maximum: 50 }
-      },
-      required: ["query"]
-    },
-    handler: async (args) => {
+      }, ["query"], async (args) => {
       const query = String(args.query ?? "").trim();
       if (!query) {
         return { ok: false, summary: "empty query", content: "memory_search needs a `query`.", error: "empty query" };
@@ -130,22 +106,11 @@ export const TOOLS: ToolDefinition[] = [
           }))
         }
       };
-    }
-  },
+    }),
 
-  {
-    name: "memory_list",
-    group: "memory",
-    description: "List recently used memories, newest first. Use this to audit what you already know before writing duplicates.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "memory_list", "List recently used memories, newest first. Use this to audit what you already know before writing duplicates.", "read", "never", {
         limit: { type: "number", description: "Maximum memories to return. Default 20, max 100.", minimum: 1, maximum: 100 }
-      }
-    },
-    handler: async (args) => {
+      }, undefined, async (args) => {
       const limit = typeof args.limit === "number" ? args.limit : 20;
       const memories = await listMemories(limit);
 
@@ -164,23 +129,11 @@ export const TOOLS: ToolDefinition[] = [
         content: `Stored memories, most recently used first:\n${lines.join("\n")}`,
         data: { count: memories.length }
       };
-    }
-  },
+    }),
 
-  {
-    name: "memory_delete",
-    group: "memory",
-    description: "Delete one memory by id when it is wrong, outdated, or the user asked you to forget it. This cannot be undone.",
-    effects: "destructive",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "memory_delete", "Delete one memory by id when it is wrong, outdated, or the user asked you to forget it. This cannot be undone.", "destructive", "never", {
         id: { type: "string", description: "Memory id, as returned by memory_write, memory_search or memory_list." }
-      },
-      required: ["id"]
-    },
-    handler: async (args) => {
+      }, ["id"], async (args) => {
       const id = String(args.id ?? "").trim();
       if (!id) {
         return { ok: false, summary: "missing id", content: "memory_delete needs an `id`.", error: "missing id" };
@@ -203,19 +156,9 @@ export const TOOLS: ToolDefinition[] = [
         content: `Deleted memory ${id} (${existing.kind}, ${existing.scope}): ${clip(existing.text, 160)}`,
         data: { id }
       };
-    }
-  },
+    }),
 
-  {
-    name: "memory_document",
-    group: "memory",
-    description:
-      "Read or update the three standing documents that are injected into every step: SOUL.md (how you talk), MEMORY.md (durable notes about the work) and USER.md (stable conclusions about the user). Keep entries short and factual. Each has a hard character budget; when one fills, the oldest bullets are evicted, so consolidate instead of dumping.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "memory_document", "Read or update the three standing documents that are injected into every step: SOUL.md (how you talk), MEMORY.md (durable notes about the work) and USER.md (stable conclusions about the user). Keep entries short and factual. Each has a hard character budget; when one fills, the oldest bullets are evicted, so consolidate instead of dumping.", "write", "never", {
         name: { type: "string", enum: ["soul", "memory", "user"], description: "Which document." },
         action: {
           type: "string",
@@ -223,10 +166,7 @@ export const TOOLS: ToolDefinition[] = [
           description: "read returns the text; append adds one bullet; replace overwrites the document."
         },
         text: { type: "string", description: "Required for append and replace." }
-      },
-      required: ["name", "action"]
-    },
-    handler: async (args) => {
+      }, ["name", "action"], async (args) => {
       const name = asDocumentName(args.name);
       if (!name) throw new Error('name must be "soul", "memory" or "user".');
       const action = String(args.action ?? "read");
@@ -273,25 +213,12 @@ export const TOOLS: ToolDefinition[] = [
       }
 
       throw new Error('action must be "read", "append" or "replace".');
-    }
-  },
+    }),
 
-  {
-    name: "conversation_search",
-    group: "memory",
-    description:
-      "Search your own past conversations by content — message text, not just chat titles. Use it when the user refers to something from an earlier session, such as a price you found or a task you ran last week.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("memory", "conversation_search", "Search your own past conversations by content — message text, not just chat titles. Use it when the user refers to something from an earlier session, such as a price you found or a task you ran last week.", "read", "never", {
         query: { type: "string", description: "Words to look for." },
         limit: { type: "number", description: "Maximum hits. Default 8.", minimum: 1, maximum: 25 }
-      },
-      required: ["query"]
-    },
-    handler: async (args) => {
+      }, ["query"], async (args) => {
       const query = String(args.query ?? "");
       const limit = typeof args.limit === "number" ? args.limit : 8;
       const hits = await searchTranscript(query, limit);
@@ -309,6 +236,5 @@ export const TOOLS: ToolDefinition[] = [
         (hit) => `- [${new Date(hit.at).toLocaleString()}] ${hit.role}: ${hit.snippet}`
       );
       return { ok: true, summary: `${hits.length} hits`, content: lines.join("\n"), data: { hits } };
-    }
-  }
+    })
 ];

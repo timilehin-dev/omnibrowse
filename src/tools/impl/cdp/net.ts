@@ -2,23 +2,13 @@
 
 import type { ToolDefinition } from "../../defs";
 import { resolveTab, tabIdParam } from "./helpers";
+import { tool } from "../../defs";
 
 export const CDP_NET_TOOLS: ToolDefinition[] = [
-  {
-    name: "net_inspect",
-    group: "cdp",
-    description:
-      "Record the network requests a tab makes over a short window and return method, URL, status, MIME type and a body preview. Use it to find the JSON endpoint behind a page, debug a failing API call, or see what a click triggers. It only sees traffic that happens during the window, so call it when the page is about to poll, load or fire requests.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("cdp", "net_inspect", "Record the network requests a tab makes over a short window and return method, URL, status, MIME type and a body preview. Use it to find the JSON endpoint behind a page, debug a failing API call, or see what a click triggers. It only sees traffic that happens during the window, so call it when the page is about to poll, load or fire requests.", "read", "never", {
         durationMs: { type: "number", description: "How long to listen, in milliseconds. Default 3000, max 20000.", minimum: 250, maximum: 20000 },
         tabId: tabIdParam
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const durationMs = typeof args.durationMs === "number" ? args.durationMs : 3000;
 
@@ -64,19 +54,9 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
         content: `Captured ${capture.captured} request(s) in tab ${tabId} over ${capture.durationMs}ms:\n${lines.join("\n").slice(0, 10_000)}`,
         data: { tabId, captured: capture.captured, requests: capture.requests }
       };
-    }
-  },
+    }),
 
-  {
-    name: "emulate",
-    group: "cdp",
-    description:
-      "Emulate a different device or network for a tab: viewport size, user agent, timezone, geolocation, offline mode, latency and bandwidth. Chrome ties emulation to the debugger session, so the page itself snaps back when the call ends; OmniBrowse re-applies the overrides on every later CDP call for that tab, so page_fullshot, page_eval and net_inspect still see the emulated tab. Pair with emulate_reset when done.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("cdp", "emulate", "Emulate a different device or network for a tab: viewport size, user agent, timezone, geolocation, offline mode, latency and bandwidth. Chrome ties emulation to the debugger session, so the page itself snaps back when the call ends; OmniBrowse re-applies the overrides on every later CDP call for that tab, so page_fullshot, page_eval and net_inspect still see the emulated tab. Pair with emulate_reset when done.", "write", "never", {
         width: { type: "number", description: "Viewport width in CSS pixels. Requires height." },
         height: { type: "number", description: "Viewport height in CSS pixels. Requires width." },
         userAgent: { type: "string", description: "Full user-agent string, e.g. an iPhone Safari UA." },
@@ -87,9 +67,7 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
         latencyMs: { type: "number", description: "Added round-trip latency in milliseconds." },
         downloadKbps: { type: "number", description: "Download bandwidth cap in kilobits per second." },
         tabId: tabIdParam
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const params: Record<string, unknown> = { tabId };
       for (const key of ["width", "height", "latitude", "longitude", "latencyMs", "downloadKbps"] as const) {
@@ -109,20 +87,9 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
         content: `Applied for tab ${tabId}: ${applied}. ${result.note}`,
         data: { tabId, applied: result.applied }
       };
-    }
-  },
+    }),
 
-  {
-    name: "emulate_reset",
-    group: "cdp",
-    description: "Drop every emulation override for a tab: viewport, user agent, timezone, geolocation, offline mode and throttling.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: { tabId: tabIdParam }
-    },
-    handler: async (args, ctx) => {
+  tool("cdp", "emulate_reset", "Drop every emulation override for a tab: viewport, user agent, timezone, geolocation, offline mode and throttling.", "write", "never", { tabId: tabIdParam }, undefined, async (args, ctx) => {
       const tabId = await resolveTab(ctx, args.tabId);
       const result = await ctx.rpc<{ cleared: string[]; droppedRemembered: boolean }>("cdp.reset", { tabId });
 
@@ -134,6 +101,5 @@ export const CDP_NET_TOOLS: ToolDefinition[] = [
         }.${result.droppedRemembered ? " Remembered overrides were dropped, so later CDP calls run against the real tab." : " Nothing was being emulated."}`,
         data: { tabId, cleared: result.cleared }
       };
-    }
-  }
+    })
 ];

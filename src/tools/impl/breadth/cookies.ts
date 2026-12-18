@@ -3,23 +3,12 @@
 import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { when } from "./helpers";
+import { tool } from "../../defs";
 
 export const COOKIE_TOOLS: ToolDefinition[] = [
-  {
-    name: "cookie_get",
-    group: "storage",
-    description:
-      "List the cookies a URL would send: name, value, domain, path, expiry and flags. Use it to check whether a session is still valid, which flags a site sets, or what changed after a login.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("storage", "cookie_get", "List the cookies a URL would send: name, value, domain, path, expiry and flags. Use it to check whether a session is still valid, which flags a site sets, or what changed after a login.", "read", "never", {
         url: { type: "string", description: "Absolute http(s) URL whose cookie jar to read, e.g. https://example.com/app." }
-      },
-      required: ["url"]
-    },
-    handler: async (args, ctx) => {
+      }, ["url"], async (args, ctx) => {
       const result = await ctx.rpc<{
         url: string;
         count: number;
@@ -61,19 +50,9 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
         content: `Cookies for ${displayUrl(result.url)}:\n${lines.join("\n")}`,
         data: result
       };
-    }
-  },
+    }),
 
-  {
-    name: "cookie_set",
-    group: "storage",
-    description:
-      "Create or overwrite a cookie for a URL. Values are stored verbatim. Handy for seeding a session token or a feature flag; the domain and path must be compatible with the URL or Chrome rejects it.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("storage", "cookie_set", "Create or overwrite a cookie for a URL. Values are stored verbatim. Handy for seeding a session token or a feature flag; the domain and path must be compatible with the URL or Chrome rejects it.", "write", "never", {
         url: { type: "string", description: "Absolute http(s) URL the cookie belongs to." },
         name: { type: "string", description: "Cookie name." },
         value: { type: "string", description: "Cookie value, stored as-is." },
@@ -86,10 +65,7 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
           type: "number",
           description: "Expiry as a Unix timestamp in seconds (or milliseconds). Omit for a session cookie."
         }
-      },
-      required: ["url", "name", "value"]
-    },
-    handler: async (args, ctx) => {
+      }, ["url", "name", "value"], async (args, ctx) => {
       const result = await ctx.rpc<{ cookie: { name: string; domain: string; path: string; session: boolean } }>("cookie.set", {
         url: args.url,
         name: args.name,
@@ -109,24 +85,12 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
         content: `Set ${cookie.name} for ${cookie.domain}${cookie.path}${cookie.session ? " as a session cookie" : ""}. Reload the tab if the page needs to pick it up.`,
         data: result
       };
-    }
-  },
+    }),
 
-  {
-    name: "cookie_clear",
-    group: "storage",
-    description: "Delete one cookie by name for a URL. This signs the user out of that site if the cookie was the session — it cannot be undone.",
-    effects: "destructive",
-    approval: "always",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("storage", "cookie_clear", "Delete one cookie by name for a URL. This signs the user out of that site if the cookie was the session — it cannot be undone.", "destructive", "always", {
         url: { type: "string", description: "Absolute http(s) URL the cookie belongs to." },
         name: { type: "string", description: "Exact cookie name (case sensitive)." }
-      },
-      required: ["url", "name"]
-    },
-    handler: async (args, ctx) => {
+      }, ["url", "name"], async (args, ctx) => {
       const result = await ctx.rpc<{ removed: { name: string; url: string } }>("cookie.remove", {
         url: args.url,
         name: args.name
@@ -137,6 +101,5 @@ export const COOKIE_TOOLS: ToolDefinition[] = [
         content: `Deleted the cookie ${result.removed.name} for ${displayUrl(result.removed.url)}. If it was a session cookie, that site is now signed out.`,
         data: result
       };
-    }
-  },
+    }),
 ];

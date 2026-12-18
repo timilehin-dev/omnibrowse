@@ -1,26 +1,15 @@
 import type { ToolDefinition, ToolGroup } from "../defs";
 import type { SitePolicy } from "../../shared/types";
 import { searchAudit } from "../../runtime/audit";
+import { tool } from "../defs";
 
 export const TOOLS: ToolDefinition[] = [
-  {
-    name: "toolbox_load",
-    group: "system",
-    description:
-      "Mount an extra tool group for the rest of this run. Groups are listed in your system prompt. Load one before using a capability you do not currently have, for example network inspection, cookies, downloads, or trusted input.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("system", "toolbox_load", "Mount an extra tool group for the rest of this run. Groups are listed in your system prompt. Load one before using a capability you do not currently have, for example network inspection, cookies, downloads, or trusted input.", "read", "never", {
         group: {
           type: "string",
           description: "Group to mount, e.g. cdp, network, storage, data, emulation, history."
         }
-      },
-      required: ["group"]
-    },
-    handler: async (args, ctx) => {
+      }, ["group"], async (args, ctx) => {
       const group = String(args.group ?? "").trim();
       const entries = ctx.toolbox.catalog();
       const match = entries.find((entry) => entry.group === group);
@@ -47,24 +36,11 @@ export const TOOLS: ToolDefinition[] = [
         content: `Loaded ${group} — ${match.description}. New tools: ${match.tools.join(", ")}. They are available from your next step.`,
         data: { group, tools: match.tools }
       };
-    }
-  },
+    }),
 
-  {
-    name: "tool_search",
-    group: "system",
-    description:
-      "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts their groups so they can be called immediately.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts their groups so they can be called immediately.", "read", "never", {
         query: { type: "string", description: "Keywords, e.g. 'cookie', 'download pdf', 'screenshot', 'schedule'." }
-      },
-      required: ["query"]
-    },
-    handler: async (args, ctx) => {
+      }, ["query"], async (args, ctx) => {
       const query = String(args.query ?? "");
       const matches = ctx.toolbox.search(query);
       if (matches.length === 0) {
@@ -86,19 +62,9 @@ export const TOOLS: ToolDefinition[] = [
         content: `${lines.join("\n")}\n\nTheir groups (${groups.join(", ")}) are now loaded.`,
         data: { matches }
       };
-    }
-  },
+    }),
 
-  {
-    name: "site_policy",
-    group: "system",
-    description:
-      "Inspect or change which websites the agent may automate. Use block for sites it must never touch, ask for sites that need confirmation, and allow to remove a restriction. The browser enforces block before any page tool runs, including in unattended schedules.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("system", "site_policy", "Inspect or change which websites the agent may automate. Use block for sites it must never touch, ask for sites that need confirmation, and allow to remove a restriction. The browser enforces block before any page tool runs, including in unattended schedules.", "write", "never", {
         action: {
           type: "string",
           enum: ["list", "set", "clear"],
@@ -110,10 +76,7 @@ export const TOOLS: ToolDefinition[] = [
           enum: ["allow", "ask", "block"],
           description: "Required for set. block refuses all automation on the host."
         }
-      },
-      required: ["action"]
-    },
-    handler: async (args, ctx) => {
+      }, ["action"], async (args, ctx) => {
       const action = String(args.action ?? "list").trim();
 
       if (action === "list") {
@@ -160,24 +123,11 @@ export const TOOLS: ToolDefinition[] = [
               : `${host} is allowed again.`,
         data: { host, policy }
       };
-    }
-  },
-  {
-    name: "audit_search",
-    group: "system",
-    description:
-      "Search the durable, redacted action history. Use it when the user asks what the agent did, which tools it ran, whether an action failed, or to confirm a site was changed — the chat transcript is not a reliable audit trail after compaction.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+    }),
+  tool("system", "audit_search", "Search the durable, redacted action history. Use it when the user asks what the agent did, which tools it ran, whether an action failed, or to confirm a site was changed — the chat transcript is not a reliable audit trail after compaction.", "read", "never", {
         query: { type: "string", description: "Words to match in tool names or outcome summaries. Empty means recent history." },
         limit: { type: "number", description: "Maximum entries, up to 100. Default 20.", minimum: 1, maximum: 100 }
-      },
-      required: []
-    },
-    handler: async (args) => {
+      }, [], async (args) => {
       const query = String(args.query ?? "");
       const limit = typeof args.limit === "number" ? args.limit : 20;
       const entries = await searchAudit(query, limit);
@@ -198,6 +148,5 @@ export const TOOLS: ToolDefinition[] = [
         content: lines.join("\n"),
         data: { entries }
       };
-    }
-  }
+    })
 ];

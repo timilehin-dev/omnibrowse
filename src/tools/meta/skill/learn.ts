@@ -4,18 +4,10 @@ import { deleteSkill, getSkill, parseSkillMarkdown, saveSkill, toSkillMarkdown }
 import { clip } from "../../../lib/clip";
 import type { ToolDefinition } from "../../defs";
 import { asParams, asTags } from "./helpers";
+import { tool } from "../../defs";
 
 export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
-  {
-    name: "skill_learn",
-    group: "skill",
-    description:
-      "Distil a run that just worked into a reusable skill. Call this once, at the end, when the task took several steps and is likely to recur. Steps must be concrete and tool-level (\"call page_find with by=role\"), not narrative. Do not include secrets or one-off data — use {{param}} placeholders instead.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "skill_learn", "Distil a run that just worked into a reusable skill. Call this once, at the end, when the task took several steps and is likely to recur. Steps must be concrete and tool-level (\"call page_find with by=role\"), not narrative. Do not include secrets or one-off data — use {{param}} placeholders instead.", "write", "never", {
         name: { type: "string", description: "Short kebab-case name, e.g. 'file-expense-report'." },
         description: { type: "string", description: "One line describing the outcome." },
         whenToUse: { type: "string", description: "The trigger situation." },
@@ -29,10 +21,7 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
           items: { type: "string", description: "A short lowercase tag." },
           description: "Tags used to find the skill later."
         }
-      },
-      required: ["name", "description", "whenToUse", "steps"]
-    },
-    handler: async (args) => {
+      }, ["name", "description", "whenToUse", "steps"], async (args) => {
       const name = String(args.name ?? "").trim();
       const description = String(args.description ?? "").trim();
       const whenToUse = String(args.whenToUse ?? "").trim();
@@ -64,23 +53,11 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         content: `Learned skill "${skill.name}" (v${skill.version}, ${steps.length} steps, id ${skill.id}). It will appear in the skill index when a future goal matches it.`,
         data: { id: skill.id, name: skill.name, version: skill.version, steps: steps.length }
       };
-    }
-  },
+    }),
 
-  {
-    name: "skill_delete",
-    group: "skill",
-    description: "Delete a skill by name or id when it is wrong or no longer wanted. This cannot be undone.",
-    effects: "destructive",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "skill_delete", "Delete a skill by name or id when it is wrong or no longer wanted. This cannot be undone.", "destructive", "never", {
         name: { type: "string", description: "Skill name or id." }
-      },
-      required: ["name"]
-    },
-    handler: async (args) => {
+      }, ["name"], async (args) => {
       const key = String(args.name ?? "").trim();
       if (!key) {
         return { ok: false, summary: "missing name", content: "skill_delete needs a skill name or id.", error: "missing name" };
@@ -103,24 +80,11 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         content: `Deleted skill "${found.name}" (${found.id}).`,
         data: { id: found.id, name: found.name }
       };
-    }
-  },
+    }),
 
-  {
-    name: "skill_import",
-    group: "skill",
-    description:
-      "Import a skill written in the agentskills.io SKILL.md format (YAML frontmatter plus a markdown body). Use it when the user pastes a skill from another tool, or to restore one you exported.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "skill_import", "Import a skill written in the agentskills.io SKILL.md format (YAML frontmatter plus a markdown body). Use it when the user pastes a skill from another tool, or to restore one you exported.", "write", "never", {
         markdown: { type: "string", description: "The full SKILL.md text, starting with --- frontmatter." }
-      },
-      required: ["markdown"]
-    },
-    handler: async (args) => {
+      }, ["markdown"], async (args) => {
       const markdown = String(args.markdown ?? "").trim();
       if (!markdown) throw new Error("markdown is required.");
 
@@ -153,24 +117,11 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         content: `Imported "${skill.name}" v${skill.version} from SKILL.md. It is indexed by name and description; call skill_get for the full steps.`,
         data: { id: skill.id, name: skill.name, version: skill.version }
       };
-    }
-  },
+    }),
 
-  {
-    name: "skill_export",
-    group: "skill",
-    description:
-      "Export a skill as an agentskills.io SKILL.md document that can be pasted into another agent or saved to disk. Round-trips through skill_import.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("skill", "skill_export", "Export a skill as an agentskills.io SKILL.md document that can be pasted into another agent or saved to disk. Round-trips through skill_import.", "read", "never", {
         name: { type: "string", description: "Skill name or id." }
-      },
-      required: ["name"]
-    },
-    handler: async (args) => {
+      }, ["name"], async (args) => {
       const wanted = String(args.name ?? "").trim();
       if (!wanted) throw new Error("name is required.");
       const skill = await getSkill(wanted);
@@ -189,6 +140,5 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
         content: markdown,
         data: { name: skill.name, markdown }
       };
-    }
-  }
+    })
 ];

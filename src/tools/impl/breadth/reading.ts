@@ -3,23 +3,14 @@
 import type { ToolDefinition } from "../../defs";
 import { displayUrl } from "../../../lib/url";
 import { when } from "./helpers";
+import { tool } from "../../defs";
 
 export const READING_TOOLS: ToolDefinition[] = [
-  {
-    name: "reading_list",
-    group: "history",
-    description: "List the user's reading list (Read later), or add a page to it. Read-only unless you pass url and title to add an entry.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("history", "reading_list", "List the user's reading list (Read later), or add a page to it. Read-only unless you pass url and title to add an entry.", "read", "never", {
         url: { type: "string", description: "Absolute http(s) URL to add. Omit to just list." },
         title: { type: "string", description: "Title for the new entry. Required when url is given." },
         hasBeenRead: { type: "boolean", description: "Mark the entry as already read. Default false." }
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const url = typeof args.url === "string" ? args.url.trim() : "";
       if (url) {
         if (typeof args.title !== "string" || !args.title.trim()) {
@@ -56,6 +47,5 @@ export const READING_TOOLS: ToolDefinition[] = [
         content: `Reading list (✓ = read):\n${lines.join("\n")}`,
         data: result
       };
-    }
-  }
+    })
 ];
