@@ -11,21 +11,12 @@ import {
 import { exportAll, eraseAllData } from "../../exportImport";
 import { SitePoliciesSection } from "./sitePolicies";
 
-export class SettingsView {
-  readonly root: HTMLElement;
-  private draft: Settings;
-  private readonly note: HTMLElement;
-  private readonly modelList: HTMLDataListElement;
-  private readonly sites = new SitePoliciesSection();
-  private readonly exportButton: HTMLButtonElement;
-  private readonly eraseButton: HTMLButtonElement;
-  private lastRefresh = 0;
-  private probeButton: HTMLButtonElement | null = null;
+import { SettingsBase } from "./base";
 
+export class SettingsView extends SettingsBase {
   constructor() {
+    super();
     this.draft = { ...store.get().settings };
-    this.note = h("span", { class: "save-note" });
-    this.modelList = h("datalist", { id: "model-list" });
 
     const baseUrl = this.input("https://api.openai.com/v1", this.draft.baseUrl, (value) => (this.draft.baseUrl = value));
     const apiKey = this.input("sk-…", this.draft.apiKey, (value) => (this.draft.apiKey = value), "password");
@@ -387,122 +378,5 @@ export class SettingsView {
         )
       )
     );
-  }
-
-  private input(placeholder: string, value: string, onChange: (value: string) => void, type = "text"): HTMLInputElement {
-    const input = h("input", { type, placeholder, value, spellcheck: false });
-    input.addEventListener("input", () => onChange(input.value));
-    return input;
-  }
-
-  private number(id: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void): HTMLInputElement {
-    const input = h("input", { id, type: "number", value: String(value), min: String(min), max: String(max), step: String(step) });
-    input.addEventListener("input", () => {
-      const parsed = Number(input.value);
-      if (Number.isFinite(parsed)) onChange(parsed);
-    });
-    return input;
-  }
-
-  private select(id: string, options: Array<[string, string]>, value: string, onChange: (value: string) => void): HTMLSelectElement {
-    const select = h("select", { id });
-    for (const [optionValue, label] of options) {
-      const option = h("option", { value: optionValue, text: label });
-      select.append(option);
-    }
-    select.value = value;
-    select.addEventListener("change", () => onChange(select.value));
-    return select;
-  }
-
-  private field(label: string, control: HTMLElement, help = "", extra?: HTMLElement | null): HTMLElement {
-    return h(
-      "div",
-      { class: "field" },
-      h("label", { text: label }),
-      control,
-      help ? h("span", { class: "help", text: help }) : null,
-      extra ?? null
-    );
-  }
-
-  private async probe(): Promise<void> {
-    if (!this.probeButton) return;
-    this.probeButton.disabled = true;
-    this.probeButton.textContent = "Testing…";
-    this.note.className = "save-note";
-    this.note.textContent = "Contacting the endpoint…";
-
-    try {
-      const ids = await listModels(this.draft.baseUrl, this.draft.apiKey);
-      this.modelList.replaceChildren(...ids.map((id) => h("option", { value: id })));
-      this.note.className = "save-note ok";
-      this.note.textContent = ids.length ? `Reachable — ${ids.length} models.` : "Reachable, but no models were listed.";
-    } catch (error) {
-      this.note.className = "save-note error";
-      this.note.textContent = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.probeButton.disabled = false;
-      this.probeButton.textContent = "Test & list models";
-    }
-  }
-
-  private async save(): Promise<void> {
-    if (!this.draft.baseUrl.trim()) {
-      this.note.className = "save-note error";
-      this.note.textContent = "A base URL is required.";
-      return;
-    }
-    await actions.saveSettings(this.draft);
-    this.note.className = "save-note ok";
-    this.note.textContent = "Saved.";
-  }
-
-  private async exportData(): Promise<void> {
-    this.exportButton.disabled = true;
-    this.note.className = "save-note";
-    this.note.textContent = "Preparing the export…";
-    try {
-      const { filename, bytes } = await exportAll();
-      this.note.className = "save-note ok";
-      this.note.textContent = `Exported ${filename} (${Math.max(1, Math.round(bytes / 1024))} KB).`;
-    } catch (error) {
-      this.note.className = "save-note error";
-      this.note.textContent = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.exportButton.disabled = false;
-    }
-  }
-
-  private async eraseData(): Promise<void> {
-    const confirmText = window.confirm(
-      "Erase ALL OmniBrowse data in this browser — chats, runs, jobs, tasks, memories, skills, site policies and documents?\n\nYour provider settings (base URL, model, API key) are kept.\n\nThis cannot be undone. Export your data first if you want a copy."
-    );
-    if (!confirmText) return;
-
-    this.eraseButton.disabled = true;
-    this.note.className = "save-note";
-    this.note.textContent = "Erasing…";
-    try {
-      const result = await eraseAllData();
-      this.draft = { ...store.get().settings };
-      await actions.init();
-      this.note.className = "save-note ok";
-      this.note.textContent = `Erased ${result.removed} record${result.removed === 1 ? "" : "s"} across ${result.storesCleared} stores. Settings kept.`;
-    } catch (error) {
-      this.note.className = "save-note error";
-      this.note.textContent = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.eraseButton.disabled = false;
-    }
-  }
-
-  update(): void {
-    // The form owns its own draft. Site policies can also change from chat, so
-    // refresh them at a low rate while this view is visible.
-    const now = Date.now();
-    if (now - this.lastRefresh < 2000) return;
-    this.lastRefresh = now;
-    void this.sites.refresh().catch(() => undefined);
   }
 }
