@@ -66,7 +66,7 @@ export const STORAGE_TOOLS: ToolDefinition[] = [
         }. The area now holds ${result.result.length} keys. Reload the tab if the page caches its state.`, { tabId, area, key: args.key, length: result.result.length });
     }),
 
-  tool("storage", "storage_clear", "Wipe localStorage or sessionStorage for the current page. Signs the app out if it keeps its session there — check with storage_get first.", "write", "never", {
+  tool("storage", "storage_clear", "Wipe localStorage or sessionStorage for the current page. Signs the app out if it keeps its session there — check with storage_get first.", "destructive", "always", {
         area: { type: "string", enum: ["local", "session"], description: "Which storage area. Default local." },
         tabId: tabIdParam
       }, undefined, async (args, ctx) => {
