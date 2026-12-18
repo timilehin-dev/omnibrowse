@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readPanelCss } from "./panel-css";
 import { readFileSync } from "node:fs";
 
 class DomNode {
@@ -699,7 +700,7 @@ check("ledger groups watches with a pause/resume toggle", () => {
   assert.deepEqual(watches.items[0]?.toggle, { id: "w1", enabled: true });
   assert.match(watches.items[0]?.meta ?? "", /watching · #price · last/);
   assert.equal(watches.items[1]?.toggle?.enabled, false);
-  const css = readFileSync("src/panel/styles.css", "utf8");
+  const css = readPanelCss();
   assert.match(css, /\.ledger-toggle\s*\{/, "the pause/resume button is styled");
 });
 
@@ -734,7 +735,7 @@ check("the ledger view is compact, capped and expandable", () => {
 });
 
 check("ledger styles stay hairline and inline", () => {
-  const css = readFileSync("src/panel/styles.css", "utf8");
+  const css = readPanelCss();
   for (const token of [".ledger-sections", ".ledger-group", ".ledger-item", ".ledger-chip", ".ledger-more", ".ledger-dot"]) {
     assert.ok(css.includes(token), `missing ${token}`);
   }

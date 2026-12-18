@@ -1,0 +1,84 @@
+/* --------------------------------------------------------------- ledger */
+
+.ledger-sections { display: flex; flex-direction: column; gap: 10px; }
+.ledger-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ledger-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.ledger-section-title {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-subtle);
+}
+.ledger-count { font-family: var(--mono); font-size: 9.5px; color: var(--ink-subtle); }
+.ledger-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+.ledger-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 9px;
+}
+.ledger-item + .ledger-item { border-top: 1px solid var(--line-subtle); }
+.ledger-item .list-title { font-size: 11.5px; font-weight: 600; }
+.ledger-item .list-meta { font-size: 9.5px; }
+.ledger-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--line); }
+.ledger-dot.ok,
+.ledger-dot.on { background: var(--sage); }
+.ledger-dot.fail { background: var(--danger); }
+.ledger-dot.off { background: var(--line); }
+.ledger-chip {
+  flex: 0 0 auto;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper-warm);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.ledger-more {
+  padding: 5px 9px;
+  border-top: 1px solid var(--line-subtle);
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+}
+.ledger-more:hover { background: var(--accent-soft); color: var(--accent); }
+.ledger-toggle {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper-warm);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.ledger-toggle:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.policy-block { border-left: 2px solid var(--rose); }
+.policy-ask { border-left: 2px solid var(--accent); }
+.policy-allow { border-left: 2px solid var(--sage); }

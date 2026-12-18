@@ -1,0 +1,59 @@
+/* --------------------------------------------------------------- list views */
+
+.list { display: flex; flex-direction: column; gap: 6px; }
+
+.list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.list-row:hover { border-color: var(--accent); }
+.list-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.list-title {
+  display: block;
+  max-width: 100%;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-meta {
+  display: block;
+  max-width: 100%;
+  color: var(--ink-subtle);
+  font-family: var(--mono);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-actions { display: flex; gap: 4px; }
+.search { width: 100%; padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; }
+
+/* Compact glyph actions used on list rows (history, clippings). */
+.act-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--ink-subtle);
+  font-size: 12px;
+  line-height: 1;
+}
+.act-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--line); }
+.act-btn.on { color: var(--accent); }
+.act-btn.danger { color: var(--danger); background: var(--rose-soft); border-color: var(--danger); }
+.btn.armed { background: var(--rose-soft); }

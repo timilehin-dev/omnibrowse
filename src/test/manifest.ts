@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readPanelCss } from "./panel-css";
 import { readFileSync } from "node:fs";
 import { readdirSync, statSync } from "node:fs";
 
@@ -103,7 +104,7 @@ await check("a panel error never leaves a blank surface", () => {
   assert.match(main, /showFatal/);
   assert.match(main, /unhandledrejection/);
   assert.match(main, /app\.start\(\)\.catch\(showFatal\)/);
-  const css = readFileSync("src/panel/styles.css", "utf8");
+  const css = readPanelCss();
   assert.match(css, /\.fatal \{/);
 });
 
@@ -117,7 +118,7 @@ await check("the panel exposes the sanitised diagnostics export", () => {
 });
 
 await check("the step card fits five header cells in one row", () => {
-  const css = readFileSync("src/panel/styles.css", "utf8");
+  const css = readPanelCss();
   assert.match(css, /grid-template-columns:\s*10px auto minmax\(0, 1fr\) auto 6px/, "the step header must define all five columns");
   assert.match(css, /\.step-summary \{[^}]*text-overflow:\s*ellipsis/, "long step summaries truncate");
 });

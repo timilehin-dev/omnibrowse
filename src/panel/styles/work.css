@@ -1,0 +1,55 @@
+/* ---------------------------------------------------------------- work area */
+
+.view-host { flex: 1 1 auto; min-height: 0; position: relative; display: flex; }
+
+.view-root {
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.view-root.active { display: flex; }
+
+.scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+}
+
+.view-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px 4px;
+}
+
+.view-title { margin: 0; font-family: var(--display); font-size: 16px; }
+.view-hint { margin: 3px 0 0; color: var(--ink-muted); font-size: 11px; line-height: 1.5; }
+.desk-mono { font-family: var(--mono); font-size: 10px; color: var(--ink-subtle); }
+
+.desk-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.card-head h3 { margin: 0; font-family: var(--display); font-size: 13px; }
+
+.empty { color: var(--ink-muted); font-size: 12px; padding: 10px 2px; }
+.empty p { margin: 2px 0; }

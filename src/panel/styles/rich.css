@@ -1,0 +1,68 @@
+/* --------------------------------------------------------------- rich text */
+
+.prose { word-break: break-word; }
+.prose p { margin: 0 0 8px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose h1,
+.prose h2,
+.prose h3 { font-family: var(--display); font-size: 13px; font-weight: 700; margin: 10px 0 5px; }
+.prose ul,
+.prose ol { margin: 5px 0 8px; padding-left: 19px; }
+.prose li { margin: 2px 0; }
+.prose code { font-family: var(--mono); font-size: 11px; background: var(--code-bg); border-radius: 4px; padding: 1px 4px; }
+.prose pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px; overflow-x: auto; margin: 8px 0; }
+.prose pre code { background: none; padding: 0; }
+.prose a { color: var(--accent); text-decoration: none; }
+.prose a:hover { text-decoration: underline; }
+.prose blockquote { margin: 8px 0; padding-left: 9px; border-left: 2px solid var(--line); color: var(--ink-muted); }
+.prose hr { border: none; border-top: 1px solid var(--line); margin: 10px 0; }
+.prose del { color: var(--ink-subtle); }
+
+.prose .table-wrap { overflow-x: auto; margin: 8px 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.prose table { border-collapse: collapse; width: 100%; font-size: 11px; }
+.prose th,
+.prose td { padding: 5px 7px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); vertical-align: top; text-align: left; }
+.prose th:last-child,
+.prose td:last-child { border-right: none; }
+.prose tbody tr:last-child td { border-bottom: none; }
+.prose th { background: var(--well); font-weight: 700; }
+
+.prose .math-inline,
+.prose .math-block { font-family: Georgia, serif; color: var(--ink); }
+.prose .math-block { margin: 9px 0; padding: 7px; background: var(--well); border-radius: var(--radius-sm); overflow-x: auto; text-align: center; font-size: 14px; }
+.prose .math-text { font-family: var(--sans); font-style: normal; }
+.prose .math-frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 2px; }
+.prose .math-frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 3px 1px; }
+.prose .math-frac > span:last-child { padding: 1px 3px 0; }
+.prose .math-sqrt > span { border-top: 1px solid currentColor; padding: 0 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0ms !important; }
+}
+
+/* Last-resort error surface: never leave the panel blank white. */
+.fatal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  padding: 16px;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fatal strong { font-family: var(--display); font-size: 15px; }
+.fatal pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger);
+  background: var(--card);
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fatal p { margin: 0; color: var(--ink-muted); font-size: 11px; }

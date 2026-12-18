@@ -1,0 +1,24 @@
+/* ------------------------------------------------- approvals, memory cards */
+
+.approval,
+.memory-card,
+.skill-card {
+  margin: 0 8px 6px;
+  padding: 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.memory-card,
+.skill-card { border-color: var(--sage); background: var(--sage-soft); }
+
+.approval-title,
+.memory-title { margin: 0 0 4px; font-family: var(--display); font-size: 13px; color: var(--ink); }
+.approval-body,
+.memory-text { font-size: 11px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.memory-rows { display: flex; flex-direction: column; gap: 5px; margin: 7px 0; }
+.memory-row { display: flex; gap: 7px; align-items: flex-start; font-size: 11px; }
+.memory-row input { margin-top: 2px; }
+.approval .row,
+.memory-card .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }

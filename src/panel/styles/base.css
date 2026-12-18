@@ -1,0 +1,78 @@
+/* OmniBrowse — Agentic Desk sidebar.
+   One surface, no second page. Paper and dark-ink palettes share every token. */
+
+:root {
+  color-scheme: light;
+
+  --paper: #fdf6ee;
+  --paper-warm: #f5ede0;
+  --card: #fffbf5;
+  --well: #ebe0d0;
+  --ink: #3a2e24;
+  --ink-muted: #6a5c50;
+  --ink-subtle: #847468;
+  --accent: #9a4608;
+  --accent-soft: #ffede5;
+  --accent-ink: #542200;
+  --sage: #2a4d43;
+  --sage-soft: #d2f9eb;
+  --rose: #743041;
+  --rose-soft: #ffecee;
+  --line: #d6c3b5;
+  --line-subtle: #e5d7c8;
+  --running: #c96a2e;
+  --danger: #ba1a1a;
+  --code-bg: #f3e9dc;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --display: "Libre Baskerville", Georgia, serif;
+}
+
+body.ink {
+  color-scheme: dark;
+  --paper: #0b0c10;
+  --paper-warm: #121420;
+  --card: #171a28;
+  --well: #0e1018;
+  --ink: #e8e9f2;
+  --ink-muted: #a8acc4;
+  --ink-subtle: #787d99;
+  --accent: #818cf8;
+  --accent-soft: #1d2043;
+  --accent-ink: #c7c9ff;
+  --sage: #4ec07f;
+  --sage-soft: #123028;
+  --rose: #e08a9f;
+  --rose-soft: #341824;
+  --line: #2a2d40;
+  --line-subtle: #202335;
+  --running: #f0b24e;
+  --danger: #ef8a8a;
+  --code-bg: #101321;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.45; }
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
