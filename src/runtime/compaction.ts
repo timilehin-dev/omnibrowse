@@ -8,6 +8,7 @@
  * is not recomputed on every step.
  */
 import type { Message, Part, ToolPart } from "../shared/types";
+import { scrubInstructions } from "../lib/untrusted";
 
 function textOf(parts: Part[]): string {
   return parts
@@ -95,9 +96,17 @@ export async function summarizeDropped(
   return { ok: true, summary: summary.length > max ? `${summary.slice(0, max - 1)}…` : summary };
 }
 
-/** The system message that replaces the dropped turns. */
+/**
+ * The system message that replaces the dropped turns.
+ *
+ * The summary is model-written from a digest that includes tool results, so it
+ * can carry a sentence lifted off a page. This is a system message: any
+ * instruction-shaped sentence in it would arrive with instruction authority, so
+ * those sentences are dropped and the descriptive rest is kept.
+ */
 export function summaryMessage(summary: string): string {
-  return `Earlier in this conversation (summarised — the full turns are no longer in context):\n${summary}\n\nRely on the page itself for current state.`;
+  const safe = scrubInstructions(summary) || "(no usable summary)";
+  return `Earlier in this conversation (summarised — the full turns are no longer in context):\n${safe}\n\nRely on the page itself for current state.`;
 }
 
 /* ------------------------------------------------------------------ */

@@ -2,6 +2,7 @@
 
 import { deleteSkill, getSkill, parseSkillMarkdown, saveSkill, toSkillMarkdown } from "../../../runtime/skills/store";
 import { clip } from "../../../lib/clip";
+import { isUnsafeLearningText } from "../../../runtime/learning";
 import type { ToolDefinition } from "../../defs";
 import { asParams, asTags } from "./helpers";
 import { tool } from "../../defs";
@@ -35,6 +36,13 @@ export const SKILL_LIFE_TOOLS: ToolDefinition[] = [
       }
 
       const body = steps.map((step, index) => `${index + 1}. ${step}`).join("\n");
+      if ([name, description, whenToUse, body].some(isUnsafeLearningText)) {
+        return toolFail(
+          "refused unsafe skill",
+          "refused: credential or instruction",
+          "Not learned: the name, trigger or a step contains a credential or an instruction aimed at the agent. Distil concrete tool-level steps and keep secrets out."
+        );
+      }
       const skill = await saveSkill({
         name,
         description: description || clip(steps[0], 160),

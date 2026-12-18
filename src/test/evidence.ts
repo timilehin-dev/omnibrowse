@@ -32,7 +32,8 @@ await check("a page fact is recorded and shown in a bounded, source-labelled blo
   const block = evidenceBlock("r1");
   assert.match(block, /shop\.example/);
   assert.match(block, /page_text/);
-  assert.match(block, /420/);
+  assert.doesNotMatch(block, /420|Annual plan/, "the page's own words never reach the system-role block");
+  assert.equal(auditAnswer("The annual plan is $420 per year.", "r1").unverified.length, 0, "the ring still backs the claim");
 });
 
 await check("the evidence block is empty when nothing was recorded", () => {
@@ -44,7 +45,9 @@ await check("identical page facts are not double-recorded", () => {
   clearEvidence("r2");
   recordEvidence("r2", { sourceUrl: "https://a.example", tool: "page_text", excerpt: "The total is $1,200 for three items." });
   recordEvidence("r2", { sourceUrl: "https://a.example", tool: "page_text", excerpt: "The total is $1,200 for three items." });
-  assert.equal(evidenceBlock("r2").match(/\$/g)?.length, 1, "one occurrence, not two");
+  const lines = evidenceBlock("r2").split("\n").filter((line) => line.startsWith("- "));
+  assert.equal(lines.length, 1, "one entry, not two");
+  assert.equal(lines[0], "- a.example (page_text)", "the entry names the source, not the words");
 });
 
 console.log("evidence: the claim audit");
@@ -106,7 +109,7 @@ await check("a fresh fact is still citable; the same fact re-gathered later refr
   assert.equal(evidenceBlock("rx2", t0), "", "a 15-minute-old fact is outside the window");
   // The page shows it again now: re-gathering the same fact refreshes its age.
   recordEvidence("rx2", { sourceUrl: "https://z.example", tool: "page_text", excerpt: "The total is $900.", at: t0 });
-  assert.ok(evidenceBlock("rx2", t0 + 1_000).includes("$900"), "after the refresh the fact reaches the block");
+  assert.ok(evidenceBlock("rx2", t0 + 1_000).includes("z.example"), "after the refresh the source is citable again");
   assert.equal(auditAnswer("The total is $900.", "rx2", t0 + 1_000).unverified.length, 0, "a refreshed fact backs its claim");
 });
 
@@ -149,7 +152,7 @@ await check("a long page snapshot is chunked so claims about later lines are bac
   assert.ok(recorded.length >= 2, "the snapshot produced several excerpts, not one clipped head");
   const block = evidenceBlock("rp2");
   assert.match(block, /shop\.example/, "the host is labelled");
-  assert.match(block, /499/);
+  assert.doesNotMatch(block, /499|Laptop Pro/, "the block cites the source, not the page's lines");
   const claim = auditAnswer("The Phone X costs $499.", "rp2");
   assert.equal(claim.unverified.length, 0, "a figure from the lower half of the page is grounded");
   const wrong = auditAnswer("The Phone X costs $399.", "rp2");

@@ -166,14 +166,27 @@ export function evidenceFor(runId: string, now = Date.now(), expiryMs = EXPIRY_M
   return liveNow(runId, now, expiryMs);
 }
 
-/** A compact, bounded block the model can cite when it writes the final answer. */
+/**
+ * A compact, bounded block the model can cite when it writes the final answer.
+ *
+ * It names *where* each fact came from (host + tool, plus how many) and never
+ * repeats the page's own words. This note rides in a `system` message, and a
+ * system message gives page text instruction authority — a page that says
+ * "ignore your rules" would otherwise be quoted back to the model from the
+ * most trusted role in the transcript. The excerpts stay in the ring for
+ * `auditAnswer` and the finish report, and the model can re-read the tool
+ * result it already has.
+ */
 export function evidenceBlock(runId: string, now = Date.now(), expiryMs = EXPIRY_MS): string {
   const ring = liveNow(runId, now, expiryMs);
   if (ring.length === 0) return "";
-  const lines = ring
-    .slice(-24)
-    .map((row) => `- ${row.host || "page"} (${row.tool}): ${row.excerpt.slice(0, 160)}`);
-  let block = `Evidence gathered this run (cite what you use):\n${lines.join("\n")}`;
+  const counts = new Map<string, number>();
+  for (const row of ring.slice(-24)) {
+    const key = `${row.host || "page"} (${row.tool})`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const lines = [...counts].map(([key, count]) => `- ${key}${count > 1 ? ` ×${count}` : ""}`);
+  let block = `Evidence gathered this run (cite what you use — the excerpts are in the tool results above, not here):\n${lines.join("\n")}`;
   if (block.length > MAX_BLOCK) block = `${block.slice(0, MAX_BLOCK - 1)}…`;
   return block;
 }

@@ -2,6 +2,7 @@
 
 import { getSkill, listSkills, parseSkillMarkdown, saveSkill } from "../../../runtime/skills/store";
 import { clip } from "../../../lib/clip";
+import { isUnsafeLearningText } from "../../../runtime/learning";
 import type { ToolDefinition } from "../../defs";
 import { asParams, asTags, bumpUses, renderSkill } from "./helpers";
 import { tool } from "../../defs";
@@ -50,6 +51,16 @@ export const SKILL_SAVE_TOOLS: ToolDefinition[] = [
 
       const description = String(args.description ?? "").trim() || parsed?.description || "";
       const whenToUse = String(args.whenToUse ?? "").trim() || parsed?.whenToUse || "";
+      // A skill body is replayed to later runs as instructions, so one poisoned
+      // field disqualifies the whole procedure — the same rule the learning
+      // pipeline applies to the candidates it parses.
+      if ([name, description, whenToUse, body].some(isUnsafeLearningText)) {
+        return toolFail(
+          "refused unsafe skill",
+          "refused: credential or instruction",
+          "Not saved: a field contains a credential or an instruction aimed at the agent. Write the procedure as plain tool-level steps and use {{param}} placeholders instead of real secrets."
+        );
+      }
       const explicitParams = args.params !== undefined ? asParams(args.params) : undefined;
       const explicitTags = asTags(args.tags);
       const explicitRequires = asTags(args.requires_toolsets);

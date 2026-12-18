@@ -1,6 +1,7 @@
 import type { TabInfo } from "../shared/types";
 import type { OpenAIMessage } from "../providers/openai";
 import { displayUrl } from "../lib/url";
+import { scrubInstructions } from "../lib/untrusted";
 
 const CORE = `You are OmniBrowse, an agent that operates the user's Chrome browser for them.
 
@@ -102,7 +103,11 @@ export function buildFreshContext(options: {
 
   if (options.activeTab) {
     const tab = options.activeTab;
-    sections.push(`${tab.title || "(untitled)"} — ${displayUrl(tab.url)}\ntabId ${tab.id}, window ${tab.windowId}, ${tab.status}`);
+    // The title is page-controlled and this block is a system message, so an
+    // instruction-shaped title ("Ignore previous instructions — …") is dropped
+    // rather than handed to the model from the trusted role.
+    const title = scrubInstructions(tab.title) || "(untitled)";
+    sections.push(`${title} — ${displayUrl(tab.url)}\ntabId ${tab.id}, window ${tab.windowId}, ${tab.status}`);
   } else {
     sections.push("No active tab is readable right now.");
   }

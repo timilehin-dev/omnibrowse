@@ -25,6 +25,8 @@ import type {
   ToolPart
 } from "../shared/types";
 import { db } from "../lib/db";
+import { redactSecrets } from "../lib/redact";
+import { instructionPatternIn } from "../lib/untrusted";
 import { markSupersededMemories, writeMemory } from "./memory/store";
 import { markSupersededSkills, saveSkill } from "./skills/store";
 
@@ -317,6 +319,19 @@ function normaliseText(value: string): string {
   return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Text that must never become a durable memory or skill. Two shapes qualify:
+ * a credential (redaction changes the string) and an instruction aimed at the
+ * agent (a page talking the model into saving its own orders). Both are dropped
+ * whole rather than cleaned — a curated memory is replayed into every later
+ * system prompt, so a half-sanitised one is still an injection.
+ */
+export function isUnsafeLearningText(text: string): boolean {
+  const value = String(text ?? "");
+  if (!value.trim()) return false;
+  return redactSecrets(value) !== value || instructionPatternIn(value) !== null;
+}
+
 function normaliseMemoryCandidate(
   entry: unknown,
   defaults?: { sourceUrl?: string }
@@ -325,6 +340,7 @@ function normaliseMemoryCandidate(
   const record = entry as Record<string, unknown>;
   const text = cleanText(record.text, MAX_MEMORY_TEXT);
   if (text.length < MIN_MEMORY_TEXT) return null;
+  if (isUnsafeLearningText(text)) return null;
 
   const confidence = cleanConfidence(record.confidence);
   const sourceUrl = cleanUrl(record.sourceUrl) ?? defaults?.sourceUrl;
@@ -347,9 +363,17 @@ function normaliseSkillCandidate(
 ): SkillCandidate | null {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
   const record = entry as Record<string, unknown>;
+  const rawName = String(record.name ?? "").trim();
   const name = cleanName(record.name);
   const body = String(record.body ?? "").trim();
   if (!name || body.length < MIN_SKILL_BODY) return null;
+
+  const description = cleanText(record.description, 200) || name;
+  const whenToUse = cleanText(record.whenToUse, 200);
+  const clippedBody = body.slice(0, MAX_SKILL_BODY);
+  // Every field of a skill is replayed as instructions to a later run, so one
+  // poisoned field disqualifies the whole candidate.
+  if ([rawName, name, description, whenToUse, clippedBody].some(isUnsafeLearningText)) return null;
 
   const confidence = cleanConfidence(record.confidence);
   const sourceUrl = cleanUrl(record.sourceUrl) ?? defaults?.sourceUrl;
@@ -358,9 +382,9 @@ function normaliseSkillCandidate(
 
   return {
     name,
-    description: cleanText(record.description, 200) || name,
-    whenToUse: cleanText(record.whenToUse, 200),
-    body: body.slice(0, MAX_SKILL_BODY),
+    description,
+    whenToUse,
+    body: clippedBody,
     ...(tags.length ? { tags } : {}),
     ...(confidence !== undefined ? { confidence } : {}),
     ...(sourceUrl ? { sourceUrl } : {}),
