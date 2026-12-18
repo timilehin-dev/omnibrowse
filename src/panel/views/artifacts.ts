@@ -2,11 +2,12 @@ import { downloadBlob } from "../download";
 import type { Artifact } from "../../shared/types";
 import { userArtifacts } from "../../lib/artifacts";
 import type { State } from "../store";
-import { clear, h } from "../dom";
+import { h } from "../dom";
 import { db } from "../../lib/db";
 import { base64ToBytes } from "../../lib/documents";
 import { fileBadge, fileLabel } from "../fileIcon";
 import { removeArtifact } from "../attachmentStore";
+import { ListDetail, type ListContext } from "../components/listDetail";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -58,34 +59,36 @@ export function downloadArtifact(artifact: Artifact): boolean {
 
 export class ArtifactsView {
   readonly root: HTMLElement;
-  private readonly listHost: HTMLElement;
-  private readonly detailHost: HTMLElement;
-  private readonly count = h("span", { class: "desk-mono", text: "" });
+  private readonly list: ListDetail<Artifact>;
   private artifacts: Artifact[] = [];
-  private selectedId: string | null = null;
   private loaded = false;
   private loading = false;
-  private signature = "";
   private dataSignature = "";
   private runSignature = "";
-  private pendingDelete: string | null = null;
-  private deleteTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.listHost = h("div", { class: "list" });
-    this.detailHost = h("div");
-
-    this.root = h(
-      "div",
-      { class: "view-root clippings" },
-      h(
-        "div",
-        { class: "view-head" },
-        h("div", {}, h("h2", { class: "view-title", text: "Clippings" }), h("p", { class: "view-hint", text: "Attached and downloaded files — open to inspect, or save a copy." })),
-        this.count
-      ),
-      h("div", { class: "scroller" }, this.listHost, this.detailHost)
-    );
+    this.list = new ListDetail<Artifact>({
+      rootClass: "view-root clippings",
+      title: "Clippings",
+      hint: "Attached and downloaded files — open to inspect, or save a copy.",
+      idOf: (artifact) => artifact.id,
+      signatureOf: (artifact) => `${artifact.id}:${artifact.createdAt}:${artifact.size}`,
+      count: (artifacts) => `${artifacts.length} files`,
+      rowClass: (_artifact, selected) => `list-row clipping-row${selected ? " active" : ""}`,
+      rowAttributes: (artifact, selected) => ({ "aria-pressed": String(selected), "aria-label": `Show ${artifact.name}` }),
+      rowContent: (artifact, context) => this.rowContent(artifact, context),
+      detail: (artifact, context) => this.detail(artifact, context),
+      empty: () =>
+        h(
+          "div",
+          { class: "empty" },
+          h("p", { text: "No clippings yet. Files you attach or the agent downloads appear here." })
+        ),
+      onActivate: (artifact) => this.list.select(artifact.id),
+      activateKeys: ["Enter", " "],
+      onDelete: (artifact) => this.remove(artifact.id)
+    });
+    this.root = this.list.root;
 
     void this.load();
   }
@@ -118,17 +121,12 @@ export class ArtifactsView {
       this.dataSignature = nextSignature;
       this.artifacts = artifacts;
       this.loaded = true;
-      if (this.selectedId && !artifacts.some((artifact) => artifact.id === this.selectedId)) {
-        this.selectedId = null;
+      if (this.list.selected && !artifacts.some((artifact) => artifact.id === this.list.selected)) {
+        this.list.setSelected(null);
       }
-      if (this.pendingDelete && !artifacts.some((artifact) => artifact.id === this.pendingDelete)) {
-        this.pendingDelete = null;
-      }
-      this.signature = "";
       this.render();
     } catch {
       this.loaded = true;
-      this.signature = "";
       this.render();
     } finally {
       this.loading = false;
@@ -136,37 +134,10 @@ export class ArtifactsView {
   }
 
   private render(): void {
-    const signature = `${this.selectedId ?? ""}|${this.pendingDelete ?? ""}|${this.artifacts
-      .map((artifact) => `${artifact.id}:${artifact.createdAt}:${artifact.size}`)
-      .join(",")}`;
-    if (signature === this.signature) return;
-    this.signature = signature;
-    this.count.textContent = `${this.artifacts.length} files`;
-
-    clear(this.listHost);
-    clear(this.detailHost);
-
-    if (this.artifacts.length === 0) {
-      this.listHost.append(
-        h(
-          "div",
-          { class: "empty" },
-          h("p", { text: "No clippings yet. Files you attach or the agent downloads appear here." })
-        )
-      );
-      return;
-    }
-
-    for (const artifact of this.artifacts) {
-      this.listHost.append(this.row(artifact));
-    }
-
-    const selected = this.artifacts.find((artifact) => artifact.id === this.selectedId);
-    if (selected) this.detailHost.append(this.detail(selected));
+    this.list.render(this.artifacts);
   }
 
-  private row(artifact: Artifact): HTMLElement {
-    const active = artifact.id === this.selectedId;
+  private rowContent(artifact: Artifact, context: ListContext): Array<HTMLElement | null> {
     const download = h("button", {
       class: "icon-btn small",
       type: "button",
@@ -184,35 +155,19 @@ export class ArtifactsView {
     const host = sourceHost(artifact.sourceUrl);
     if (host) meta.push(host);
 
-    const confirming = this.pendingDelete === artifact.id;
     const del = h("button", {
-      class: `act-btn${confirming ? " danger" : ""}`,
+      class: `act-btn${context.confirming ? " danger" : ""}`,
       type: "button",
-      text: confirming ? "✓" : "🗑",
-      title: confirming ? "Click again to delete" : `Delete ${artifact.name}`,
-      "aria-label": confirming ? `Confirm deleting ${artifact.name}` : `Delete ${artifact.name}`
+      text: context.confirming ? "✓" : "🗑",
+      title: context.confirming ? "Click again to delete" : `Delete ${artifact.name}`,
+      "aria-label": context.confirming ? `Confirm deleting ${artifact.name}` : `Delete ${artifact.name}`
     });
     del.addEventListener("click", (event) => {
       event.stopPropagation();
-      this.armDelete(artifact.id);
+      context.armDelete();
     });
 
-    return h(
-      "div",
-      {
-        class: `list-row clipping-row${active ? " active" : ""}`,
-        role: "button",
-        tabindex: 0,
-        "aria-pressed": String(active),
-        "aria-label": `Show ${artifact.name}`,
-        onclick: () => this.select(artifact.id),
-        onkeydown: (event: KeyboardEvent) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            this.select(artifact.id);
-          }
-        }
-      },
+    return [
       h(
         "div",
         { class: "clipping-main" },
@@ -225,10 +180,10 @@ export class ArtifactsView {
         )
       ),
       h("div", { class: "row-actions" }, download, del)
-    );
+    ];
   }
 
-  private detail(artifact: Artifact): HTMLElement {
+  private detail(artifact: Artifact, context: ListContext): HTMLElement {
     const text = artifact.text ?? "";
     const copy = h("button", {
       class: "btn",
@@ -252,14 +207,13 @@ export class ArtifactsView {
       downloadArtifact(artifact);
     });
 
-    const confirming = this.pendingDelete === artifact.id;
     const del = h("button", {
-      class: `btn danger${confirming ? " armed" : ""}`,
+      class: `btn danger${context.confirming ? " armed" : ""}`,
       type: "button",
-      text: confirming ? "Confirm delete" : "Delete",
-      "aria-label": confirming ? `Confirm deleting ${artifact.name}` : `Delete ${artifact.name}`
+      text: context.confirming ? "Confirm delete" : "Delete",
+      "aria-label": context.confirming ? `Confirm deleting ${artifact.name}` : `Delete ${artifact.name}`
     });
-    del.addEventListener("click", () => this.armDelete(artifact.id));
+    del.addEventListener("click", () => context.armDelete());
 
     return h(
       "div",
@@ -268,7 +222,15 @@ export class ArtifactsView {
         "div",
         { class: "clipping-detail-head" },
         fileBadge(artifact.name),
-        h("div", { class: "list-main" }, h("span", { class: "list-title", text: artifact.name }), h("span", { class: "list-meta", text: `${formatBytes(artifact.size)} · ${artifact.mime || "unknown type"}${sourceHost(artifact.sourceUrl) ? ` · ${sourceHost(artifact.sourceUrl)}` : ""}` })),
+        h(
+          "div",
+          { class: "list-main" },
+          h("span", { class: "list-title", text: artifact.name }),
+          h("span", {
+            class: "list-meta",
+            text: `${formatBytes(artifact.size)} · ${artifact.mime || "unknown type"}${sourceHost(artifact.sourceUrl) ? ` · ${sourceHost(artifact.sourceUrl)}` : ""}`
+          })
+        ),
         h("div", { class: "row-actions" }, save, copy, del)
       ),
       text
@@ -277,39 +239,12 @@ export class ArtifactsView {
     );
   }
 
-  private select(id: string): void {
-    this.selectedId = id;
-    this.signature = "";
-    this.render();
-  }
-
-  /** Two-step delete: the first click arms, the second within 3s removes. */
-  private armDelete(id: string): void {
-    if (this.deleteTimer) clearTimeout(this.deleteTimer);
-    if (this.pendingDelete === id) {
-      this.pendingDelete = null;
-      this.deleteTimer = null;
-      void this.remove(id);
-      return;
-    }
-    this.pendingDelete = id;
-    this.deleteTimer = setTimeout(() => {
-      this.pendingDelete = null;
-      this.deleteTimer = null;
-      this.signature = "";
-      this.render();
-    }, 3000);
-    this.signature = "";
-    this.render();
-  }
-
   private async remove(id: string): Promise<void> {
     await removeArtifact(id);
-    if (this.selectedId === id) this.selectedId = null;
+    if (this.list.selected === id) this.list.setSelected(null);
     this.artifacts = this.artifacts.filter((artifact) => artifact.id !== id);
     this.dataSignature = "";
     this.loaded = true;
-    this.signature = "";
     this.render();
   }
 
