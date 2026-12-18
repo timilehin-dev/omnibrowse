@@ -10,7 +10,7 @@ import { tool } from "../../defs";
 import { toolOk, toolFail } from "../../defs";
 
 export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
-  tool("schedule", "schedule_update", "Pause, resume, or retime an existing schedule. Use it instead of delete-and-recreate so the job keeps its chat history and counters. Always pass the job id from schedule_list.", "write", "never", {
+  tool("schedule", "schedule_update", "Pause, resume, or retime an existing schedule. Use it instead of delete-and-recreate so the job keeps its chat history and counters. Always pass the job id from schedule_list.", "external", "always", {
         id: { type: "string", description: "Job id from schedule_list." },
         enabled: { type: "boolean", description: "false pauses the job and clears its alarm; true resumes it." },
         prompt: { type: "string", description: "Replacement instruction for future runs." },
@@ -85,7 +85,7 @@ export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
       return toolOk(`updated "${job.name}"`, `Updated "${job.name}": ${changes.join(", ")}. Next run: ${nextText}.`, { job, nextRunAt });
     }),
 
-  tool("schedule", "schedule_delete", "Remove a schedule permanently, along with its alarm and its dedicated chat. Only do this when the user asked for it or the job is clearly obsolete — pausing with schedule_update is reversible.", "write", "never", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
+  tool("schedule", "schedule_delete", "Remove a schedule permanently, along with its alarm and its dedicated chat. Only do this when the user asked for it or the job is clearly obsolete — pausing with schedule_update is reversible.", "destructive", "always", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
       const jobId = String(args.id ?? "").trim();
       const job = await readJob(jobId);
       if (!job) {
@@ -111,7 +111,7 @@ export const SCHEDULE_MANAGE_TOOLS: ToolDefinition[] = [
       return toolOk(`deleted "${job.name}"`, `Deleted schedule "${job.name}" (${job.id}), its alarm, and its chat. It will not run again.`, { jobId: job.id, chatId: job.chatId });
     }),
 
-  tool("schedule", "schedule_run_now", "Fire a schedule immediately without changing when it next runs. Use it after creating a job to prove it works, or when the user asks to run a saved job right now.", "write", "never", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
+  tool("schedule", "schedule_run_now", "Fire a schedule immediately without changing when it next runs. Use it after creating a job to prove it works, or when the user asks to run a saved job right now.", "external", "always", { id: { type: "string", description: "Job id from schedule_list." } }, ["id"], async (args, ctx) => {
       const jobId = String(args.id ?? "").trim();
       const job = await readJob(jobId);
       if (!job) {

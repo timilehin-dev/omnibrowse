@@ -23,7 +23,7 @@ import { toolOk, toolFail } from "../defs";
 const KINDS: MemoryKind[] = ["fact", "preference", "entity", "episode", "procedure"];
 
 export const TOOLS: ToolDefinition[] = [
-  tool("memory", "memory_write", "Store one durable fact for future sessions. Write when you learn something that will still matter later: a user preference (tone, format, units, language), a recurring account or identity detail, a site quirk or reliable workaround (\"GitHub's file search needs the repo filter\"), or a stable entity (\"the user's team is Platform\"). Do NOT write transient page state — current prices, a one-off search result, the page you are on, or anything the user asked you to do only once. Prefer one atomic sentence per call. Scope defaults to global; use site:<host> for facts that only hold on one site, and project:<name> for one project.", "write", "never", {
+  tool("memory", "memory_write", "Store one durable fact for future sessions. Write when you learn something that will still matter later: a user preference (tone, format, units, language), a recurring account or identity detail, a site quirk or reliable workaround (\"GitHub's file search needs the repo filter\"), or a stable entity (\"the user's team is Platform\"). Do NOT write transient page state — current prices, a one-off search result, the page you are on, or anything the user asked you to do only once. Prefer one atomic sentence per call. Scope defaults to global; use site:<host> for facts that only hold on one site, and project:<name> for one project.", "write", "always", {
         text: { type: "string", description: "One self-contained statement, e.g. 'Prefers prices in EUR and 24h time.'" },
         kind: {
           type: "string",

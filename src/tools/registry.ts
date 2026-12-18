@@ -72,10 +72,10 @@ export const ALL_TOOLS: ToolDefinition[] = [
 const OLD_TOOL_BY_NAME = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 buildOps((name) => OLD_TOOL_BY_NAME.get(name));
 
-/** Model-facing built-ins: one facade per domain, plus the meta groups. */
+/** Model-facing built-ins: one facade per domain, plus the direct finish tool. */
 export const MODEL_TOOLS: ToolDefinition[] = [
   ...OPS,
-  ...ALL_TOOLS.filter((tool) => !OLD_TO_OP[tool.name])
+  ...ALL_TOOLS.filter((tool) => tool.name === "finish")
 ];
 
 /** Mounted on every request. Everything else is one toolbox_load away. */
