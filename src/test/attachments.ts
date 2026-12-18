@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readPanelCss } from "./panel-css";
 import { installIdbShim } from "./idb-shim";
 
 installIdbShim();
@@ -100,7 +101,7 @@ await check("the clippings view exposes a two-step delete control", () => {
   assert.match(view, /removeArtifact\(/, "view must call the store delete helper");
   assert.match(view, /armDelete\(/, "delete is armed before it fires");
   assert.match(view, /Confirm deleting/, "confirming state is labelled for assistive tech");
-  const css = readFileSync("src/panel/styles.css", "utf8");
+  const css = readPanelCss();
   assert.match(css, /\.act-btn\s*\{/, "compact row action button style exists");
   assert.match(css, /\.list-title\s*\{[^}]*display:\s*block/, "titles must be block-level so ellipsis works");
   assert.match(css, /\.list-main\s*\{[^}]*display:\s*flex/, "row text column stacks title over meta");

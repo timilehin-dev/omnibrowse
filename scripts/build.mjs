@@ -1,6 +1,9 @@
 import * as esbuild from "esbuild";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
+const read = (path) => readFile(path, "utf8");
+const write = (path, text) => writeFile(path, text);
+
 const watch = process.argv.includes("--watch");
 const store = process.argv.includes("--store");
 const outdir = store ? "dist-store" : "dist";
@@ -25,11 +28,21 @@ const entries = [
   { entryPoints: ["src/sandbox/runner.ts"], outfile: `${outdir}/sandbox.js`, ...shared, format: "iife" }
 ];
 
+/** Concatenate the stylesheet parts in the order index.css declares them. */
+async function readStyleSheet() {
+  const index = await read("src/panel/styles/index.css");
+  const parts = [];
+  for (const match of index.matchAll(/@import "\.\/(.+?)\.css";/g)) {
+    parts.push(await read(`src/panel/styles/${match[1]}.css`));
+  }
+  return parts.join("\n");
+}
+
 async function copyStatic() {
   await mkdir(outdir, { recursive: true });
   await cp(manifestSrc, `${outdir}/manifest.json`);
   await cp("src/panel/index.html", `${outdir}/panel.html`);
-  await cp("src/panel/styles.css", `${outdir}/panel.css`);
+  await write(`${outdir}/panel.css`, await readStyleSheet());
   await cp("src/offscreen/offscreen.html", `${outdir}/offscreen.html`);
   await cp("src/sandbox/sandbox.html", `${outdir}/sandbox.html`);
   await cp("src/icons/icon-128.png", `${outdir}/icon-128.png`);

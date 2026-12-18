@@ -1,0 +1,69 @@
+/* ------------------------------------------------------------- attachments */
+
+.attachment-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.attachment-row[hidden] { display: none; }
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 5px 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  font-size: 10px;
+  vertical-align: middle;
+}
+.attachment-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-remove {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--ink-subtle);
+  font-size: 12px;
+  line-height: 1;
+}
+.attachment-remove:hover { color: var(--danger); background: var(--paper-warm); }
+
+.file-badge {
+  flex: 0 0 auto;
+  min-width: 22px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.file-badge.kind-pdf { color: #b42318; background: #fee4e2; }
+.file-badge.kind-doc { color: #1d4ed8; background: #e0ecff; }
+.file-badge.kind-sheet { color: #067647; background: #dcfae6; }
+.file-badge.kind-csv { color: #067647; background: #dcfae6; }
+.file-badge.kind-md { color: #6941c6; background: #f0e7ff; }
+.file-badge.kind-json { color: #b54708; background: #fff1d6; }
+.file-badge.kind-text { color: #475467; background: #eef2f6; }
+.file-badge.kind-other { color: var(--ink-muted); background: var(--paper-warm); }
+
+body.ink .file-badge.kind-pdf { background: #3a1614; }
+body.ink .file-badge.kind-doc { background: #16213f; }
+body.ink .file-badge.kind-sheet,
+body.ink .file-badge.kind-csv { background: #102b21; }
+body.ink .file-badge.kind-md { background: #251b3d; }
+body.ink .file-badge.kind-json { background: #33230f; }
+body.ink .file-badge.kind-text { background: #1b2230; }

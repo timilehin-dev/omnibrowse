@@ -1,0 +1,16 @@
+/* --------------------------------------------------------------- clippings */
+
+.clipping-row { align-items: center; gap: 6px; }
+.clipping-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.clipping-main .list-main { display: flex; flex-direction: column; min-width: 0; }
+.row-actions { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.clipping-detail {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.clipping-detail-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.clipping-detail-head .list-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.clipping-text pre { margin: 0; max-height: 220px; overflow: auto; font-size: 10px; white-space: pre-wrap; word-break: break-word; }
