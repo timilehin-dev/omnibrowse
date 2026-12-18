@@ -12,7 +12,7 @@ load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key
 
 ## What works today (P0–P8)
 
-The full surface is implemented: **50 model-facing tools** across 15 groups. Ten operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`) take an `op`, backed by 94 handler-level capabilities that remain callable by their old names as dispatch aliases.
+The full surface is implemented: **16 model-facing tools** across 15 groups. Fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) take an `op`, backed by 94 handler-level capabilities that remain callable by their old names as dispatch aliases. `finish` stays a direct tool because it commits the run.
 
 - **Explicit finish** — a run ends through the `finish` tool, not prose: a summary, at least one observed evidence item, a confidence level and optional next steps/artifacts. It is persisted as `Run.report`, replaces the draft answer with a rendered report in the chat and shows as an Outcome card in the run report. A prose-only answer still closes the run, but is recorded as low confidence.
 - **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
@@ -79,7 +79,7 @@ Open **Settings** in the panel.
 
 ## The core tools
 
-These 19 are the core page and tab tools, called through the `page` and `tabs` facades (the old names remain dispatch aliases). The full model-facing surface is **50 tools across 15 groups** — schedules, event triggers, detached tasks, memory, skills, document ingestion and web search, audit, page watches, structured extraction, the CDP power tier, breadth APIs and toolbox discovery load on demand via `toolbox_load`. Oversized tool results are moved out of the transcript into internal artifacts and read back with `artifact_read`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
+These 19 are the core page and tab tools, called through the `page` and `tabs` facades (the old names remain dispatch aliases). The full model-facing surface is **16 tools across 15 groups** — fifteen operation-style facades covering page, tabs, CDP, network, storage, data, emulation, history, documents, extraction, memory, schedules and triggers, skills, system discovery and detached tasks, plus the direct `finish` tool. Capabilities load on demand via `toolbox_load`. Oversized tool results are moved out of the transcript into internal artifacts and read back with `artifact_read`. The complete catalogue is in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
 
 | Tool | Effect | What it is for |
 |---|---|---|

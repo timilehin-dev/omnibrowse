@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **50 tools** (model-facing) — ten operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`) plus specialised meta tools. The 94 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **16 tools** (model-facing) — fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) plus the direct `finish` tool. The 94 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
