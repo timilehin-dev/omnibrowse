@@ -115,6 +115,9 @@ function onHostEvent(event: HostEvent): void {
     case "skill":
       set({ skillReview: event.review });
       break;
+    case "learning":
+      set({ learningReview: event.review });
+      break;
     case "job":
       upsertJob(event.job);
       break;

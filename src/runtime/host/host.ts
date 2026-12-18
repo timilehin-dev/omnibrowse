@@ -10,8 +10,16 @@ import type { Run, RunStatus } from "../../shared/types";
 import type { HostBridge } from "../../tools/defs";
 import { sandboxDriver } from "../sandbox/driver";
 import { seedStarterSkills } from "../skills/seed";
-import { loadPendingReviews } from "../memory/extraction";
-import { maybeExtractMemory, maybeExtractSkill, dismissMemoryReview, dismissSkillReview, saveMemoryReview, saveSkillReview } from "./extraction";
+import { loadPendingLearningReviews } from "../learning";
+import {
+  maybeExtractLearning,
+  dismissLearningReview,
+  dismissMemoryReview,
+  dismissSkillReview,
+  saveLearningReview,
+  saveMemoryReview,
+  saveSkillReview
+} from "./extraction";
 import { maybeTitleChat } from "./titles";
 import {
   eventsFor,
@@ -97,8 +105,7 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
   await notifyFinished(source, input.text, status, error);
 
   if (run && status === "done") void maybeTitleChat(chatId, input.text, settings);
-  if (run) void maybeExtractMemory(run, status, settings);
-  if (run) void maybeExtractSkill(run, status, settings);
+  if (run) void maybeExtractLearning(run, status, settings);
 
   return { run, error };
 }
@@ -117,6 +124,8 @@ const onBusMessage = createBusHandler({
   dismissMemoryReview,
   saveSkillReview,
   dismissSkillReview,
+  saveLearningReview,
+  dismissLearningReview,
   publishIdle: async (chatId) => {
     await publish(busEvent({ type: "status", chatId, status: "idle" }));
   }
@@ -142,9 +151,10 @@ export async function startHost(): Promise<void> {
   // Tell the panel a host is alive so it can stop showing a loading state.
   await publish(busRequest({ kind: "host.ready" }));
 
-  // Re-surface any memory review that was still pending when the host died.
-  for (const review of await loadPendingReviews()) {
-    await publish(busEvent({ type: "memory", review }));
+  // Re-surface any learning review that was still pending when the host died.
+  // The loader also folds in cards left under the two legacy keys.
+  for (const review of await loadPendingLearningReviews()) {
+    await publish(busEvent({ type: "learning", review }));
   }
 
   // Resume any run that was still "running" when the host last died.

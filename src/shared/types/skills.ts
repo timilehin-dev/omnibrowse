@@ -24,6 +24,12 @@ export type Skill = {
   updatedAt: number;
   uses: number;
   successes: number;
+  sourceRunId?: string;
+  sourceUrl?: string;
+  confidence?: number;
+  /** Text of older procedures this version replaced. */
+  supersedes?: string[];
+  supersededBy?: string;
 };
 
 export type SkillCandidate = {
@@ -31,11 +37,16 @@ export type SkillCandidate = {
   description: string;
   whenToUse: string;
   body: string;
+  tags?: string[];
+  confidence?: number;
+  sourceUrl?: string;
+  supersedes?: string[];
 };
 
 export type SkillReview = {
   id: string;
   runId: string;
   chatId: string;
+  sourceUrl?: string;
   candidates: SkillCandidate[];
 };

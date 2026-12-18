@@ -2,6 +2,7 @@ import type {
   AgentStatus,
   ApprovalRequest,
   Job,
+  LearningReview,
   MemoryReview,
   Message,
   Run,
@@ -26,7 +27,8 @@ export type HostEvent =
   | { type: "task"; task: Task }
   | { type: "chat"; chatId: string }
   | { type: "memory"; review: MemoryReview }
-  | { type: "skill"; review: SkillReview };
+  | { type: "skill"; review: SkillReview }
+  | { type: "learning"; review: LearningReview };
 
 export type BusRequest =
   | { kind: "run.start"; chatId: string; text: string; source?: "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch"; jobId?: string }
@@ -36,6 +38,8 @@ export type BusRequest =
   | { kind: "memory.dismiss"; reviewId: string }
   | { kind: "skill.save"; reviewId: string; selected: string[] }
   | { kind: "skill.dismiss"; reviewId: string }
+  | { kind: "learning.save"; reviewId: string; selected: string[] }
+  | { kind: "learning.dismiss"; reviewId: string }
   | { kind: "host.ready" };
 
 export type BusEnvelope =

@@ -129,6 +129,24 @@ await check("caps the candidate count", () => {
   assert.equal(out.length, MAX_CANDIDATES);
 });
 
+await check("a unified response only yields the memory candidates", () => {
+  const out = parseCandidates(
+    JSON.stringify({
+      memories: [{ text: "The user prefers compact replies." }],
+      skills: [
+        {
+          name: "a-skill",
+          description: "Does a thing.",
+          whenToUse: "When needed.",
+          body: "1. page_snapshot\n2. page_click"
+        }
+      ]
+    })
+  );
+  assert.equal(out.length, 1);
+  assert.match(out[0].text, /compact replies/);
+});
+
 await check("returns [] for garbage and an empty list", () => {
   assert.deepEqual(parseCandidates("no json at all"), []);
   assert.deepEqual(parseCandidates(JSON.stringify({ memories: [] })), []);

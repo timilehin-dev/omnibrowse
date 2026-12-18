@@ -5,6 +5,16 @@ import { chatStore } from "../../lib/db";
 import { completeText } from "../complete";
 import { busEvent, publish } from "../../shared/bus";
 import {
+  buildLearningDigest,
+  extractLearning,
+  learningUserPrompt,
+  LEARNING_SYSTEM_PROMPT,
+  loadPendingLearningReviews,
+  saveLearningReview as saveLearningCandidates,
+  dismissLearningReview as dismissLearningCandidates,
+  savePendingLearningReviews
+} from "../learning";
+import {
   buildDigest,
   extractReview,
   extractionUserPrompt,
@@ -24,6 +34,75 @@ import {
 } from "../skills/extraction";
 
 const EXTRACTION_TIMEOUT_MS = 60_000;
+
+/* ------------------------------------------------------------------ */
+/* Unified learning                                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One provider call per finished run. The same response may contain memories
+ * and skills, and both land in a single pending review.
+ */
+export async function maybeExtractLearning(run: Run, status: RunStatus, settings: Settings): Promise<void> {
+  const messages = await chatStore.messages(run.chatId);
+  const digest = buildLearningDigest(messages, run);
+
+  const provider = async (summary: string): Promise<string> => {
+    return completeText(
+      settings,
+      [
+        { role: "system", content: LEARNING_SYSTEM_PROMPT },
+        { role: "user", content: learningUserPrompt(summary) }
+      ],
+      settings.routing?.extraction || settings.model,
+      900,
+      EXTRACTION_TIMEOUT_MS
+    );
+  };
+
+  const result = await extractLearning({
+    run,
+    messages,
+    settings,
+    status,
+    digest,
+    provider,
+    publish: async (review) => {
+      await publish(busEvent({ type: "learning", review }));
+    }
+  });
+  if (!result.saved && result.reason === "provider-error") {
+    console.warn("[host] learning extraction failed");
+  }
+}
+
+export async function saveLearningReview(reviewId: string, selected: string[]): Promise<void> {
+  const pending = await loadPendingLearningReviews();
+  const index = pending.findIndex((review) => review.id === reviewId);
+  if (index === -1) return;
+  const [review] = pending.splice(index, 1);
+  await savePendingLearningReviews(pending);
+  if (!review) return;
+  try {
+    const saved = await saveLearningCandidates(review, selected);
+    const parts: string[] = [];
+    if (saved.memories.length) {
+      parts.push(`${saved.memories.length} memor${saved.memories.length === 1 ? "y" : "ies"}`);
+    }
+    if (saved.skills.length) {
+      parts.push(`${saved.skills.length} skill${saved.skills.length === 1 ? "" : "s"}`);
+    }
+    if (parts.length) {
+      await publish(busEvent({ type: "notice", text: `Saved ${parts.join(" and ")} from that run.` }));
+    }
+  } catch (error) {
+    console.warn("[host] failed to save learning", error);
+  }
+}
+
+export async function dismissLearningReview(reviewId: string): Promise<void> {
+  await dismissLearningCandidates(reviewId);
+}
 
 export async function maybeExtractMemory(run: Run, status: RunStatus, settings: Settings): Promise<void> {
   const messages = await chatStore.messages(run.chatId);

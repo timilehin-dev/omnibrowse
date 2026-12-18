@@ -5,4 +5,5 @@ export * from "./browser";
 export * from "./schedule";
 export * from "./memory";
 export * from "./skills";
+export * from "./learning";
 export * from "./misc";

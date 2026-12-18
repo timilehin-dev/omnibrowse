@@ -165,6 +165,20 @@ export const actions = {
     void publish(busRequest({ kind: "skill.dismiss", reviewId: review.id }));
   },
 
+  saveLearning(selected: string[]): void {
+    const review = state.learningReview;
+    set({ learningReview: null });
+    if (!review) return;
+    void publish(busRequest({ kind: "learning.save", reviewId: review.id, selected }));
+  },
+
+  dismissLearning(): void {
+    const review = state.learningReview;
+    set({ learningReview: null });
+    if (!review) return;
+    void publish(busRequest({ kind: "learning.dismiss", reviewId: review.id }));
+  },
+
   async saveSettings(patch: Partial<Settings>): Promise<void> {
     const settings: Settings = { ...state.settings, ...patch };
     await settingsStore.save(settings);
