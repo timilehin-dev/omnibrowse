@@ -2,6 +2,7 @@
 
 import type { SnapshotNode } from "../../shared/types";
 import { collapseWhitespace } from "../../lib/text";
+import { currentDomVersion } from "../dom-version";
 import { isVisible, walkDeep } from "../dom";
 import {
   LEAF_CONTROLS,
@@ -78,25 +79,101 @@ function visit(el: Element, depth: number, ctx: WalkContext): void {
   }
 }
 
+export type SnapshotVersionState = { version: number; generation: number };
+
+export type SnapshotResponse = {
+  nodes: SnapshotNode[];
+  total: number;
+  truncated: boolean;
+  generation: number;
+  version: number;
+  unchanged?: boolean;
+};
+
+export type SnapshotOptions = {
+  mode?: "interactive" | "full";
+  max?: number;
+  /** The DOM version the caller last saw; omit to force a walk. */
+  sinceVersion?: number;
+  /** Ignore any matching version and walk the tree. */
+  force?: boolean;
+};
+
+const snapshotVersions = new Map<string, SnapshotVersionState>();
+
+function versionKey(mode: "interactive" | "full", max: number): string {
+  return `${mode}:${max}`;
+}
+
+/** Forget what was walked at which version (tests, navigation). */
+export function resetSnapshotVersions(): void {
+  snapshotVersions.clear();
+}
+
+/**
+ * The pure short-circuit decision. Returns the generation to keep when the
+ * caller has already seen this exact view at this exact DOM version, otherwise
+ * `null` and the caller must walk.
+ */
+export function decideSnapshotShortCircuit(input: {
+  sinceVersion?: number;
+  force?: boolean;
+  version: number;
+  mode: "interactive" | "full";
+  max: number;
+  last?: SnapshotVersionState;
+}): { generation: number } | null {
+  if (input.force) return null;
+  if (typeof input.sinceVersion !== "number") return null;
+  if (input.sinceVersion !== input.version) return null;
+  if (!input.last || input.last.version !== input.version) return null;
+  return { generation: input.last.generation };
+}
+
+/** The wire shape for an unchanged response (url/title are added by the bridge). */
+export function unchangedSnapshot(version: number, generation: number): SnapshotResponse {
+  return { unchanged: true, version, generation, nodes: [], total: 0, truncated: false };
+}
+
 export function buildSnapshot(
   registry: RefRegistry,
-  options: { mode?: "interactive" | "full"; max?: number } = {}
-): { nodes: SnapshotNode[]; total: number; truncated: boolean; generation: number } {
+  options: SnapshotOptions = {}
+): SnapshotResponse {
+  const mode = options.mode === "interactive" ? "interactive" : "full";
+  const max = Math.max(20, Math.min(options.max ?? 900, 2500));
+  const version = currentDomVersion();
+  const key = versionKey(mode, max);
+  const last = snapshotVersions.get(key);
+  const shortCircuit = decideSnapshotShortCircuit({
+    sinceVersion: options.sinceVersion,
+    force: options.force,
+    version,
+    mode,
+    max,
+    last
+  });
+  if (shortCircuit) return unchangedSnapshot(version, shortCircuit.generation);
+
   const root = document.body ?? document.documentElement;
-  if (!root) return { nodes: [], total: 0, truncated: false, generation: registry.generation };
+  if (!root) {
+    const generation = registry.generation;
+    snapshotVersions.set(key, { version, generation });
+    return { nodes: [], total: 0, truncated: false, generation, version };
+  }
 
   const ctx: WalkContext = {
     registry,
     out: [],
-    max: Math.max(20, Math.min(options.max ?? 900, 2500)),
-    interactiveOnly: options.mode === "interactive",
+    max,
+    interactiveOnly: mode === "interactive",
     truncated: false,
     chars: 0
   };
 
   registry.generation += 1;
   for (const child of root.children) visit(child, 0, ctx);
-  return { nodes: ctx.out, total: ctx.out.length, truncated: ctx.truncated, generation: registry.generation };
+  snapshotVersions.set(key, { version, generation: registry.generation });
+  return { nodes: ctx.out, total: ctx.out.length, truncated: ctx.truncated, generation: registry.generation, version };
 }
 
 type Scored = { score: number; node: SnapshotNode };
