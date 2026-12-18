@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readAgent } from "./panel-css";
 import { readFileSync } from "node:fs";
 import {
   recordEvidence,
@@ -164,7 +165,7 @@ await check("recordEvidenceText caps how many chunks one read can add", () => {
 });
 
 await check("the loop records real URLs for evidence and chunks page text", () => {
-  const agent = readFileSync("src/runtime/agent.ts", "utf8");
+  const agent = readAgent();
   assert.match(agent, /recordEvidenceText\(run\.id/, "page reads go through the chunking recorder");
   assert.match(agent, /evidenceUrlFor\(host, targetHost, tab\?\.url\)/, "the active tab URL is used when the tool ran there");
   assert.match(agent, /return `https:\/\/\$\{host\}\/`/, "a resolved host still becomes a URL-shaped source");

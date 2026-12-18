@@ -1,0 +1,275 @@
+// One model turn: build the wire, stream it, parse the reply and commit it.
+
+import type { Message, Part, TabInfo, ToolPart } from "../../../shared/types";
+import { chatStore, runStore } from "../../../lib/db";
+import { estimateTokens } from "../../../lib/text";
+import { parseHeaders } from "../../../lib/providers-text";
+import { describeError } from "../../../shared/protocol";
+import { ProviderError, streamCompletion, type OpenAIMessage } from "../../../providers/openai";
+import { streamWithFallback } from "../../../providers/fallback";
+import { parseTextProtocol } from "../../../providers/text-protocol";
+import { toOpenAITools } from "../../../tools/registry";
+import { buildFreshContext, ephemeralNoteLines } from "../../prompt";
+import { planBlock, loadPlan } from "../../planner";
+import { memoryContext } from "../../memory/store";
+import { skillIndex } from "../../skills/store";
+import { hostOf } from "../../../lib/url";
+import { estimateCost, formatCost, spendCap } from "../../../lib/cost";
+import { auditAnswer, evidenceBlock } from "../../evidence";
+import { summaryMessage } from "../../compaction";
+import { TOOL_SUPPORT_CACHE, newId, toolParts } from "../helpers";
+import type { LoopState, StepData } from "./state";
+
+async function activeTab(state: LoopState): Promise<TabInfo | null> {
+  try {
+    const info = await state.deps.rpc<Record<string, unknown>>("page.info", {});
+    return {
+      id: Number(info.tabId ?? -1),
+      windowId: Number(info.windowId ?? -1),
+      title: String(info.title ?? ""),
+      url: String(info.url ?? ""),
+      active: Boolean(info.active),
+      pinned: false,
+      status: String(info.status ?? ""),
+      audible: false,
+      discarded: false,
+      index: 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function requestTurn(state: LoopState): Promise<StepData | null> {
+  const { run, settings, signal, chatId } = state;
+  state.step += 1;
+  run.steps = state.step;
+  state.deps.events.onStatus("thinking");
+
+  const cap = spendCap(settings);
+  if (cap > 0) {
+    const spent = estimateCost(settings, run.promptTokens, run.completionTokens);
+    if (spent >= cap) {
+      run.status = "over-budget";
+      run.endedAt = Date.now();
+      run.error = `Stopped at the spend cap (${formatCost(spent)} of ${formatCost(cap)}).`;
+      await runStore.save(run);
+      state.deps.events.onRun(run);
+      state.deps.events.onNotice(
+        `Stopped: the run reached its ${formatCost(cap)} spend cap (${formatCost(spent)} so far). Raise maxSpendPerRun in Settings to let it continue.`
+      );
+      return null;
+    }
+  }
+
+  const tab = await activeTab(state);
+  const [memoryBlock, skillBlock, chatPlan] = await Promise.all([
+    memoryContext(run.goal, tab ? hostOf(tab.url) : "", 4000).catch(() => ""),
+    skillIndex(run.goal, 6, [...state.mounted]).catch(() => ""),
+    loadPlan(chatId).catch(() => null)
+  ]);
+  const planBlockText = planBlock(chatPlan);
+  const hasPlan = chatPlan !== null && chatPlan.items.length > 0;
+
+  const makeMessages = (): OpenAIMessage[] => {
+    const stable = state.buildStableHead();
+    const fresh = buildFreshContext({
+      activeTab: tab,
+      memory: memoryBlock,
+      skills: skillBlock,
+      plan: planBlockText
+    });
+
+    const out: OpenAIMessage[] = [
+      { role: "system", content: stable },
+      { role: "system", content: fresh }
+    ];
+    if (state.summary) {
+      out.push({ role: "system", content: summaryMessage(state.summary) });
+    } else if (state.trimmed.trimmed) {
+      out.push({
+        role: "system",
+        content: "Earlier turns were trimmed to fit the context window. Rely on the page itself for current state."
+      });
+    }
+    out.push(...state.context.messages());
+    if (state.nudge) {
+      out.push({ role: "system", content: state.nudge });
+      state.nudge = "";
+      state.callsSinceKnowledge = 0;
+    }
+    if (state.progressNote) {
+      out.push({ role: "system", content: state.progressNote });
+      state.progressNote = "";
+      state.stepsSinceProgress = 0;
+    }
+    if (state.planNote) {
+      out.push({ role: "system", content: state.planNote });
+      state.planNote = "";
+      state.planNudged = true;
+    }
+    out.push(...ephemeralNoteLines({ evidence: evidenceBlock(run.id), drift: state.driftNote, budget: state.budgetNote }));
+    if (state.driftNote) {
+      state.driftNote = "";
+      state.stepsSinceDrift = 0;
+    }
+    if (state.budgetNote) {
+      state.budgetNote = "";
+    }
+    if (state.pendingVision) {
+      out.push({
+        role: "user",
+        content: [
+          { type: "text", text: `Screenshot of the current tab — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas). ${state.pendingVision.costNote}` },
+          { type: "image_url", image_url: { url: state.pendingVision.url, detail: state.pendingVision.detail } }
+        ]
+      });
+      state.pendingVision = null;
+    }
+    return out;
+  };
+
+  const draft: Message = {
+    id: newId(),
+    chatId,
+    seq: await chatStore.nextSeq(chatId),
+    role: "assistant",
+    parts: [{ type: "text", text: "" }],
+    createdAt: Date.now(),
+    runId: run.id,
+    model: settings.model
+  };
+  state.deps.events.onDraft(draft);
+
+  let buffer = "";
+  let turn: Awaited<ReturnType<typeof streamWithFallback>> | null = null;
+  let lastError: unknown = null;
+  let messages = makeMessages();
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      turn = await streamWithFallback({
+        configs: [
+          {
+            baseUrl: settings.baseUrl,
+            apiKey: settings.apiKey,
+            model: settings.model,
+            temperature: settings.temperature,
+            maxTokens: settings.maxTokens,
+            headers: parseHeaders(settings.extraHeaders)
+          },
+          ...settings.fallbacks.map((fallback) => ({
+            baseUrl: fallback.baseUrl,
+            apiKey: fallback.apiKey || settings.apiKey,
+            model: fallback.model,
+            temperature: settings.temperature,
+            maxTokens: settings.maxTokens,
+            headers: parseHeaders(settings.extraHeaders)
+          }))
+        ],
+        messages,
+        tools: state.mode === "native" ? toOpenAITools(state.mounted) : undefined,
+        signal,
+        onText: (chunk) => {
+          buffer += chunk;
+          state.deps.events.onDelta(draft.id, chunk);
+        },
+        onNotice: (text) => state.deps.events.onNotice(text)
+      });
+      break;
+    } catch (error) {
+      lastError = error;
+      const canFallback =
+        attempt === 0 &&
+        state.mode === "native" &&
+        settings.toolMode === "auto" &&
+        error instanceof ProviderError &&
+        error.looksLikeToolRejection;
+      if (!canFallback) throw error;
+
+      state.mode = "text";
+      TOOL_SUPPORT_CACHE.set(`${settings.baseUrl}::${settings.model}`, false);
+      buffer = "";
+      draft.parts = [{ type: "text", text: "" }];
+      state.deps.events.onDraft(draft);
+      state.deps.events.onNotice("This endpoint rejected native tool calls. Switched to the text protocol for this model.");
+      const rebuilt = (await import("../../context")).trimHistory(await chatStore.messages(chatId), state.contextBudget);
+      const { RunContext } = await import("../../run-context");
+      const { buildTranscript } = await import("../../context");
+      state.context = new RunContext(state.contextBudget);
+      state.context.seed(buildTranscript(rebuilt.messages, state.mode));
+      state.nudge = "";
+      messages = makeMessages();
+    }
+  }
+
+  if (!turn) throw lastError instanceof Error ? lastError : new Error("The model returned nothing.");
+
+  if (turn.usage) {
+    run.promptTokens += turn.usage.prompt;
+    run.completionTokens += turn.usage.completion;
+  } else {
+    run.promptTokens += messages.reduce((sum, m) => sum + estimateTokens(String(m.content ?? "")) + 10, 0);
+    run.completionTokens += estimateTokens(turn.text);
+  }
+
+  const parsed = state.mode === "text" ? parseTextProtocol(turn.text) : { text: turn.text, calls: turn.toolCalls };
+  const storedText = state.mode === "text" ? turn.text : parsed.text;
+  const calls = parsed.calls;
+
+  const parts: Part[] = [];
+  if (storedText.trim()) parts.push({ type: "text", text: storedText });
+  for (const call of calls) {
+    parts.push({
+      type: "tool",
+      callId: call.id,
+      name: call.name,
+      args: call.args,
+      status: "running",
+      approval: "not-required",
+      startedAt: Date.now()
+    });
+  }
+  if (parts.length === 0) parts.push({ type: "text", text: "(the model returned an empty reply)" });
+
+  if (calls.length === 0) {
+    const audit = auditAnswer(storedText, run.id);
+    if (audit.unverified.length > 0) {
+      parts.push({
+        type: "text",
+        text: `Unverified (no matching page evidence this run):\n- ${audit.unverified.join("\n- ")}`
+      });
+    }
+  }
+
+  draft.parts = parts;
+  await chatStore.append(draft);
+  state.deps.events.onMessage(draft);
+  await runStore.save(run);
+  state.deps.events.onRun(run);
+
+  if (calls.length === 0) {
+    run.status = "done";
+    run.endedAt = Date.now();
+    await runStore.save(run);
+    state.deps.events.onRun(run);
+    return null;
+  }
+
+  const partsToRun = toolParts(draft.parts);
+  return {
+    tab,
+    planBlockText,
+    hasPlan,
+    chatPlan,
+    draft,
+    storedText,
+    calls,
+    partsToRun,
+    targetHost: tab ? hostOf(tab.url) : "",
+    lastOutcome: null
+  };
+}
+
+export { describeError };
+export type { ToolPart };

@@ -1,0 +1,254 @@
+// Run one step's tool calls under policy, approval and provenance gates.
+
+import type { ToolPart } from "../../../shared/types";
+import { chatStore, runStore } from "../../../lib/db";
+import { recordAudit } from "../../audit";
+import { checkExfiltration, PAGE_READ_TOOLS, provenanceVerdict, tagPageText } from "../../provenance";
+import { executeTool } from "../../../tools/registry";
+import { requiresApproval } from "../../policy";
+import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
+import { recordEvidenceText } from "../../evidence";
+import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../../lib/vision";
+import { describeError } from "../../../shared/protocol";
+import type { ToolContext } from "../../../tools/defs";
+import { evidenceUrlFor, raceAbort, splitCalls } from "../helpers";
+import type { LoopState, StepData } from "./state";
+
+const NUDGE_EVERY = 8;
+const KNOWLEDGE_TOOLS = new Set(["memory_document", "memory_write", "conversation_search", "skill_learn", "skill_save"]);
+
+export async function executeCalls(state: LoopState, step: StepData): Promise<void> {
+  const { run, settings, signal, chatId } = state;
+  const { draft, tab, partsToRun, targetHost } = step;
+
+  const toolCtx: ToolContext = {
+    rpc: state.deps.rpc,
+    settings,
+    signal,
+    run: { id: run.id, chatId, taskId: run.taskId, source: run.source },
+    toolbox: state.toolbox,
+    host: state.deps.host
+  };
+
+  const sitePolicies = new Map<string, "allow" | "ask" | "block">();
+  const siteHosts = new Map<string, string>();
+  for (const part of partsToRun) {
+    const host = await resolveTargetHost(part.name, part.args, toolCtx, targetHost);
+    const policy = host ? await getPolicyForHost(host) : "allow";
+    siteHosts.set(part.callId, host ?? "");
+    sitePolicies.set(part.callId, policy);
+  }
+
+  const segments = splitCalls(partsToRun, settings, run.source !== "panel", sitePolicies);
+
+  const runPart = async (part: ToolPart): Promise<void> => {
+    if (signal.aborted) throw new Error("Cancelled by the user.");
+
+    const host = siteHosts.get(part.callId) ?? "";
+    const sitePolicy = sitePolicies.get(part.callId) ?? "allow";
+
+    if (sitePolicy === "block") {
+      part.status = "error";
+      part.finishedAt = Date.now();
+      part.outcome = {
+        ok: false,
+        summary: "blocked by site policy",
+        content: `Site policy blocks automation on ${host}. Nothing ran. Change it with the site_policy tool, or tell the user why you need access.`
+      };
+      state.deps.events.onToolUpdate(draft.id, part);
+      await chatStore.update(draft);
+      return;
+    }
+
+    const unattended = run.source !== "panel";
+    const provenance = settings.exfiltrationGuard !== false
+      ? checkExfiltration(run.id, part.name, part.args, host)
+      : null;
+    const verdict = provenanceVerdict(provenance, settings, unattended);
+
+    if (verdict === "deny" && provenance) {
+      part.status = "denied";
+      part.finishedAt = Date.now();
+      part.outcome = {
+        ok: false,
+        summary: "blocked by provenance guard",
+        content: `Blocked: page text from ${provenance.sourceHost} would be sent to ${provenance.targetHost} through ${part.name}. Unattended runs may not move page-derived text off its origin. Ask the user to run this in the panel, or change the plan.`,
+        error: "provenance guard"
+      };
+      state.deps.events.onToolUpdate(draft.id, part);
+      await chatStore.update(draft);
+      return;
+    }
+    if (verdict === "notify" && provenance) {
+      state.deps.events.onNotice(`Provenance guard: ${part.name} sends page text from ${provenance.sourceHost} to ${provenance.targetHost}; allowed by Full autonomy.`);
+    }
+
+    const gate = requiresApproval(part.name, settings, { unattended });
+    const provenanceApproval = verdict === "ask";
+    const needsApproval = gate.required || sitePolicy === "ask" || provenanceApproval;
+    const reason = provenanceApproval && provenance
+      ? `Page text from ${provenance.sourceHost} would be sent to ${provenance.targetHost}`
+      : sitePolicy === "ask" && !gate.required
+        ? `Site policy asks before automation on ${host}`
+        : gate.reason;
+
+    if (needsApproval) {
+      part.approval = "pending";
+      state.deps.events.onToolUpdate(draft.id, part);
+      state.deps.events.onStatus("waiting-approval");
+      const approved = await raceAbort(
+        state.deps.requestApproval({
+          id: part.callId,
+          tool: part.name,
+          args: part.args,
+          reason
+        }),
+        signal
+      );
+      part.approval = approved ? "approved" : "denied";
+      if (!approved) {
+        part.status = "denied";
+        part.finishedAt = Date.now();
+        part.outcome = {
+          ok: false,
+          summary: "denied by user",
+          content: "The user denied this action. Do not retry it. Ask what they would prefer, or continue with a different approach."
+        };
+        state.deps.events.onToolUpdate(draft.id, part);
+        await chatStore.update(draft);
+        return;
+      }
+    }
+
+    const key = `${part.name}:${JSON.stringify(part.args)}`;
+    const seen = (state.repeats.get(key) ?? 0) + 1;
+    state.repeats.set(key, seen);
+    if (seen >= 3) {
+      part.status = "error";
+      part.finishedAt = Date.now();
+      part.outcome = {
+        ok: false,
+        summary: "repeated call",
+        content:
+          "You have issued this exact call three times. It is not producing progress. Change approach, or report what is blocking you instead of retrying."
+      };
+      state.deps.events.onToolUpdate(draft.id, part);
+      await chatStore.update(draft);
+      return;
+    }
+
+    state.deps.events.onStatus("acting");
+    const outcome = await executeTool(part.name, part.args, toolCtx);
+    if (signal.aborted) throw new Error("Cancelled by the user.");
+
+    if (outcome.ok && PAGE_READ_TOOLS.has(part.name)) {
+      tagPageText(run.id, outcome.content ?? "", host);
+      if (outcome.data) {
+        try {
+          tagPageText(run.id, JSON.stringify(outcome.data), host);
+        } catch {
+          /* non-serialisable data is not page text we can tag */
+        }
+      }
+      recordEvidenceText(run.id, {
+        sourceUrl: evidenceUrlFor(host, targetHost, tab?.url),
+        tool: part.name,
+        text: outcome.content ?? ""
+      });
+    }
+
+    const streak = outcome.ok ? 0 : (state.failures.get(part.name) ?? 0) + 1;
+    state.failures.set(part.name, streak);
+    if (!outcome.ok && streak >= 3) {
+      outcome.content = `${outcome.content ?? outcome.summary}\n\n${part.name} has failed ${streak} times in a row. Stop retrying it. Re-observe with page_snapshot, try a different approach, or tell the user what is blocking you.`;
+    }
+    if (!outcome.ok && outcome.retryable === false) {
+      outcome.content = `${outcome.content ?? outcome.summary}\n\nThis failure is not retryable (${part.name}). Do not issue this call again; follow the "Next" guidance above or ask the user how to proceed.`;
+    }
+
+    part.status = outcome.ok ? "ok" : "error";
+    part.outcome = outcome;
+    part.finishedAt = Date.now();
+    run.toolCalls += 1;
+
+    void recordAudit({
+      kind: "tool",
+      name: part.name,
+      detail: outcome.ok ? outcome.summary || "ok" : outcome.error || outcome.summary || "failed",
+      ok: outcome.ok,
+      runId: run.id,
+      chatId
+    }).catch(() => {});
+
+    if (KNOWLEDGE_TOOLS.has(part.name)) state.callsSinceKnowledge = 0;
+    else {
+      state.callsSinceKnowledge += 1;
+      if (settings.knowledgeNudge !== false && state.callsSinceKnowledge >= NUDGE_EVERY && !state.nudge) {
+        state.nudge =
+          "Consolidation reminder: you have made several tool calls without persisting anything. If this run taught you something durable, record it now with memory_document or a site-scoped memory_write; if it was a reusable procedure, learn it with skill_learn.";
+      }
+    }
+
+    if (settings.vision && (part.name === "page_screenshot" || part.name === "page_fullshot")) {
+      const data = outcome.data;
+      if (data && typeof data === "object" && typeof (data as { dataUrl?: unknown }).dataUrl === "string") {
+        const dataUrl = (data as { dataUrl: string }).dataUrl;
+        const plan = planVisionImage(dataUrl);
+        if (plan.kind === "send") {
+          state.pendingVision = {
+            kind: "send",
+            url: plan.url,
+            detail: plan.detail,
+            costNote: screenshotCostNote(plan, visionBase64Length(dataUrl))
+          };
+        } else {
+          outcome.content = `${outcome.content ?? outcome.summary}\n\n${screenshotCostNote(plan, visionBase64Length(dataUrl))}`;
+        }
+      }
+    }
+
+    state.deps.events.onToolUpdate(draft.id, part);
+    await chatStore.update(draft);
+    await runStore.save(run);
+  };
+
+  for (const segment of segments) {
+    if (signal.aborted) throw new Error("Cancelled by the user.");
+    if (segment.kind === "wave") {
+      const results = await Promise.allSettled(
+        segment.parts.map((part) =>
+          runPart(part).catch((error) => {
+            part.status = "error";
+            part.finishedAt = Date.now();
+            part.outcome = {
+              ok: false,
+              summary: "failed",
+              content: `${part.name} failed: ${describeError(error)}`
+            };
+            return part;
+          })
+        )
+      );
+      void results;
+    } else {
+      await runPart(segment.part);
+    }
+  }
+
+  if (signal.aborted) throw new Error("Cancelled by the user.");
+
+  let lastOutcome: StepData["lastOutcome"] = null;
+  for (let index = partsToRun.length - 1; index >= 0; index -= 1) {
+    const part = partsToRun[index];
+    if (part.status === "ok") {
+      lastOutcome = {
+        tool: part.name,
+        ok: true,
+        summary: part.outcome?.summary ?? "ok",
+        callKey: `${part.name}:${JSON.stringify(part.args)}`
+      };
+      break;
+    }
+  }
+  step.lastOutcome = lastOutcome;
+}

@@ -14,3 +14,20 @@ export function readChatView(): string {
     .map((name) => readFileSync(`src/panel/views/chat/${name}.ts`, "utf8"))
     .join("\n");
 }
+
+/** Every agent runtime source file, joined in one string. */
+export function readAgent(): string {
+  const files = [
+    "src/runtime/agent.ts",
+    "src/runtime/agent/helpers.ts",
+    "src/runtime/agent/session.ts",
+    "src/runtime/agent/types.ts",
+    "src/runtime/agent/loop/index.ts",
+    "src/runtime/agent/loop/state.ts",
+    "src/runtime/agent/loop/seed.ts",
+    "src/runtime/agent/loop/request.ts",
+    "src/runtime/agent/loop/execute.ts",
+    "src/runtime/agent/loop/finish.ts"
+  ];
+  return files.map((file) => readFileSync(file, "utf8")).join("\n");
+}

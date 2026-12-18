@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readAgent } from "./panel-css";
 import { readFileSync } from "node:fs";
 import { cleanGeneratedTitle, fallbackTitle, generateChatTitle, titleMessages, TITLE_MAX_CHARS } from "../runtime/title";
 
@@ -112,7 +113,7 @@ await check("host, agent and store wire auto-titling with a rename lock", () => 
   assert.match(titles, /chat\.titleLocked/, "renamed chats are never overwritten");
   assert.match(titles, /routing\?\.extraction \|\| settings\.model/, "title calls use the extraction model");
   assert.match(titles, /filter\(\(message\) => message\.role === "user"\)\.length !== 1/, "only the first exchange is titled");
-  const agent = readFileSync("src/runtime/agent.ts", "utf8");
+  const agent = readAgent();
   assert.match(agent, /!chat\.titleLocked && chat\.messageCount <= 1/);
   assert.match(agent, /fallbackTitle\(text\)/);
   const store = readFileSync("src/panel/store/actions.ts", "utf8");

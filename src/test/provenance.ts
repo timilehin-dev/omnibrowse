@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readAgent } from "./panel-css";
 import { readFileSync } from "node:fs";
 
 const { tagPageText, clearProvenance, checkExfiltration, provenanceSize, provenanceVerdict } = await import("../runtime/provenance");
@@ -128,7 +129,7 @@ await check("an unknown destination fails closed", () => {
 
 await check("the guard is on by default and wired into agent and sandbox", () => {
   assert.equal(DEFAULT_SETTINGS.exfiltrationGuard, true);
-  const agent = readFileSync("src/runtime/agent.ts", "utf8");
+  const agent = readAgent();
   assert.match(agent, /checkExfiltration\(run\.id/);
   assert.match(agent, /tagPageText\(run\.id/);
   const driver = readFileSync("src/runtime/sandbox/driver.ts", "utf8");
