@@ -1,5 +1,6 @@
 import { downloadBlob } from "../download";
 import type { Artifact } from "../../shared/types";
+import { userArtifacts } from "../../lib/artifacts";
 import type { State } from "../store";
 import { clear, h } from "../dom";
 import { db } from "../../lib/db";
@@ -108,7 +109,7 @@ export class ArtifactsView {
     if (this.loading) return;
     this.loading = true;
     try {
-      const artifacts = await db.all<Artifact>("artifacts");
+      const artifacts = userArtifacts(await db.all<Artifact>("artifacts"));
       artifacts.sort((a, b) => b.createdAt - a.createdAt);
       const nextSignature = artifacts
         .map((artifact) => `${artifact.id}:${artifact.createdAt}:${artifact.size}:${artifact.base64?.length ?? 0}:${artifact.text?.length ?? 0}`)

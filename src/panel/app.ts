@@ -12,6 +12,7 @@ import { Journal } from "./components/journal";
 import { downloadRunReport } from "./report";
 import { downloadDiagnostics } from "./diagnostics";
 import { db } from "../lib/db";
+import { userArtifacts } from "../lib/artifacts";
 import { rpc } from "./rpc";
 import type { Artifact, Memory, SitePolicy, Skill } from "../shared/types";
 
@@ -164,7 +165,7 @@ export class App {
       db.all<Artifact>("artifacts").catch(() => [] as Artifact[]),
       rpc<{ policies: SitePolicy[] }>("site.policy.list").then((r) => r.policies).catch(() => [] as SitePolicy[])
     ]);
-    this.counts = { memories: memories.length, skills: skills.length, artifacts: artifacts.length, policies: policies.length };
+    this.counts = { memories: memories.length, skills: skills.length, artifacts: userArtifacts(artifacts).length, policies: policies.length };
     await Promise.all([this.ledger.refresh(), this.rules.refresh(), this.artifacts.refresh()]);
     this.render(store.get());
   }

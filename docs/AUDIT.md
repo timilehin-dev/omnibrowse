@@ -152,7 +152,7 @@ Confirmed by grep; locations name both copies.
    `num/reqNum/str/reqStr/bool/strList/absoluteUrl`; `background/service-worker.ts:27`
    defines its own `num/str`; tool handlers re-check types by hand. One shared
    `lib/params.ts` can serve all three.
-7. **Tool definition boilerplate.** Every one of the 93 tools repeats
+7. **Tool definition boilerplate.** Every one of the 94 tools repeats
    `group/effects/approval` and the
    `parameters: { type: "object", properties: { ... } }` wrapper. 36 tools in
    `tools/defs.ts` alone share the exact five-line prefix.

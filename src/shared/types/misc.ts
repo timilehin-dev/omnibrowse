@@ -1,5 +1,7 @@
 // Site policies, artifacts and provider profiles.
 
+import type { ToolArtifactKind } from "./core";
+
 /* ------------------------------------------------------------------ */
 /* Policy, artifacts, providers                                        */
 /* ------------------------------------------------------------------ */
@@ -16,11 +18,16 @@ export type Artifact = {
   runId?: string;
   name: string;
   mime: string;
-  kind: "text" | "json" | "image" | "file";
+  kind: ToolArtifactKind;
   size: number;
   text?: string;
   /** Raw bytes for binary documents (docx/xlsx/pdf); decoded on ingestion. */
   base64?: string;
   sourceUrl?: string;
   createdAt: number;
+  /**
+   * Tool-result artifact produced by the runtime. Hidden from Clippings and
+   * from exports; the agent reads it back with `artifact_read`.
+   */
+  internal?: boolean;
 };

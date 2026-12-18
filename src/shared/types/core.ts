@@ -4,6 +4,20 @@ export type ToolEffect = "read" | "write" | "destructive" | "external";
 
 export type ApprovalState = "not-required" | "pending" | "approved" | "denied" | "expired";
 
+export type ToolArtifactKind = "text" | "json" | "image" | "file";
+
+/**
+ * A compact pointer to a tool result whose full body lives in the artifacts
+ * store. The id is content-addressed, so the same result read twice shares one
+ * row. `bytes` is the UTF-8 size of the stored body, not the digest length.
+ */
+export type ToolArtifactRef = {
+  id: string;
+  kind: ToolArtifactKind;
+  bytes: number;
+  digest: string;
+};
+
 export type ToolOutcome = {
   ok: boolean;
   summary: string;
@@ -12,6 +26,8 @@ export type ToolOutcome = {
   error?: string;
   retryable?: boolean;
   ms?: number;
+  /** Set when the full result was moved into the artifacts store. */
+  artifact?: ToolArtifactRef;
 };
 
 export type ToolPart = {

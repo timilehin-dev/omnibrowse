@@ -8,6 +8,7 @@ import { executeTool } from "../../../tools/registry";
 import { requiresApproval } from "../../policy";
 import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
 import { recordEvidenceText } from "../../evidence";
+import { finalizeToolResult } from "../../toolResults";
 import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../../lib/vision";
 import { describeError } from "../../../shared/protocol";
 import type { ToolContext } from "../../../tools/defs";
@@ -206,6 +207,14 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
         }
       }
     }
+
+    // Policy, provenance, evidence and vision have seen the full text; only
+    // now move an oversized body into the artifact store and keep a digest.
+    part.outcome = await finalizeToolResult(outcome, {
+      tool: part.name,
+      runId: run.id,
+      sourceUrl: host ? `https://${host}` : tab?.url
+    });
 
     state.deps.events.onToolUpdate(draft.id, part);
     await chatStore.update(draft);
