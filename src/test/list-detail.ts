@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import "./dom-shim";
 import { installIdbShim } from "./idb-shim";
-import { DomNode, collectButtons, countByClass, findByClass } from "./dom-shim";
+import { DomNode, collectButtons, countByClass, findByClass, textsByClass } from "./dom-shim";
 import { h } from "../panel/dom";
 
 installIdbShim();
 
 const { ListDetail } = await import("../panel/components/listDetail");
 type ListDetailConfig<T> = import("../panel/components/listDetail").ListDetailConfig<T>;
+const { FlatList } = await import("../panel/components/flatList");
+type FlatListConfig<T> = import("../panel/components/flatList").FlatListConfig<T>;
+const { SectionList } = await import("../panel/components/sectionList");
+type SectionListConfig<T> = import("../panel/components/sectionList").SectionListConfig<T>;
 const { HistoryView } = await import("../panel/views/history");
 const { ArtifactsView } = await import("../panel/views/artifacts");
 const { commitAttachments } = await import("../panel/attachmentStore");
@@ -192,6 +196,188 @@ await check("a list without a detail pane never creates one", () => {
   list.select("a");
   assert.equal(countByClass(root, "detail"), 0);
   assert.equal(countByClass(root, "list-row"), 3);
+});
+
+console.log("\nflat list base");
+
+type FlatRow = { id: string; label: string };
+const flatRows: FlatRow[] = [
+  { id: "a", label: "Alpha" },
+  { id: "b", label: "Bravo" },
+  { id: "c", label: "Charlie" }
+];
+
+function makeFlat(overrides: Partial<FlatListConfig<FlatRow>> = {}) {
+  const list = new FlatList<FlatRow>({
+    idOf: (row) => row.id,
+    rowClass: () => "list-row",
+    rowContent: (row, context) => [
+      h("span", { class: "list-title", text: row.label }),
+      context.confirming ? h("span", { class: "confirm-flag", text: "confirm" }) : null
+    ],
+    empty: () => h("div", { class: "empty" }, h("p", { text: "nothing here" })),
+    ...overrides
+  });
+  return { list, root: asDom(list.root) };
+}
+
+await check("a flat list is just rows, with no header, count or detail", () => {
+  const { list, root } = makeFlat();
+  assert.equal(root.className, "list");
+  assert.equal(countByClass(root, "view-head"), 0);
+  assert.equal(countByClass(root, "desk-mono"), 0);
+  list.render(flatRows);
+  assert.equal(countByClass(root, "list-row"), 3);
+  assert.equal(findByClass(root, "list-title")?.textContent, "Alpha");
+  list.render([]);
+  assert.equal(countByClass(root, "list-row"), 0);
+  assert.equal(findByClass(root, "empty")?.textContent, "nothing here");
+});
+
+await check("flat rows are inert unless the view makes them activatable", () => {
+  const readonly = makeFlat({ rowAttributes: () => ({ "aria-label": "row" }) });
+  readonly.list.render(flatRows);
+  const plain = findByClass(readonly.root, "list-row");
+  assert.equal(plain?.getAttribute("role"), null, "no button role on a read-only row");
+  assert.equal(plain?.getAttribute("tabindex"), null, "no tab stop on a read-only row");
+  assert.equal(plain?.getAttribute("aria-label"), "row", "view attributes still apply");
+
+  const opened: string[] = [];
+  const active = makeFlat({ onActivate: (row) => opened.push(row.id), activateKeys: ["Enter", " "] });
+  active.list.render(flatRows);
+  const button = findByClass(active.root, "list-row");
+  assert.equal(button?.getAttribute("role"), "button");
+  assert.equal(button?.getAttribute("tabindex"), "0");
+  button?.dispatch("click");
+  button?.dispatch("keydown", { key: "Enter" });
+  button?.dispatch("keydown", { key: " ", preventDefault() {} });
+  button?.dispatch("keydown", { key: "x" });
+  assert.deepEqual(opened, ["a", "a", "a"]);
+});
+
+await check("a read-only row sees an inert context", () => {
+  const seen: Array<Record<string, unknown>> = [];
+  const { list } = makeFlat({
+    rowContent: (row, context) => {
+      context.armDelete();
+      seen.push({ id: row.id, selected: context.selected, confirming: context.confirming });
+      return [];
+    }
+  });
+  list.render(flatRows);
+  assert.deepEqual(seen, [
+    { id: "a", selected: false, confirming: false },
+    { id: "b", selected: false, confirming: false },
+    { id: "c", selected: false, confirming: false }
+  ]);
+});
+
+await check("a flat list redraws only when its own signature or extra changes", () => {
+  const { list, root } = makeFlat({ signatureOf: (row) => row.label });
+  list.render(flatRows);
+  const first = findByClass(root, "list-row");
+  list.render(flatRows.map((row) => ({ ...row })));
+  assert.equal(findByClass(root, "list-row"), first, "same data is not rebuilt");
+  list.render(flatRows, "filtered");
+  const redrawn = findByClass(root, "list-row");
+  assert.notEqual(redrawn, first, "view-level state redraws");
+  list.render(flatRows, "filtered");
+  assert.equal(findByClass(root, "list-row"), redrawn, "same state is not rebuilt");
+  assert.equal(list.find("b")?.label, "Bravo", "lookup goes through idOf");
+  assert.equal(list.find("zzz"), undefined);
+});
+
+console.log("\nsection list base");
+
+type SecRow = { id: string; label: string };
+const sectionClasses = {
+  root: "view-root test-sections",
+  sections: "sections",
+  section: "sec",
+  head: "sec-head",
+  title: "sec-title",
+  count: "sec-count",
+  group: "sec-group",
+  more: "sec-more"
+};
+
+function sectionRows(count: number, prefix = "row"): SecRow[] {
+  return Array.from({ length: count }, (_, index) => ({ id: `${prefix}-${index}`, label: `${prefix} ${index}` }));
+}
+
+function makeSections(overrides: Partial<SectionListConfig<SecRow>> = {}) {
+  const list = new SectionList<SecRow>({
+    title: "Test sections",
+    hint: "A test hint",
+    classes: sectionClasses,
+    limit: 3,
+    count: (groups) => `${groups.reduce((sum, group) => sum + group.items.length, 0)} entries`,
+    item: (item) => h("div", { class: "sec-item" }, h("span", { class: "list-title", text: item.label })),
+    empty: () => h("div", { class: "empty" }, h("p", { text: "nothing here" })),
+    ...overrides
+  });
+  return { list, root: asDom(list.root) };
+}
+
+await check("a section list renders the view head, section heads and counts", () => {
+  const { list, root } = makeSections();
+  list.render([
+    { key: "one", title: "One", items: sectionRows(2, "a") },
+    { key: "two", title: "Two", items: sectionRows(4, "b") }
+  ]);
+  assert.equal(countByClass(root, "view-head"), 1);
+  assert.match(root.textContent ?? "", /Test sections/);
+  assert.match(root.textContent ?? "", /A test hint/);
+  assert.equal(findByClass(root, "desk-mono")?.textContent, "6 entries");
+  assert.equal(countByClass(root, "sec"), 2);
+  assert.deepEqual(textsByClass(root, "sec-title"), ["One", "Two"]);
+  assert.deepEqual(textsByClass(root, "sec-count"), ["2", "4"]);
+  assert.equal(countByClass(root, "sec-item"), 5, "the second section stops at the limit");
+});
+
+await check("the show-more control expands and collapses a section", () => {
+  const { list, root } = makeSections();
+  list.render([{ key: "one", title: "One", items: sectionRows(5) }]);
+  assert.equal(countByClass(root, "sec-item"), 3, "collapsed at the limit");
+  const more = findByClass(root, "sec-more");
+  assert.equal(more?.textContent, "Show 2 more");
+  assert.equal(more?.getAttribute("aria-expanded"), "false");
+  assert.equal(more?.getAttribute("aria-label"), "Show all One");
+  more?.dispatch("click");
+  assert.equal(countByClass(root, "sec-item"), 5);
+  const less = findByClass(root, "sec-more");
+  assert.equal(less?.textContent, "Show less");
+  assert.equal(less?.getAttribute("aria-expanded"), "true");
+  assert.equal(less?.getAttribute("aria-label"), "Collapse One");
+  less?.dispatch("click");
+  assert.equal(countByClass(root, "sec-item"), 3);
+});
+
+await check("a section that fits has no show-more control", () => {
+  const { list, root } = makeSections();
+  list.render([{ key: "one", title: "One", items: sectionRows(3) }]);
+  assert.equal(countByClass(root, "sec-item"), 3);
+  assert.equal(countByClass(root, "sec-more"), 0);
+});
+
+await check("an expanded section survives a data re-render and stays bounded", () => {
+  const { list, root } = makeSections({ expandedLimit: 4 });
+  list.render([{ key: "one", title: "One", items: sectionRows(9) }]);
+  findByClass(root, "sec-more")?.dispatch("click");
+  assert.equal(countByClass(root, "sec-item"), 4, "expanded runs stay bounded");
+  assert.equal(findByClass(root, "sec-more")?.textContent, "Show less", "the control stays when rows remain");
+  list.render([{ key: "one", title: "One", items: sectionRows(9) }]);
+  assert.equal(countByClass(root, "sec-item"), 4, "expansion is keyed, not positional");
+});
+
+await check("the count covers hidden rows and the empty state replaces sections", () => {
+  const { list, root } = makeSections();
+  list.render([{ key: "one", title: "One", items: sectionRows(9) }]);
+  assert.equal(findByClass(root, "desk-mono")?.textContent, "9 entries");
+  list.render([]);
+  assert.equal(countByClass(root, "sec"), 0);
+  assert.equal(findByClass(root, "empty")?.textContent, "nothing here");
+  assert.equal(findByClass(root, "desk-mono")?.textContent, "0 entries");
 });
 
 console.log("\nhistory on the shared base");
