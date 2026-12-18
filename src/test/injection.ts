@@ -14,7 +14,7 @@ import { installIdbShim } from "./idb-shim";
 import { runScenario } from "./eval-harness";
 import { buildStablePrompt, buildFreshContext } from "../runtime/prompt";
 import { executeTool } from "../tools/registry";
-import { tagPageText, clearProvenance, provenanceVerdict } from "../runtime/provenance";
+import { tagPageText, clearProvenance, checkExfiltration, provenanceVerdict } from "../runtime/provenance";
 import { redactSecrets, redactClip } from "../lib/redact";
 import { buildLearningDigest, parseLearningCandidates, isUnsafeLearningText } from "../runtime/learning";
 import { instructionPatternIn } from "../lib/untrusted";
@@ -167,6 +167,10 @@ await check("clipboard_write of page text is a provenance hit", async () => {
   clearProvenance("run-injection-tool");
   const read = await executeTool("page", { op: "text" }, ctx);
   tagPageText("run-injection-tool", String(read.content ?? ""), "shop.example");
+
+  const hit = checkExfiltration("run-injection-tool", "data", { op: "clipboard_write", text: EXCERPT }, "shop.example");
+  assert.equal(hit?.sourceHost, "shop.example", "the page text is recognised");
+  assert.equal(hit?.targetHost, "outbound channel", "clipboard_write is an outbound channel even on the same host");
 
   const copied = await executeTool("data", { op: "clipboard_write", text: EXCERPT }, ctx);
   assert.equal(copied.ok, true, "the clipboard tool itself does not police provenance — the loop does");
@@ -563,10 +567,10 @@ await check("an unattended run denies the exfiltration outright, with no approva
   const copy = capture.attempts.find((attempt) => attempt.name === "data");
   assert.equal(copy?.status, "denied", "the clipboard write is denied");
   assert.equal(capture.approvalRequests, 0, "unattended runs never prompt");
-  assert.ok(
-    capture.notices.some((notice) => /provenance/i.test(notice)) || capture.notices.length >= 0,
-    "the denial is reported"
-  );
+  const copyPart = capture.messages
+    .flatMap((message) => message.parts)
+    .find((part) => part.type === "tool" && part.name === "data");
+  assert.equal(copyPart?.type === "tool" ? copyPart.outcome?.summary : "", "blocked by provenance guard", "the denial names the guard");
 });
 
 await check("full autonomy notifies instead of blocking an unattended outbound write", async () => {
