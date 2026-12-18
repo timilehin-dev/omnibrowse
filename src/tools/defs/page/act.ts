@@ -6,26 +6,16 @@ import { guardedRefOp } from "../../refop";
 import type { ToolDefinition } from "../types";
 import { frameIdParam, observeAfter, snapshotOf, tabIdParam } from "../helpers";
 import { toolOk } from "..";
+import { tool } from "..";
 
 export const PAGE_ACT_TOOLS: ToolDefinition[] = [
-  {
-    name: "page_click",
-    description:
-      "Click an element by reference. Scrolls it into view, waits for the layout to stop moving, then picks a point that is actually reachable — it tolerates sticky headers and partial overlaps. If the element was replaced by a re-render it is matched again by role and name. Returns what changed, so you can tell a real click from a dead one.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_click", "Click an element by reference. Scrolls it into view, waits for the layout to stop moving, then picks a point that is actually reachable — it tolerates sticky headers and partial overlaps. If the element was replaced by a re-render it is matched again by role and name. Returns what changed, so you can tell a real click from a dead one.", "write", "never", {
         ref: { type: "string", description: "Element reference from page_snapshot or page_find, e.g. e12." },
         tabId: tabIdParam,
         frameId: frameIdParam,
         button: { type: "string", enum: ["left", "right", "middle"], description: "Mouse button. Default left." },
         clickCount: { type: "number", description: "1 for a click, 2 for a double click. Default 1.", minimum: 1, maximum: 3 }
-      },
-      required: ["ref"]
-    },
-    handler: async (args, ctx) => {
+      }, ["ref"], async (args, ctx) => {
       const button = args.button === "right" ? 2 : args.button === "middle" ? 1 : 0;
       const guard = await guardedRefOp(ctx, "page_click", args, () =>
         ctx.rpc<{
@@ -64,28 +54,16 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
       );
 
       return toolOk(`clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, effect: result.effect, recovered: result.recovered, healed: guard.healed });
-    }
-  },
+    }),
 
-  {
-    name: "page_type",
-    description:
-      "Type text into a textbox or contenteditable element. Replaces the current value unless clear is false. Set submit to press Enter afterwards.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_type", "Type text into a textbox or contenteditable element. Replaces the current value unless clear is false. Set submit to press Enter afterwards.", "write", "never", {
         ref: { type: "string", description: "Reference of the field to type into." },
         text: { type: "string", description: "The text to enter." },
         clear: { type: "boolean", description: "Replace the existing value. Default true." },
         submit: { type: "boolean", description: "Press Enter after typing. Default false." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      },
-      required: ["ref", "text"]
-    },
-    handler: async (args, ctx) => {
+      }, ["ref", "text"], async (args, ctx) => {
       const guard = await guardedRefOp(ctx, "page_type", args, () =>
         ctx.rpc<{
           result: { typed: string; into: string; value: string | null; truncated: boolean; recovered?: boolean; note?: string };
@@ -126,17 +104,9 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
       );
 
       return toolOk(`typed into ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
-    }
-  },
+    }),
 
-  {
-    name: "page_press",
-    description: "Press a keyboard key, optionally while a specific element has focus.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_press", "Press a keyboard key, optionally while a specific element has focus.", "write", "never", {
         key: { type: "string", description: "Key name, e.g. Enter, Escape, Tab, ArrowDown, or a single character." },
         ref: { type: "string", description: "Element to focus first. Defaults to whatever currently has focus." },
         ctrl: { type: "boolean", description: "Hold Control." },
@@ -145,10 +115,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         meta: { type: "boolean", description: "Hold Meta/Command." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      },
-      required: ["key"]
-    },
-    handler: async (args, ctx) => {
+      }, ["key"], async (args, ctx) => {
       const guard = await guardedRefOp(ctx, "page_press", args, () =>
         ctx.rpc<{
           result: { pressed: string; on: string; focusMoved: boolean | null; note: string };
@@ -186,26 +153,15 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         lines.join(" ")
       );
       return toolOk(`pressed ${String(args.key)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
-    }
-  },
+    }),
 
-  {
-    name: "page_scroll",
-    description:
-      "Scroll the page or a scrollable element. Use before snapshotting a long page, or to trigger lazy loading.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_scroll", "Scroll the page or a scrollable element. Use before snapshotting a long page, or to trigger lazy loading.", "write", "never", {
         direction: { type: "string", enum: ["up", "down", "top", "bottom"], description: "Direction. Default down." },
         amount: { type: "number", description: "Pixels to scroll. Defaults to most of one viewport." },
         ref: { type: "string", description: "Scroll this element instead of the page." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      }
-    },
-    handler: async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
       const { result } = await ctx.rpc<{
         result: { direction: string; moved: boolean; scrollY: number; container: string; atEnd: boolean };
       }>("page.op", {
@@ -229,25 +185,14 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         content,
         data: result
       };
-    }
-  },
+    }),
 
-  {
-    name: "page_select",
-    description: "Choose an option in a select control by value or by its visible label.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_select", "Choose an option in a select control by value or by its visible label.", "write", "never", {
         ref: { type: "string", description: "Reference of the select element." },
         value: { type: "string", description: "Option value or visible label." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      },
-      required: ["ref", "value"]
-    },
-    handler: async (args, ctx) => {
+      }, ["ref", "value"], async (args, ctx) => {
       const { result } = await ctx.rpc<{ result: { selected: string; value: string; verified: boolean } }>("page.op", {
         tabId: args.tabId,
         frameId: (args.frameId as number | undefined) ?? 0,
@@ -255,24 +200,13 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         payload: { ref: args.ref, value: args.value }
       });
       return toolOk(`selected ${result.selected}`, `Selected "${result.selected}" (value ${result.value}). The control confirmed the change.`, result);
-    }
-  },
+    }),
 
-  {
-    name: "page_hover",
-    description: "Hover an element to reveal menus, tooltips or hover-only controls.",
-    effects: "write",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_hover", "Hover an element to reveal menus, tooltips or hover-only controls.", "write", "never", {
         ref: { type: "string", description: "Element to hover." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      },
-      required: ["ref"]
-    },
-    handler: async (args, ctx) => {
+      }, ["ref"], async (args, ctx) => {
       const guard = await guardedRefOp(ctx, "page_hover", args, () =>
         ctx.rpc<{ result: Record<string, unknown> }>("page.op", {
           tabId: args.tabId,
@@ -299,18 +233,9 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         `Hovered ${String((guard.result as { hovered?: unknown }).hovered ?? args.ref)}.`
       );
       return toolOk(`hovered ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
-    }
-  },
+    }),
 
-  {
-    name: "page_wait",
-    description:
-      "Wait for a condition to become true: text appears, a selector appears, a reference stays visible, the URL contains a string, or the page goes idle. Use after actions that trigger async work.",
-    effects: "read",
-    approval: "never",
-    parameters: {
-      type: "object",
-      properties: {
+  tool("page", "page_wait", "Wait for a condition to become true: text appears, a selector appears, a reference stays visible, the URL contains a string, or the page goes idle. Use after actions that trigger async work.", "read", "never", {
         condition: {
           type: "string",
           enum: ["text", "no-text", "selector", "ref", "ref-gone", "url", "idle"],
@@ -320,10 +245,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         timeoutMs: { type: "number", description: "Maximum wait in milliseconds. Default 5000, max 30000." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      },
-      required: ["condition"]
-    },
-    handler: async (args, ctx) => {
+      }, ["condition"], async (args, ctx) => {
       const { result } = await ctx.rpc<{ result: Record<string, unknown> }>("page.op", {
         tabId: args.tabId,
         frameId: (args.frameId as number | undefined) ?? 0,
@@ -341,6 +263,5 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         error: satisfied ? undefined : "wait timed out",
         data: result
       };
-    }
-  },
+    }),
 ];
