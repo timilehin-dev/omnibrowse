@@ -10,13 +10,14 @@ import { streamWithFallback } from "../../../providers/fallback";
 import { parseTextProtocol } from "../../../providers/text-protocol";
 import { toOpenAITools } from "../../../tools/registry";
 import { buildFreshContext, ephemeralNoteLines } from "../../prompt";
-import { planBlock, loadPlan } from "../../planner";
+import { planBlock, loadPlan, nextPending } from "../../planner";
 import { memoryContext } from "../../memory/store";
 import { skillIndex } from "../../skills/store";
 import { hostOf } from "../../../lib/url";
 import { estimateCost, formatCost, spendCap } from "../../../lib/cost";
 import { auditAnswer, evidenceBlock } from "../../evidence";
 import { summaryMessage } from "../../compaction";
+import { clearNote, consumeNote, consumeVision, noteOf, pendingVisionOf, setPlanRef, summaryOf } from "../run-state";
 import { TOOL_SUPPORT_CACHE, newId, toolParts } from "../helpers";
 import type { LoopState, StepData } from "./state";
 
@@ -70,6 +71,11 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
   ]);
   const planBlockText = planBlock(chatPlan);
   const hasPlan = chatPlan !== null && chatPlan.items.length > 0;
+  state.runState = setPlanRef(state.runState, {
+    chatId,
+    itemId: chatPlan ? nextPending(chatPlan)?.id ?? null : null,
+    goal: chatPlan?.goal ?? ""
+  });
 
   const makeMessages = (): OpenAIMessage[] => {
     const stable = state.buildStableHead();
@@ -84,8 +90,9 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
       { role: "system", content: stable },
       { role: "system", content: fresh }
     ];
-    if (state.summary) {
-      out.push({ role: "system", content: summaryMessage(state.summary) });
+    const summary = summaryOf(state.runState);
+    if (summary) {
+      out.push({ role: "system", content: summaryMessage(summary) });
     } else if (state.trimmed.trimmed) {
       out.push({
         role: "system",
@@ -93,38 +100,40 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
       });
     }
     out.push(...state.context.messages());
-    if (state.nudge) {
-      out.push({ role: "system", content: state.nudge });
-      state.nudge = "";
-      state.callsSinceKnowledge = 0;
+    const nudge = noteOf(state.runState, "nudge");
+    if (nudge) {
+      out.push({ role: "system", content: nudge });
+      state.runState = consumeNote(state.runState, "nudge");
     }
-    if (state.progressNote) {
-      out.push({ role: "system", content: state.progressNote });
-      state.progressNote = "";
-      state.stepsSinceProgress = 0;
+    const progress = noteOf(state.runState, "progress");
+    if (progress) {
+      out.push({ role: "system", content: progress });
+      state.runState = consumeNote(state.runState, "progress");
     }
-    if (state.planNote) {
-      out.push({ role: "system", content: state.planNote });
-      state.planNote = "";
-      state.planNudged = true;
+    const planNote = noteOf(state.runState, "plan");
+    if (planNote) {
+      out.push({ role: "system", content: planNote });
+      state.runState = consumeNote(state.runState, "plan");
     }
-    out.push(...ephemeralNoteLines({ evidence: evidenceBlock(run.id), drift: state.driftNote, budget: state.budgetNote }));
-    if (state.driftNote) {
-      state.driftNote = "";
-      state.stepsSinceDrift = 0;
+    const driftNote = noteOf(state.runState, "drift");
+    const budgetNote = noteOf(state.runState, "budget");
+    out.push(...ephemeralNoteLines({ evidence: evidenceBlock(run.id), drift: driftNote, budget: budgetNote }));
+    if (driftNote) {
+      state.runState = consumeNote(state.runState, "drift");
     }
-    if (state.budgetNote) {
-      state.budgetNote = "";
+    if (budgetNote) {
+      state.runState = consumeNote(state.runState, "budget");
     }
-    if (state.pendingVision) {
+    const vision = pendingVisionOf(state.runState);
+    if (vision) {
       out.push({
         role: "user",
         content: [
-          { type: "text", text: `Screenshot of the current tab — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas). ${state.pendingVision.costNote}` },
-          { type: "image_url", image_url: { url: state.pendingVision.url, detail: state.pendingVision.detail } }
+          { type: "text", text: `Screenshot of the current tab — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas). ${vision.costNote}` },
+          { type: "image_url", image_url: { url: vision.url, detail: vision.detail } }
         ]
       });
-      state.pendingVision = null;
+      state.runState = consumeVision(state.runState);
     }
     return out;
   };
@@ -198,7 +207,7 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
       const { buildTranscript } = await import("../../context");
       state.context = new RunContext(state.contextBudget);
       state.context.seed(buildTranscript(rebuilt.messages, state.mode));
-      state.nudge = "";
+      state.runState = clearNote(state.runState, "nudge");
       messages = makeMessages();
     }
   }

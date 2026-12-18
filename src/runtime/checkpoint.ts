@@ -1,6 +1,7 @@
 import { clipValue as clip } from "../lib/clip";
 import { db } from "../lib/db";
 import { redactClip } from "../lib/redact";
+import { restoreRunState, serializeRunState, type RunStateSnapshot } from "./agent/run-state";
 
 /**
  * A small, durable checkpoint for an in-flight run.
@@ -19,6 +20,9 @@ import { redactClip } from "../lib/redact";
  * can never hold an API key, a bearer token or full page text.
  */
 
+/** Bump when the persisted shape changes in a way a reader must know about. */
+export const CHECKPOINT_VERSION = 2;
+
 export type ToolOutcomeDigest = {
   tool: string;
   ok: boolean;
@@ -29,6 +33,8 @@ export type ToolOutcomeDigest = {
 };
 
 export type RunCheckpoint = {
+  /** 1 = pre-run-state checkpoints; 2 = includes the serialised run state. */
+  version: number;
   runId: string;
   chatId: string;
   goal: string;
@@ -43,6 +49,8 @@ export type RunCheckpoint = {
   toolCalls: number;
   /** The message seq the wire context was seeded up to. */
   transcriptOffset: number;
+  /** Serialised RunState, or null on legacy checkpoints. */
+  state: RunStateSnapshot | null;
   updatedAt: number;
 };
 
@@ -59,12 +67,26 @@ function isNumber(value: unknown): value is number {
 }
 
 /**
+ * Redact secret-shaped strings anywhere in a serialised state snapshot. The
+ * snapshot shape is nested and may grow, so walk it rather than enumerate.
+ */
+function redactDeep(value: unknown): unknown {
+  if (typeof value === "string") return redactClip(value, 4_000);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, redactDeep(inner)]));
+  }
+  return value;
+}
+
+/**
  * Return a redacted, bounded copy of a checkpoint. Secret-shaped strings are
  * scrubbed and every text field is clipped, so the row is safe to persist and
  * to include in an export.
  */
 export function sanitizeCheckpoint(raw: RunCheckpoint): RunCheckpoint {
   return {
+    version: isNumber(raw.version) ? raw.version : CHECKPOINT_VERSION,
     runId: clip(raw.runId, 64),
     chatId: clip(raw.chatId, 64),
     goal: redactClip(raw.goal, MAX_GOAL),
@@ -82,6 +104,7 @@ export function sanitizeCheckpoint(raw: RunCheckpoint): RunCheckpoint {
     completionTokens: isNumber(raw.completionTokens) ? raw.completionTokens : 0,
     toolCalls: isNumber(raw.toolCalls) ? raw.toolCalls : 0,
     transcriptOffset: isNumber(raw.transcriptOffset) ? raw.transcriptOffset : 0,
+    state: raw.state ? serializeRunState(restoreRunState(redactDeep(raw.state))) : null,
     updatedAt: isNumber(raw.updatedAt) ? raw.updatedAt : Date.now()
   };
 }
@@ -111,6 +134,7 @@ export async function loadCheckpoint(runId: string): Promise<RunCheckpoint | nul
     if (typeof cp.runId !== "string" || cp.runId !== runId) return null;
     if (typeof cp.chatId !== "string" || !cp.chatId) return null;
     return {
+      version: isNumber(cp.version) ? cp.version : 1,
       runId: cp.runId,
       chatId: cp.chatId,
       goal: typeof cp.goal === "string" ? cp.goal : "",
@@ -129,6 +153,7 @@ export async function loadCheckpoint(runId: string): Promise<RunCheckpoint | nul
       completionTokens: isNumber(cp.completionTokens) ? cp.completionTokens : 0,
       toolCalls: isNumber(cp.toolCalls) ? cp.toolCalls : 0,
       transcriptOffset: isNumber(cp.transcriptOffset) ? cp.transcriptOffset : 0,
+      state: cp.state && typeof cp.state === "object" ? serializeRunState(restoreRunState(cp.state)) : null,
       updatedAt: isNumber(cp.updatedAt) ? cp.updatedAt : 0
     };
   } catch {

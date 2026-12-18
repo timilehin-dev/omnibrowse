@@ -12,6 +12,7 @@ import { buildStablePrompt } from "../../prompt";
 import { documentsBlock } from "../../memory/documents";
 import { RunContext } from "../../run-context";
 import { loadCheckpoint } from "../../checkpoint";
+import { restoreRunState, setPlanRef, setSummary } from "../run-state";
 import { textProtocolInstructions } from "../../../providers/text-protocol";
 import type { LoopState } from "./state";
 
@@ -71,11 +72,18 @@ export async function seedLoop(
 
   const documents = await documentsBlock().catch(() => ({ soul: "", memory: "", user: "" }));
 
+  const restored = restoreRunState(checkpoint?.state, { goal: run.goal, chatId });
+  let runState = checkpoint?.planItemId
+    ? setPlanRef(restored, { chatId, itemId: checkpoint.planItemId })
+    : restored;
+  if (summary) runState = setSummary(runState, summary);
+
   const state: LoopState = {
     deps,
     signal,
     chatId,
     run,
+    runState,
     settings,
     mode,
     step: checkpoint ? Math.max(0, Math.floor(checkpoint.step)) : 0,
@@ -87,20 +95,7 @@ export async function seedLoop(
     transcriptOffset,
     trimmed,
     context,
-    summary,
-    callsSinceKnowledge: 0,
-    nudge: "",
-    stepsSinceProgress: 0,
-    progressNote: "",
     driftEvery,
-    stepsSinceDrift: 0,
-    driftStreak: 0,
-    driftNote: "",
-    driftTurns: [],
-    budgetNote: "",
-    planNote: "",
-    planNudged: false,
-    pendingVision: null,
     documents,
     stableHead: null,
     stableHeadKey: "",

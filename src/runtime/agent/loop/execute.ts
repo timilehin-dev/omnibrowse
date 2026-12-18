@@ -13,6 +13,16 @@ import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../.
 import { describeError } from "../../../shared/protocol";
 import type { ToolContext } from "../../../tools/defs";
 import { evidenceUrlFor, raceAbort, splitCalls } from "../helpers";
+import {
+  addArtifactIds,
+  addEvidenceIds,
+  countersOf,
+  incrCounter,
+  noteOf,
+  setCounter,
+  setNote,
+  setPendingVision
+} from "../run-state";
 import type { LoopState, StepData } from "./state";
 
 const NUDGE_EVERY = 8;
@@ -151,11 +161,14 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
           /* non-serialisable data is not page text we can tag */
         }
       }
-      recordEvidenceText(run.id, {
+      const evidence = recordEvidenceText(run.id, {
         sourceUrl: evidenceUrlFor(host, targetHost, tab?.url),
         tool: part.name,
         text: outcome.content ?? ""
       });
+      if (evidence.length > 0) {
+        state.runState = addEvidenceIds(state.runState, evidence.map((record) => record.id));
+      }
     }
 
     const streak = outcome.ok ? 0 : (state.failures.get(part.name) ?? 0) + 1;
@@ -181,12 +194,20 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       chatId
     }).catch(() => {});
 
-    if (KNOWLEDGE_TOOLS.has(part.name)) state.callsSinceKnowledge = 0;
-    else {
-      state.callsSinceKnowledge += 1;
-      if (settings.knowledgeNudge !== false && state.callsSinceKnowledge >= NUDGE_EVERY && !state.nudge) {
-        state.nudge =
-          "Consolidation reminder: you have made several tool calls without persisting anything. If this run taught you something durable, record it now with memory_document or a site-scoped memory_write; if it was a reusable procedure, learn it with skill_learn.";
+    if (KNOWLEDGE_TOOLS.has(part.name)) {
+      state.runState = setCounter(state.runState, "callsSinceKnowledge", 0);
+    } else {
+      state.runState = incrCounter(state.runState, "callsSinceKnowledge");
+      if (
+        settings.knowledgeNudge !== false &&
+        countersOf(state.runState).callsSinceKnowledge >= NUDGE_EVERY &&
+        !noteOf(state.runState, "nudge")
+      ) {
+        state.runState = setNote(
+          state.runState,
+          "nudge",
+          "Consolidation reminder: you have made several tool calls without persisting anything. If this run taught you something durable, record it now with memory_document or a site-scoped memory_write; if it was a reusable procedure, learn it with skill_learn."
+        );
       }
     }
 
@@ -196,12 +217,12 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
         const dataUrl = (data as { dataUrl: string }).dataUrl;
         const plan = planVisionImage(dataUrl);
         if (plan.kind === "send") {
-          state.pendingVision = {
+          state.runState = setPendingVision(state.runState, {
             kind: "send",
             url: plan.url,
             detail: plan.detail,
             costNote: screenshotCostNote(plan, visionBase64Length(dataUrl))
-          };
+          });
         } else {
           outcome.content = `${outcome.content ?? outcome.summary}\n\n${screenshotCostNote(plan, visionBase64Length(dataUrl))}`;
         }
@@ -215,6 +236,9 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       runId: run.id,
       sourceUrl: host ? `https://${host}` : tab?.url
     });
+    if (part.outcome.artifact?.id) {
+      state.runState = addArtifactIds(state.runState, [part.outcome.artifact.id]);
+    }
 
     state.deps.events.onToolUpdate(draft.id, part);
     await chatStore.update(draft);

@@ -6,8 +6,20 @@ import {
   clearCheckpoint,
   sanitizeCheckpoint,
   digestOf,
+  CHECKPOINT_VERSION,
   type RunCheckpoint
 } from "../runtime/checkpoint";
+import {
+  addEvidenceIds,
+  createRunState,
+  incrCounter,
+  recordAction,
+  serializeRunState,
+  setNote,
+  setPendingVision,
+  setPlanRef,
+  setSummary
+} from "../runtime/agent/run-state";
 
 installIdbShim();
 
@@ -26,6 +38,7 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
 
 function sample(): RunCheckpoint {
   return {
+    version: CHECKPOINT_VERSION,
     runId: "run-1",
     chatId: "chat-1",
     goal: "compare two carts",
@@ -36,6 +49,7 @@ function sample(): RunCheckpoint {
     completionTokens: 40,
     toolCalls: 5,
     transcriptOffset: 0,
+    state: null,
     updatedAt: 0
   };
 }
@@ -54,6 +68,68 @@ await check("saveCheckpoint / loadCheckpoint round-trip under the run key", asyn
   assert.equal(await loadCheckpoint("run-other"), null);
   await clearCheckpoint("run-1");
   assert.equal(await loadCheckpoint("run-1"), null);
+});
+
+await check("a checkpoint round-trips the durable run state and drops ephemeral notes", async () => {
+  const base = createRunState({ goal: "compare two carts", chatId: "chat-1" });
+  let state = incrCounter(base, "stepsSinceDrift", 3);
+  state = setPlanRef(state, { chatId: "chat-1", itemId: "s2", goal: "compare two carts" });
+  state = setSummary(state, "opened both carts");
+  state = addEvidenceIds(state, ["ev-1", "ev-2"]);
+  state = recordAction(state, { step: 2, at: 10, text: "opened cart A", tools: ["page_snapshot"], outcome: "ok" });
+  state = setNote(state, "drift", "must not persist");
+  state = setPendingVision(state, { kind: "send", url: "data:image/png;base64,x", detail: "auto", costNote: "cost" });
+
+  await saveCheckpoint({ ...sample(), state: serializeRunState(state) });
+  const loaded = await loadCheckpoint("run-1");
+  assert.ok(loaded?.state, "the state snapshot survives");
+  assert.equal(loaded!.state!.goal, "compare two carts");
+  assert.equal(loaded!.state!.plan.itemId, "s2");
+  assert.equal(loaded!.state!.counters.stepsSinceDrift, 3);
+  assert.deepEqual(loaded!.state!.evidenceIds, ["ev-1", "ev-2"]);
+  assert.equal(loaded!.state!.summary, "opened both carts");
+  assert.equal(loaded!.state!.recentActions[0]?.tools?.[0], "page_snapshot");
+  assert.equal("notes" in loaded!.state!, false, "ephemeral notes are not persisted");
+  assert.equal("pendingVision" in loaded!.state!, false, "pending vision is not persisted");
+});
+
+await check("a legacy checkpoint without version or state still loads and resumes", async () => {
+  const { db } = await import("../lib/db");
+  const { version: _version, state: _state, ...legacy } = sample();
+  await db.put("kv", { key: "checkpoint:run-legacy", value: { ...legacy, runId: "run-legacy" } });
+  const loaded = await loadCheckpoint("run-legacy");
+  assert.ok(loaded, "the old row is readable");
+  assert.equal(loaded!.version, 1, "an unversioned checkpoint reads as v1");
+  assert.equal(loaded!.state, null, "a legacy checkpoint has no state snapshot");
+  assert.equal(loaded!.planItemId, "s3", "the legacy plan item still resumes");
+});
+
+await check("sanitizeCheckpoint strips ephemeral state and redacts state secrets", () => {
+  const base = createRunState({ goal: "g", chatId: "chat-1" });
+  const withSecret = {
+    ...base,
+    facts: [{ id: "f1", text: "the key is sk-abcdef0123456789abcdef", at: 1 }],
+    notes: { nudge: "private nudge", progress: "", drift: "", budget: "", plan: "" },
+    pendingVision: { kind: "send", url: "data:image/png;base64,x", detail: "auto", costNote: "cost" }
+  };
+  const clean = sanitizeCheckpoint({ ...sample(), state: withSecret as unknown as RunCheckpoint["state"] });
+  assert.ok(clean.state, "the state is kept");
+  assert.equal("notes" in clean.state!, false, "notes are dropped on save");
+  assert.equal("pendingVision" in clean.state!, false, "vision is dropped on save");
+  assert.ok(!clean.state!.facts[0]!.text.includes("sk-abcdef"), "secrets in state are redacted");
+});
+
+await check("loadCheckpoint tolerates a malformed state snapshot without throwing", async () => {
+  const { db } = await import("../lib/db");
+  await db.put("kv", {
+    key: "checkpoint:run-bad-state",
+    value: { ...sample(), runId: "run-bad-state", state: { facts: "nope", counters: 7, plan: "bad" } }
+  });
+  const loaded = await loadCheckpoint("run-bad-state");
+  assert.ok(loaded, "the checkpoint still loads");
+  assert.ok(loaded!.state, "a default state is rebuilt");
+  assert.deepEqual(loaded!.state!.facts, []);
+  assert.equal(loaded!.state!.counters.stepsSinceDrift, 0);
 });
 
 await check("the runId key must match, so an orphan row is ignored", async () => {
