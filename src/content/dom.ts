@@ -38,7 +38,7 @@ export function deepElementFromPoint(x: number, y: number): Element | null {
   return hit;
 }
 
-const DISABLEABLE = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "OPTION", "OPTGROUP"]);
+const DISABLEABLE = new Set("BUTTON INPUT SELECT TEXTAREA OPTION OPTGROUP".split(" "));
 
 export function isDisabled(el: Element): boolean {
   if (DISABLEABLE.has(el.tagName) && (el as HTMLInputElement).disabled) return true;

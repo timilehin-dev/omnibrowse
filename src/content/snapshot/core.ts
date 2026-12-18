@@ -3,75 +3,13 @@
 import { collapseWhitespace } from "../../lib/text";
 import { isVisible, walkDeep } from "../dom";
 
-export const SKIP_TAGS = new Set([
-  "SCRIPT",
-  "STYLE",
-  "NOSCRIPT",
-  "TEMPLATE",
-  "HEAD",
-  "META",
-  "LINK",
-  "TITLE",
-  "SVG",
-  "PATH",
-  "G",
-  "DEFS",
-  "CLIPPATH",
-  "USE",
-  "SYMBOL",
-  "CANVAS",
-  "BR",
-  "WBR"
-]);
+export const SKIP_TAGS = new Set("SCRIPT STYLE NOSCRIPT TEMPLATE HEAD META LINK TITLE SVG PATH G DEFS CLIPPATH USE SYMBOL CANVAS BR WBR".split(" "));
 
-export const SEMANTIC_ROLES = new Set([
-  "heading",
-  "list",
-  "listitem",
-  "table",
-  "row",
-  "cell",
-  "form",
-  "navigation",
-  "main",
-  "banner",
-  "contentinfo",
-  "complementary",
-  "article",
-  "region",
-  "dialog",
-  "alert",
-  "status",
-  "tabpanel",
-  "menu",
-  "menubar",
-  "toolbar",
-  "tree",
-  "grid",
-  "figure"
-]);
+export const SEMANTIC_ROLES = new Set("heading list listitem table row cell form navigation main banner contentinfo complementary article region dialog alert status tabpanel menu menubar toolbar tree grid figure".split(" "));
 
-export const LEAF_CONTROLS = new Set(["input", "select", "textarea", "file", "slider", "spinbutton", "listbox"]);
+export const LEAF_CONTROLS = new Set("input select textarea file slider spinbutton listbox".split(" "));
 
-export const INTERACTIVE_ROLES = new Set([
-  "button",
-  "link",
-  "checkbox",
-  "radio",
-  "tab",
-  "menuitem",
-  "menuitemcheckbox",
-  "menuitemradio",
-  "option",
-  "switch",
-  "textbox",
-  "searchbox",
-  "combobox",
-  "slider",
-  "spinbutton",
-  "treeitem",
-  "file"
-]);
+export const INTERACTIVE_ROLES = new Set("button link checkbox radio tab menuitem menuitemcheckbox menuitemradio option switch textbox searchbox combobox slider spinbutton treeitem file".split(" "));
 
 const MAX_REFS = 4000;
 

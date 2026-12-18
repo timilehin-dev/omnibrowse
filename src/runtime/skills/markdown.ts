@@ -14,26 +14,7 @@ export type ParsedSkill = {
   fallbackForToolsets: string[];
 };
 
-const KEY_STOPWORDS = new Set([
-  "the",
-  "and",
-  "for",
-  "with",
-  "that",
-  "this",
-  "from",
-  "your",
-  "you",
-  "use",
-  "using",
-  "used",
-  "how",
-  "can",
-  "all",
-  "any",
-  "into",
-  "when"
-]);
+const KEY_STOPWORDS = new Set("the and for with that this from your you use using used how can all any into when".split(" "));
 
 export function newId(): string {
   try {

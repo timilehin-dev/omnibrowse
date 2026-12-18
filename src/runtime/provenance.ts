@@ -28,25 +28,10 @@ const MIN_SHINGLE_LENGTH = 30;
 const SHINGLE_WORDS = 7;
 
 /** Tools whose output is page-derived and therefore gets tagged. */
-export const PAGE_READ_TOOLS = new Set([
-  "page_text",
-  "page_snapshot",
-  "page_find",
-  "page_node",
-  "page_attrs",
-  "page_ax",
-  "page_frames",
-  "page_eval"
-]);
+export const PAGE_READ_TOOLS = new Set("page_text page_snapshot page_find page_node page_attrs page_ax page_frames page_eval".split(" "));
 
 /** Channels that leave the page even when their target host looks local. */
-const EXFIL_CHANNELS = new Set([
-  "clipboard_write",
-  "download_start",
-  "data_save",
-  "web_search",
-  "page_upload"
-]);
+const EXFIL_CHANNELS = new Set("clipboard_write download_start data_save web_search page_upload".split(" "));
 
 const runs = new Map<string, Entry[]>();
 
