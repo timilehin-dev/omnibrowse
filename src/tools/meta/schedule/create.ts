@@ -10,7 +10,7 @@ import { tool } from "../../defs";
 import { toolOk, toolFail } from "../../defs";
 
 export const SCHEDULE_CREATE_TOOLS: ToolDefinition[] = [
-  tool("schedule", "schedule_create", "Create a recurring or one-shot run that fires without the user present — a morning briefing, a price check every 2 hours, a reminder. The job keeps its own chat so its transcripts stay inspectable. Use schedule_list to confirm what exists before creating a near-duplicate.", "write", "never", {
+  tool("schedule", "schedule_create", "Create a recurring or one-shot run that fires without the user present — a morning briefing, a price check every 2 hours, a reminder. The job keeps its own chat so its transcripts stay inspectable. Use schedule_list to confirm what exists before creating a near-duplicate.", "external", "always", {
         name: { type: "string", description: "Short label shown in the Jobs view, e.g. \"Morning inbox summary\"." },
         prompt: {
           type: "string",

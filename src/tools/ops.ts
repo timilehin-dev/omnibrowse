@@ -27,7 +27,12 @@ export type OpDomain =
   | "emulation"
   | "history"
   | "documents"
-  | "extract";
+  | "extract"
+  | "memory"
+  | "schedule"
+  | "skill"
+  | "system"
+  | "task";
 
 /**
  * Canonical old-tool -> op map. This is the single source of truth for the
@@ -108,6 +113,55 @@ export const OPS_MAP: Record<OpDomain, Record<string, string>> = {
   },
   extract: {
     structured: "structured_extract"
+  },
+  memory: {
+    search: "memory_search",
+    write: "memory_write",
+    list: "memory_list",
+    delete: "memory_delete",
+    document: "memory_document",
+    conversation_search: "conversation_search"
+  },
+  schedule: {
+    create: "schedule_create",
+    list: "schedule_list",
+    update: "schedule_update",
+    delete: "schedule_delete",
+    run_now: "schedule_run_now",
+    trigger_create: "trigger_create",
+    trigger_list: "trigger_list",
+    trigger_update: "trigger_update",
+    trigger_delete: "trigger_delete",
+    watch_create: "watch_create",
+    watch_list: "watch_list",
+    watch_update: "watch_update",
+    watch_delete: "watch_delete"
+  },
+  skill: {
+    execute_code: "execute_code",
+    save: "skill_save",
+    list: "skill_list",
+    get: "skill_get",
+    run: "skill_run",
+    learn: "skill_learn",
+    import: "skill_import",
+    export: "skill_export",
+    delete: "skill_delete"
+  },
+  system: {
+    audit_search: "audit_search",
+    site_policy: "site_policy",
+    tool_search: "tool_search",
+    toolbox_load: "toolbox_load"
+  },
+  task: {
+    plan: "plan",
+    create: "task_create",
+    status: "task_status",
+    list: "task_list",
+    wait: "task_wait",
+    cancel: "task_cancel",
+    fanout: "task_fanout"
   }
 };
 
@@ -226,8 +280,89 @@ const DOMAIN_META: Record<OpDomain, DomainMeta> = {
     group: "extract",
     description:
       "Extract typed rows from page text or an attached CSV, XLSX or JSON document. Declare fields as {name, type, required?}; pass text with format, or an id/name for an attachment. Returns accepted rows plus explained rejects."
+  },
+  memory: {
+    group: "memory",
+    description:
+      "Search, write and curate long-term memory. Use search before asking something the user may already have told you, write to store a durable preference or site quirk, list to audit what is stored, document to read or update the standing SOUL/MEMORY/USER documents, conversation_search for past chat messages, and delete only when a memory is wrong or the user asked to forget it. Writes persist across sessions.",
+    propertyNotes: {
+      text: "One self-contained statement for write, or the document text for document.",
+      query: "What you are trying to recall, in plain words.",
+      id: "Memory id from write, search or list.",
+      name: "Which standing document: soul, memory or user.",
+      action: "read returns the document; append adds one bullet; replace overwrites it.",
+      kind: "fact (default), preference, entity, episode, or procedure.",
+      scope: "global (default), site:<host> for one site, or project:<name>.",
+      limit: "Maximum results. Defaults differ per op."
+    }
+  },
+  schedule: {
+    group: "schedule",
+    description:
+      "Create and manage unattended automation: cron/interval/one-shot schedules, browser-event triggers and page watches. Check list before creating a duplicate, use create/update/delete for jobs, run_now to fire one immediately, and the trigger_*/watch_* ops for event-driven runs. Mutations start runs with no one watching, so state the instruction fully.",
+    propertyNotes: {
+      id: "Job, trigger or watch id from the matching list op.",
+      name: "Short label shown in the Ledger.",
+      when: "Cron expression, interval (\"every 2h\") or ISO timestamp.",
+      prompt: "A complete, self-contained instruction for the run that fires.",
+      pattern: "URL substring to match. Empty matches every URL.",
+      target: "A CSS selector, or a visible-text pattern, to observe for changes.",
+      cooldownMs: "Minimum gap between fires, 30s to 24h. Default 300000."
+    }
+  },
+  skill: {
+    group: "skill",
+    description:
+      "Manage reusable procedures and the code sandbox. Use list/get to inspect existing skills, save/learn/import to add one, export/delete to copy or remove it, run to resolve a saved skill into steps, and execute_code to combine several tool calls in one sandboxed step. Save tool-level steps, not a transcript.",
+    argAliases: {
+      skill_save: { params: "skillParams" }
+    },
+    propertyNotes: {
+      name: "Skill name or id.",
+      params: "Placeholder values for skill_run or execute_code.",
+      skillParams: "For save: inputs the procedure expects, as { name, description, required } objects.",
+      body: "The procedure as numbered, tool-level steps.",
+      code: "Optional JavaScript for the sandboxed runner.",
+      markdown: "Alternative to structured fields: SKILL.md text with --- frontmatter."
+    }
+  },
+  system: {
+    group: "system",
+    description:
+      "Discover capabilities and govern sites. Use tool_search to find a tool by keyword, toolbox_load to mount a group before using it, audit_search to review the durable action history, and site_policy to list or change which hosts may be automated. finish is a separate tool, not an op here.",
+    propertyNotes: {
+      query: "Keywords to match, e.g. 'cookie', 'download pdf', 'schedule'.",
+      group: "Group to mount, e.g. cdp, network, storage, data, emulation, history.",
+      action: "list shows policies; set or clear changes one host.",
+      host: "Hostname such as github.com. Not needed for list.",
+      policy: "Required for set. block refuses all automation on the host."
+    }
+  },
+  task: {
+    group: "task",
+    description:
+      "Run and inspect detached background work, and keep a resumable plan. Use create for one self-contained side-quest, fanout for 2-8 independent sub-goals, wait/status/list to follow them, cancel to stop one, and plan to record or update the sub-goal checklist with evidence. Child runs cannot see this conversation.",
+    propertyNotes: {
+      goal: "A complete, self-contained instruction for the child run.",
+      goals: "Two to eight complete, independent instructions.",
+      taskId: "Task id returned by create, fanout or list.",
+      wait: "Block until the task finishes (up to the timeout). Default false.",
+      timeoutMs: "How long to wait, in milliseconds. Capped at 120000.",
+      action: "set/add/update/revise/show/clear the plan.",
+      items: "Sub-goals in order, as { text, status?, precondition?, evidence?, blocker? } objects.",
+      evidence: "What you observed that proves the listed items are done."
+    }
   }
 };
+
+/** Derived facade-only argument renames, for tests and docs. */
+export const OP_ARG_ALIASES: Record<string, Record<string, string>> = Object.fromEntries(
+  Object.entries(OPS_MAP).flatMap(([domain, ops]) =>
+    Object.entries(ops)
+      .filter(([, oldName]) => DOMAIN_META[domain as OpDomain].argAliases?.[oldName])
+      .map(([, oldName]) => [oldName, DOMAIN_META[domain as OpDomain].argAliases![oldName]])
+  )
+);
 
 export type OpsLookup = (name: string) => ToolDefinition | undefined;
 

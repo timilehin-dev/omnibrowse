@@ -5,7 +5,7 @@ import { toolOk } from "../defs";
 
 /** Event-driven scheduling: browser events that start a normal agent run. */
 export const TOOLS: ToolDefinition[] = [
-  tool("schedule", "trigger_create", "Start a run automatically when a browser event happens: a navigation to a URL containing a pattern, a bookmark being added, or the browser becoming active after idle. Use it for watch-and-act work that a cron schedule cannot express. Every trigger has a cooldown (default 5 minutes) so a noisy event cannot flood runs.", "write", "never", {
+  tool("schedule", "trigger_create", "Start a run automatically when a browser event happens: a navigation to a URL containing a pattern, a bookmark being added, or the browser becoming active after idle. Use it for watch-and-act work that a cron schedule cannot express. Every trigger has a cooldown (default 5 minutes) so a noisy event cannot flood runs.", "external", "always", {
         name: { type: "string", description: "Short label shown in the Ledger." },
         event: {
           type: "string",
@@ -43,7 +43,7 @@ export const TOOLS: ToolDefinition[] = [
       );
       return toolOk(`${triggers.length} triggers`, lines.join("\n"), { triggers });
     }),
-  tool("schedule", "trigger_update", "Enable or disable a browser-event trigger by id.", "write", "never", {
+  tool("schedule", "trigger_update", "Enable or disable a browser-event trigger by id.", "external", "always", {
         id: { type: "string", description: "Trigger id from trigger_list." },
         enabled: { type: "boolean", description: "true to arm it, false to pause it." }
       }, ["id", "enabled"], async (args) => {

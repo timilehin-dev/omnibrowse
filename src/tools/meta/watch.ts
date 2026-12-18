@@ -16,7 +16,7 @@ import { toolOk } from "../defs";
  * them. Cooldown per watch so a noisy element cannot flood runs.
  */
 export const TOOLS: ToolDefinition[] = [
-  tool("schedule", "watch_create", "Watch a page element and start a run when its text changes. Give a CSS selector (or a visible-text pattern) to observe, optionally a URL substring to restrict which pages it applies to, and a self-contained instruction for the run that fires on a real change. It has a cooldown (default 5 minutes) so a busy element cannot flood runs. Manage it from the Ledger notebook.", "write", "never", {
+  tool("schedule", "watch_create", "Watch a page element and start a run when its text changes. Give a CSS selector (or a visible-text pattern) to observe, optionally a URL substring to restrict which pages it applies to, and a self-contained instruction for the run that fires on a real change. It has a cooldown (default 5 minutes) so a busy element cannot flood runs. Manage it from the Ledger notebook.", "external", "always", {
         name: { type: "string", description: "Short label shown in the Ledger." },
         target: { type: "string", description: "A CSS selector, or a visible-text pattern, to observe for changes." },
         prompt: { type: "string", description: "A complete instruction for the run started when the watched text changes." },
@@ -46,7 +46,7 @@ export const TOOLS: ToolDefinition[] = [
       );
       return toolOk(`${watches.length} watches`, lines.join("\n"), { watches });
     }),
-  tool("schedule", "watch_update", "Enable or disable a page watch by id. A disabled watch never fires.", "write", "never", {
+  tool("schedule", "watch_update", "Enable or disable a page watch by id. A disabled watch never fires.", "external", "always", {
         id: { type: "string", description: "Watch id from watch_list." },
         enabled: { type: "boolean", description: "true to arm it, false to pause it." }
       }, ["id", "enabled"], async (args) => {

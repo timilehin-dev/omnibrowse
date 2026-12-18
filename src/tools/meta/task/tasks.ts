@@ -8,7 +8,7 @@ import { tool } from "../../defs";
 import { toolOk, toolFail } from "../../defs";
 
 export const TASK_TOOLS: ToolDefinition[] = [
-  tool("task", "task_create", "Hand a self-contained goal to a detached background run that works in its own chat while you continue. Use it for long or independent side-quests (research, monitoring, bulk extraction). The goal must stand alone: the child cannot see this conversation.", "write", "never", {
+  tool("task", "task_create", "Hand a self-contained goal to a detached background run that works in its own chat while you continue. Use it for long or independent side-quests (research, monitoring, bulk extraction). The goal must stand alone: the child cannot see this conversation.", "external", "never", {
         goal: {
           type: "string",
           description: "A complete, self-contained instruction. State the site, the outcome, and what to report back."

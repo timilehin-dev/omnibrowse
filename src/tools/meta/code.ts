@@ -12,7 +12,7 @@ import { toolOk, toolFail } from "../defs";
  * human to approve, because nobody is watching a sandbox run.
  */
 export const TOOLS: ToolDefinition[] = [
-  tool("skill", "execute_code", "Run JavaScript in the isolated sandbox to combine several tool calls in one step. Inside, use `call(tool, args)` to call any mounted tool (it resolves with the full outcome: { ok, content, data, error }), `params` for your inputs, `console.log` for output, and `sleep(ms)` to wait. Return a value to get it back. Use it for loops, filters and multi-page pipelines instead of many round trips.", "write", "never", {
+  tool("skill", "execute_code", "Run JavaScript in the isolated sandbox to combine several tool calls in one step. Inside, use `call(tool, args)` to call any mounted tool (it resolves with the full outcome: { ok, content, data, error }), `params` for your inputs, `console.log` for output, and `sleep(ms)` to wait. Return a value to get it back. Use it for loops, filters and multi-page pipelines instead of many round trips.", "destructive", "never", {
         code: {
           type: "string",
           description:
