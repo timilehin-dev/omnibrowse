@@ -220,3 +220,13 @@ export function findByClass(node: DomNode, className: string): DomNode | null {
   }
   return null;
 }
+
+export function allByClass(node: DomNode, className: string): DomNode[] {
+  const found = node.className.split(/\s+/).includes(className) ? [node] : [];
+  for (const child of node.children) found.push(...allByClass(child, className));
+  return found;
+}
+
+export function textsByClass(node: DomNode, className: string): string[] {
+  return allByClass(node, className).map((match) => match.textContent ?? "");
+}
