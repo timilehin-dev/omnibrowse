@@ -7,6 +7,7 @@ import type { RunContext } from "../../run-context";
 import type { Message as ChatMessage } from "../../../shared/types";
 import type { ToolPart } from "../../../shared/types";
 import type { RunState } from "../run-state";
+import type { ToolSelection } from "../../tool-selector";
 
 export type LoopState = {
   deps: AgentDeps;
@@ -21,6 +22,8 @@ export type LoopState = {
   repeats: Map<string, number>;
   failures: Map<string, number>;
   mounted: Set<ToolGroup>;
+  /** What the selector chose at seed time (core groups always included). */
+  toolSelection: ToolSelection;
   toolbox: ToolboxAccess;
   contextBudget: number;
   transcriptOffset: number;

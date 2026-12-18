@@ -244,7 +244,7 @@ export class SettingsView extends SettingsBase {
           h("div", {
             class: "help",
             text:
-              "Optional external constrained classifier. It advises on routing and yes/no gates only — never tool arguments or page content. It receives an allowlisted summary: goal, plan step, recent tool names and outcomes, active host and a progress note. Page text, snapshots, cookies, storage, memories, profile, credentials and tool payloads are never sent. Disabled or empty means every caller uses its local heuristic and no request is made."
+              "Optional external constrained classifier. It advises on routing and yes/no gates only — never tool arguments or page content. When enabled it also proposes the tool family most likely needed for the next step, which decides what is mounted up front; the local lexical ranking still orders the tools inside that family, and every group stays loadable. It receives an allowlisted summary: goal, plan step, recent tool names and outcomes, active host and a progress note. Page text, snapshots, cookies, storage, memories, profile, credentials and tool payloads are never sent. Disabled or empty means every caller uses its local heuristic and no request is made."
           }),
           this.checkField(
             "Enable decision model",
