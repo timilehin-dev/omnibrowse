@@ -1,7 +1,7 @@
 // Small helpers shared by the page and tab tool definitions.
 
 import type { SnapshotNode, ToolEffect, ToolOutcome } from "../../shared/types";
-import { renderSnapshot } from "../../shared/protocol";
+import { renderSnapshot, renderSnapshotLine } from "../../shared/protocol";
 import { displayUrl } from "../../lib/url";
 import { settlePage } from "../settle";
 import type { ToolContext, ToolDefinition, ToolGroup } from "./types";
@@ -60,6 +60,58 @@ export async function waitForComplete(
   return { url, complete: false };
 }
 
+type ObservedSnapshot = { url: string; lines: Map<string, string> };
+
+/**
+ * Last interactive snapshot per tab+frame. This is deliberately module state,
+ * not run state: it is an observation cache used to shrink post-action
+ * transcripts, and losing it only costs one full snapshot.
+ */
+const observedSnapshots = new Map<string, ObservedSnapshot>();
+const OBSERVED_SNAPSHOT_LIMIT = 24;
+
+/** Drop cached observations (tests, and any caller that wants a cold start). */
+export function resetObservedSnapshots(): void {
+  observedSnapshots.clear();
+}
+
+function observationKey(info: Record<string, unknown> | null, tabId: number | undefined, frameId: number): string {
+  const id = typeof info?.id === "number" ? info.id : tabId;
+  return `${id ?? "active"}:${frameId}`;
+}
+
+function rememberSnapshot(key: string, snapshot: ObservedSnapshot): void {
+  observedSnapshots.delete(key);
+  observedSnapshots.set(key, snapshot);
+  while (observedSnapshots.size > OBSERVED_SNAPSHOT_LIMIT) {
+    const oldest = observedSnapshots.keys().next().value;
+    if (oldest === undefined) break;
+    observedSnapshots.delete(oldest);
+  }
+}
+
+type SnapshotDiff = { added: string[]; removed: string[]; changed: string[]; total: number };
+
+/** Identity of a node across observations: a reused ref with a new role/name is a different element. */
+function snapshotNodeKey(node: SnapshotNode): string {
+  return `${node.ref}|${node.role}|${node.name ?? ""}`;
+}
+
+function diffSnapshot(previous: Map<string, string>, current: Map<string, string>): SnapshotDiff {
+  const added: string[] = [];
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const [key, line] of current) {
+    const before = previous.get(key);
+    if (before === undefined) added.push(`+ ${line}`);
+    else if (before !== line) changed.push(`~ ${line}`);
+  }
+  for (const [key, line] of previous) {
+    if (!current.has(key)) removed.push(`- ${line}`);
+  }
+  return { added, removed, changed, total: added.length + removed.length + changed.length };
+}
+
 export async function observeAfter(
   ctx: ToolContext,
   tabId: number | undefined,
@@ -94,11 +146,46 @@ export async function observeAfter(
     };
   }
 
-  const tree = renderSnapshot(snap.nodes, 3200);
+  const url = snap.url || String(info?.url ?? "");
+  const key = observationKey(info, tabId, frameId);
+  const previous = observedSnapshots.get(key);
+  const lines = new Map<string, string>();
+  for (const node of snap.nodes) lines.set(snapshotNodeKey(node), renderSnapshotLine(node));
+  rememberSnapshot(key, { url, lines });
+
+  const fullTree = renderSnapshot(snap.nodes, 3200);
+  const fullLineCount = fullTree ? fullTree.split("\n").length : 0;
   const more = snap.truncated ? `\n(interactive view truncated at ${snap.nodes.length} of ${snap.total} nodes)` : "";
+  const fullHint = "Call page_snapshot for the full tree (all elements, not just interactive).";
+
+  const diff = previous && previous.url === url ? diffSnapshot(previous.lines, lines) : null;
+  let mode: "full" | "diff" | "unchanged" = "full";
+  if (diff) mode = diff.total === 0 ? "unchanged" : diff.total > fullLineCount ? "full" : "diff";
+
+  if (mode === "unchanged") {
+    return {
+      content: `${lead}\n${header}\n\nNo interactive changes since the last observation.\n${fullHint}${quietNote}`,
+      data: { info, nodes: snap.nodes.length, settled: settle.quiet, snapshot: { mode, added: 0, removed: 0, changed: 0 } }
+    };
+  }
+
+  if (mode === "diff" && diff) {
+    const groups = [diff.added.join("\n"), diff.removed.join("\n"), diff.changed.join("\n")].filter(Boolean).join("\n");
+    const summary = `Changes since the last observation (${diff.added.length} added, ${diff.removed.length} removed, ${diff.changed.length} changed):`;
+    return {
+      content: `${lead}\n${header}\n\n${summary}\n${groups}${more}\n${fullHint}${quietNote}`,
+      data: {
+        info,
+        nodes: snap.nodes.length,
+        settled: settle.quiet,
+        snapshot: { mode, added: diff.added.length, removed: diff.removed.length, changed: diff.changed.length }
+      }
+    };
+  }
+
   return {
-    content: `${lead}\n${header}\n\nInteractive elements now:\n${tree || "(none)"}${more}${quietNote}`,
-    data: { info, nodes: snap.nodes.length, settled: settle.quiet }
+    content: `${lead}\n${header}\n\nInteractive elements now:\n${fullTree || "(none)"}${more}\n${fullHint}${quietNote}`,
+    data: { info, nodes: snap.nodes.length, settled: settle.quiet, snapshot: { mode: "full", added: 0, removed: 0, changed: 0 } }
   };
 }
 
