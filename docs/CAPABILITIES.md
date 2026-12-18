@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **49 tools** (model-facing) — ten operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`) plus specialised meta tools. The 94 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **50 tools** (model-facing) — ten operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`) plus specialised meta tools. The 94 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -220,6 +220,7 @@ This is the group that turns a chat panel into an agent.
 | Step budget | Loop guard | ✅ |
 | Cost budget | Token pricing | ✅ |
 | Audit log of every action | Journal | ✅ |
+| Explicit finish contract with observed evidence and confidence | `finish` tool → `FinishReport` on the run, rendered as the final message | ✅ |
 | Circuit breaker for failing schedules | Consecutive-failure limit → auto-pause + notification | ✅ |
 
 ## 14. Operations

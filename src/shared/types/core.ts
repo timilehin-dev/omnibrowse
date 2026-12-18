@@ -1,5 +1,7 @@
 // Core message, run and tool shapes shared by every bundle.
 
+import type { FinishReport } from "./finish";
+
 export type ToolEffect = "read" | "write" | "destructive" | "external";
 
 export type ApprovalState = "not-required" | "pending" | "approved" | "denied" | "expired";
@@ -98,4 +100,6 @@ export type Run = {
   taskId?: string;
   source?: RunSource;
   error?: string;
+  /** Set when the run ended with an explicit finish report. */
+  report?: FinishReport;
 };

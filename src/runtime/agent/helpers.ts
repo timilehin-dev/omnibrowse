@@ -85,7 +85,9 @@ export function splitCalls(
       settings.parallelToolCalls !== false &&
       effects === "read" &&
       gate.required === false &&
-      policy === "allow";
+      policy === "allow" &&
+      // `finish` commits the run, so it must not race sibling calls.
+      part.name !== "finish";
 
     if (parallelizable) {
       wave.push(part);

@@ -17,7 +17,8 @@ import { hostOf } from "../../../lib/url";
 import { estimateCost, formatCost, spendCap } from "../../../lib/cost";
 import { auditAnswer, evidenceBlock } from "../../evidence";
 import { summaryMessage } from "../../compaction";
-import { clearNote, consumeNote, consumeVision, noteOf, pendingVisionOf, setPlanRef, summaryOf } from "../run-state";
+import { clearNote, consumeNote, consumeVision, artifactIdsOf, noteOf, pendingVisionOf, setPlanRef, summaryOf } from "../run-state";
+import { fallbackFinishReport } from "../../finish-report";
 import { TOOL_SUPPORT_CACHE, newId, toolParts } from "../helpers";
 import type { LoopState, StepData } from "./state";
 
@@ -249,6 +250,16 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
         text: `Unverified (no matching page evidence this run):\n- ${audit.unverified.join("\n- ")}`
       });
     }
+    // Compatibility path: a model that answers in prose instead of calling
+    // finish still gets a report, but only a low-confidence one. It is set on
+    // the run, not on `finishReport`, so the loop's "a finish call ended this
+    // run" signal stays truthful.
+    run.report = fallbackFinishReport({
+      text: storedText,
+      audit,
+      runId: run.id,
+      artifactIds: artifactIdsOf(state.runState)
+    });
   }
 
   draft.parts = parts;

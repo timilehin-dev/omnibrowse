@@ -159,7 +159,7 @@ async function main(): Promise<void> {
     const leaked = MODEL_TOOLS.filter((tool) => oldNames.has(tool.name)).map((tool) => tool.name);
     assert.deepEqual(leaked, []);
     for (const domain of DOMAINS) assert.ok(MODEL_TOOLS.some((tool) => tool.name === domain));
-    assert.equal(MODEL_TOOLS.length, 49);
+    assert.equal(MODEL_TOOLS.length, 50);
     assert.equal(catalog(DEFAULT_GROUPS).reduce((sum, entry) => sum + entry.tools.length, 0), MODEL_TOOLS.length);
     const openai = toOpenAITools(DEFAULT_GROUPS).map((tool) => tool.function.name);
     assert.deepEqual(openai.filter((name) => oldNames.has(name)), []);

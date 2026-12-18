@@ -70,7 +70,11 @@ export function textProtocolInstructions(toolIndex: string): string {
     "```",
     "You may emit several calls as a JSON array in one block when they are independent.",
     "After each block you will receive a TOOL RESULT message. Then continue.",
-    "When the task is finished, reply with normal prose and no JSON block.",
+    "When the intended result is verified, finish the same way:",
+    "```json",
+    '{"tool": "finish", "args": {"summary": "what the user now has", "evidence": ["what you observed that proves it"], "confidence": "high"}}',
+    "```",
+    "Prose without a finish call still ends the run, but is recorded as low confidence.",
     "",
     "## Available tools",
     toolIndex
