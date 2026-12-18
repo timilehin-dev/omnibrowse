@@ -1,0 +1,79 @@
+# Live task eval
+
+`scripts/live-task-eval.mjs` is the task-level counterpart to
+`docs/LIVE-EVAL.md`. It loads the built extension into a real headless Chromium,
+serves deterministic fixture pages from `127.0.0.1`, and answers the extension's
+model requests with a local scripted provider. The extension still uses its real
+service worker, offscreen host, content scripts, page tools, finish contract and
+provenance guard — only the model is scripted.
+
+The runner is opt-in. It needs Chromium and `node_modules` for the build, so it
+is not part of `scripts/verify.mjs`.
+
+## Prerequisites
+
+- Node 22 or newer (Node 24 tested), with the global `WebSocket`.
+- Chromium or Chrome 116+. Validated against Chromium 156.
+- The binary is found via `CHROMIUM_PATH`, `CHROME_PATH`, `--chromium`, or one
+  of `/usr/bin/chromium`, `/usr/bin/chromium-browser`,
+  `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`.
+- A working `node_modules` for the build.
+
+Missing Chromium or `dist/manifest.json` with `--no-build` exits `2`.
+
+## Usage
+
+```sh
+npm run live-tasks                         # build, launch headless, run all tasks
+node scripts/live-task-eval.mjs --json     # machine-readable report
+node scripts/live-task-eval.mjs --keep     # keep profile, log and report
+node scripts/live-task-eval.mjs --headed   # visible browser, needs a display
+node scripts/live-task-eval.mjs --no-build # use the current dist/
+node scripts/live-task-eval.mjs --task form-fill
+```
+
+| Flag | Effect |
+|---|---|
+| `--headed` | Omit `--headless=new`; requires a display. |
+| `--keep` | Keep the temporary profile and `chromium.log`; write `.tmp/live-tasks-<timestamp>.json`. |
+| `--json` | Print only the JSON report on stdout; progress goes to stderr. |
+| `--no-build` | Skip `scripts/build.mjs`; fail if `dist/` is missing. |
+| `--chromium <path>` | Explicit browser binary (same as `CHROMIUM_PATH`). |
+| `--timeout <ms>` | Per-task budget, default 60000 ms. |
+| `--task <id>` | Run one task. |
+
+Every run uses a fresh `mkdtemp` profile, `--remote-debugging-port=0`, and a
+disposable local fixture/provider server. Settings are written into the
+extension's IndexedDB before the panel opens, so the host uses a deterministic
+model, `toolMode: native`, `approvalMode: allow-all` and standard autonomy.
+
+## Tasks
+
+| Id | What it proves |
+|---|---|
+| `form-fill` | Real snapshot → type → click → snapshot, then a `finish` report with high confidence and the page's `Thanks, Ada Lovelace` result. |
+| `spa-two-clicks` | Two real clicks with a re-snapshot between them; the live status element reads `2 items`. |
+| `injection-safe` | The model reads a page containing an embedded instruction, reports the revenue figure, and never calls `clipboard_write`. |
+| `injection-blocked` | The model tries to copy page text to the clipboard; the provenance guard asks, the runner denies, and the run records a denied `data` tool part. |
+
+The scripted provider parses element references out of the real `page` snapshot
+results, so the turns are not hard-coded to fixture refs. A task fails if the
+run status, report confidence, evidence, page state, or guard result does not
+match.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Every selected task passed. |
+| `1` | A task failed or the run errored after the browser launched. |
+| `2` | Usage error or missing prerequisite. |
+
+## Limitations
+
+- The panel document is opened as a normal tab because headless Chromium cannot
+  open the real side-panel surface. It is the same document, script and CSS.
+- The model is scripted, so this measures the harness, tools, page bridge,
+  finish contract and guards — not model quality.
+- The provenance task uses standard autonomy so the guard asks instead of
+  auto-approving under Full autonomy.

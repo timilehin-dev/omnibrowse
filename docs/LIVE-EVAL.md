@@ -109,6 +109,13 @@ A job that should be strict can simply run `npm run live-eval` — exit `2`
 makes the missing browser visible instead of silently skipping. A headless
 Xvfb is not required for `--headless=new`; only `--headed` needs a display.
 
+## Related runner
+
+`scripts/live-task-eval.mjs` (see `docs/LIVE-TASKS.md`) builds on the same
+Chromium/CDP helpers and drives real browser tasks through the extension with a
+scripted local provider. Use `live-eval` for the load/bridge smoke check and
+`live-tasks` for end-to-end task behavior.
+
 ## Limitations
 
 - **Isolated world.** `window.__OMNIBROWSE_BRIDGE__` is set by the content

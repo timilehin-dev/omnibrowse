@@ -16,24 +16,15 @@
  * 2 usage error or a missing prerequisite (no Chromium, no dist/ without
  * --no-build). See docs/LIVE-EVAL.md.
  */
-import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as liveChrome from "./lib/live-chrome.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
-const CHROMIUM_CANDIDATES = [
-  process.env.CHROMIUM_PATH,
-  process.env.CHROME_PATH,
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome",
-  "/usr/bin/google-chrome-stable"
-].filter(Boolean);
-
 const options = {
   headed: false,
   keep: false,
@@ -116,224 +107,61 @@ function parseOptions(argv) {
   }
 }
 
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const lib = liveChrome;
 
 function findChromium() {
-  const explicit = options.chromium ?? CHROMIUM_CANDIDATES[0];
-  if (explicit) {
-    if (!existsSync(explicit)) fail(`Chromium binary not found at ${explicit}`);
-    return resolve(explicit);
+  try {
+    return lib.findChromium(options.chromium);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
-  for (const candidate of CHROMIUM_CANDIDATES) {
-    if (existsSync(candidate)) return resolve(candidate);
-  }
-  fail(
-    "Chromium not found. Install it or set CHROMIUM_PATH/--chromium. " +
-      "Live checks were skipped; nothing else was run."
-  );
 }
 
-function chromiumVersion(binary) {
-  const result = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 10_000 });
-  if (result.status !== 0) return "unknown";
-  return (result.stdout || result.stderr).trim().split("\n")[0] || "unknown";
-}
+const chromiumVersion = lib.chromiumVersion;
 
 function buildExtension() {
-  const manifestPath = join(DIST, "manifest.json");
-  if (!options.build) {
-    if (!existsSync(manifestPath)) fail("dist/manifest.json is missing; run without --no-build or run npm run build");
-    return { rebuilt: false };
-  }
-  const result = spawnSync(process.execPath, [join(ROOT, "scripts/build.mjs")], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: 120_000
-  });
-  if (result.status !== 0) {
-    const detail = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim();
-    throw new Error(`build failed\n${detail}`);
-  }
-  if (!existsSync(manifestPath)) throw new Error("build finished but dist/manifest.json is missing");
-  return { rebuilt: true };
+  return lib.buildExtension({ root: ROOT, dist: DIST, build: options.build });
 }
 
-class CdpClient {
-  constructor(socket) {
-    this.socket = socket;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.messages = [];
-    this.waiters = [];
-    socket.onmessage = (event) => this.onMessage(event.data);
-    socket.onclose = () => {
-      for (const { reject } of this.pending.values()) reject(new Error("CDP socket closed"));
-      this.pending.clear();
-    };
-  }
+const CdpClient = lib.CdpClient;
+const waitFor = lib.waitFor;
 
-  static connect(url) {
-    return new Promise((resolveConnect, rejectConnect) => {
-      const socket = new WebSocket(url);
-      const timer = setTimeout(() => {
-        socket.close();
-        rejectConnect(new Error(`timed out opening ${url}`));
-      }, 10_000);
-      socket.onopen = () => {
-        clearTimeout(timer);
-        resolveConnect(new CdpClient(socket));
-      };
-      socket.onerror = () => {
-        clearTimeout(timer);
-        rejectConnect(new Error(`could not open ${url}`));
-      };
-    });
-  }
-
-  onMessage(raw) {
-    let message;
-    try {
-      message = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    if (message.id && this.pending.has(message.id)) {
-      const { resolve: resolveCall, reject } = this.pending.get(message.id);
-      this.pending.delete(message.id);
-      if (message.error) reject(new Error(`${message.error.message ?? "CDP error"} (${message.error.code})`));
-      else resolveCall(message.result);
-      return;
-    }
-    if (message.method) {
-      this.messages.push(message);
-      for (const waiter of [...this.waiters]) {
-        if (waiter.method !== message.method || !waiter.predicate(message)) continue;
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        clearTimeout(waiter.timer);
-        waiter.resolve(message);
-      }
-    }
-  }
-
-  send(method, params = {}, sessionId) {
-    const id = this.nextId++;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    return new Promise((resolveCall, reject) => {
-      this.pending.set(id, { resolve: resolveCall, reject });
-      this.socket.send(JSON.stringify(payload));
-    });
-  }
-
-  waitForEvent(method, predicate = () => true, timeout = options.timeout) {
-    const existing = this.messages.find((message) => message.method === method && predicate(message));
-    if (existing) return Promise.resolve(existing);
-    return new Promise((resolveEvent, reject) => {
-      const waiter = { method, predicate, resolve: resolveEvent };
-      waiter.timer = setTimeout(() => {
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        reject(new Error(`timed out waiting for ${method}`));
-      }, timeout);
-      this.waiters.push(waiter);
-    });
-  }
-
-  close() {
-    try {
-      this.socket.close();
-    } catch {
-      /* already closed */
-    }
-  }
+function evaluate(sessionId, expression, opts) {
+  return lib.evaluate(client, sessionId, expression, opts);
 }
 
-async function waitFor(label, probe, timeout = options.timeout, interval = 100) {
-  const deadline = Date.now() + timeout;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const value = await probe();
-      if (value) return value;
-    } catch (error) {
-      lastError = error;
-    }
-    await sleep(interval);
-  }
-  const suffix = lastError ? ` (last error: ${lastError.message})` : "";
-  throw new Error(`${label} timed out after ${timeout}ms${suffix}`);
+function attach(targetId) {
+  return lib.attach(client, targetId);
 }
 
-async function evaluate(sessionId, expression, { awaitPromise = false, contextId } = {}) {
-  const params = { expression, awaitPromise, returnByValue: true, userGesture: true };
-  if (contextId) params.contextId = contextId;
-  const result = await client.send("Runtime.evaluate", params, sessionId);
-  if (result.exceptionDetails) {
-    const description = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text;
-    throw new Error(description ?? "evaluation failed");
-  }
-  return result.result?.value;
-}
-
-async function attach(targetId) {
-  const { sessionId } = await client.send("Target.attachToTarget", { targetId, flatten: true });
-  await client.send("Runtime.enable", {}, sessionId);
-  return sessionId;
-}
-
-async function openTarget(url) {
-  const { targetId } = await client.send("Target.createTarget", { url });
-  return { targetId, sessionId: await attach(targetId) };
+function openTarget(url) {
+  return lib.openTarget(client, url);
 }
 
 function readDevToolsActivePort(directory) {
-  const file = join(directory, "DevToolsActivePort");
-  return waitFor("DevToolsActivePort", () => {
-    if (!existsSync(file)) return null;
-    const lines = readFileSync(file, "utf8").split("\n").map((line) => line.trim()).filter(Boolean);
-    return lines[0] ? { port: Number(lines[0]), path: lines[1] } : null;
-  });
+  return lib.readDevToolsActivePort(directory, options.timeout);
 }
 
 function startChromium(binary) {
-  const args = [
-    ...(options.headed ? [] : ["--headless=new"]),
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    `--user-data-dir=${profileDir}`,
-    `--load-extension=${DIST}`,
-    `--disable-extensions-except=${DIST}`,
-    "--remote-debugging-port=0",
-    "about:blank"
-  ];
-  const logPath = join(profileDir, "chromium.log");
-  chromiumLogPath = logPath;
-  const logFd = openSync(logPath, "a");
-  child = spawn(binary, args, { cwd: ROOT, stdio: ["ignore", logFd, logFd] });
-  closeSync(logFd);
-  child.on("error", (error) => log(`live-eval: chromium process error: ${error.message}`));
-  return logPath;
+  const started = lib.startChromium({
+    binary,
+    profileDir,
+    dist: DIST,
+    headed: options.headed,
+    cwd: ROOT,
+    onLog: (message) => log(`live-eval: ${message}`)
+  });
+  child = started.child;
+  chromiumLogPath = started.logPath;
+  return started.logPath;
 }
 
 async function stopChromium() {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill("SIGTERM");
-  const stopped = await Promise.race([exited.then(() => true), sleep(3_000).then(() => false)]);
-  if (!stopped) {
-    child.kill("SIGKILL");
-    await Promise.race([exited, sleep(2_000)]);
-  }
+  await lib.stopChromium(child);
 }
 
-function tailLog(logPath, lines = 20) {
-  if (!logPath || !existsSync(logPath)) return "";
-  const text = readFileSync(logPath, "utf8").trimEnd().split("\n");
-  const useful = text.filter((line) => !/dbus|ERROR:ui\/gl|ERROR:components\/viz|ERROR:gpu/.test(line));
-  return useful.slice(-lines).join("\n");
+function tailLog(logPath, lines) {
+  return lib.tailLog(logPath, lines);
 }
 
 function record(name, status, ms, detail, error) {

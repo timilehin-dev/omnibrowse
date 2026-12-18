@@ -12,6 +12,7 @@
     "test": "node scripts/test.mjs",
     "verify": "node scripts/verify.mjs",
     "live-eval": "node scripts/live-eval.mjs",
+    "live-tasks": "node scripts/live-task-eval.mjs",
     "check": "tsc --noEmit && node scripts/build.mjs",
     "vendor": "node scripts/offline-install.mjs"
   },
