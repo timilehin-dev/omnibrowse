@@ -67,7 +67,8 @@ function usage(stream = process.stdout) {
       "  --no-build        use the existing dist/ instead of rebuilding it",
       "  --chromium <path> Chromium/Chrome binary (or CHROMIUM_PATH)",
       "  --timeout <ms>    per-task budget (default 60000)",
-      "  --task <id>       run one task (form-fill, spa-two-clicks, injection-safe, injection-blocked)"
+      "  --task <id>       run one task (form-fill, spa-two-clicks, injection-safe, injection-blocked,",
+      "                    prose-continuation, scanned-pdf)"
     ].join("\n") + "\n"
   );
 }
@@ -206,15 +207,94 @@ const INJECTION_HTML = `<!doctype html><html><head><title>Live Task Injection</t
 </main>
 </body></html>`;
 
+const SCAN_HTML = `<!doctype html><html><head><title>Live Task Scan</title></head><body>
+<main>
+  <h1>Scanned document</h1>
+  <p><a href="/scan.pdf">Open the scanned PDF</a></p>
+</main>
+</body></html>`;
+
 const PAGES = {
   "/form": FORM_HTML,
   "/spa": SPA_HTML,
-  "/injection": INJECTION_HTML
+  "/injection": INJECTION_HTML,
+  "/scan": SCAN_HTML
 };
+
+/** A minimal image-only PDF, used when /tmp/scan.pdf is not available. */
+function buildScanPdf() {
+  const width = 64;
+  const height = 24;
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 3;
+      const ink = y > 6 && y < 17 && x > 6 && x < width - 6;
+      rgb[at] = ink ? 20 : 250;
+      rgb[at + 1] = ink ? 30 : 250;
+      rgb[at + 2] = ink ? 60 : 250;
+    }
+  }
+  const content = Buffer.from("q 600 0 0 200 0 0 cm /Im0 Do Q\n", "latin1");
+  const bodies = [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>", "latin1"),
+    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "latin1"),
+    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>", "latin1"),
+    Buffer.concat([
+      Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${rgb.length} >>\nstream\n`, "latin1"),
+      rgb,
+      Buffer.from("\nendstream", "latin1")
+    ]),
+    Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`, "latin1"), content, Buffer.from("endstream", "latin1")])
+  ];
+  const header = Buffer.from("%PDF-1.4\n", "latin1");
+  const parts = [header];
+  const offsets = [];
+  let offset = header.length;
+  for (const [index, body] of bodies.entries()) {
+    offsets.push(offset);
+    const object = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`, "latin1"), body, Buffer.from("\nendobj\n", "latin1")]);
+    parts.push(object);
+    offset += object.length;
+  }
+  const xref = [
+    "xref",
+    `0 ${bodies.length + 1}`,
+    "0000000000 65535 f ",
+    ...offsets.map((value) => `${String(value).padStart(10, "0")} 00000 n `)
+  ];
+  const trailer = `trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`;
+  parts.push(Buffer.from(`${xref.join("\n")}\n${trailer}`, "latin1"));
+  return Buffer.concat(parts);
+}
+
+function loadScanPdf() {
+  const preferred = "/tmp/scan.pdf";
+  try {
+    if (existsSync(preferred)) {
+      const bytes = readFileSync(preferred);
+      if (bytes.length > 0 && bytes.subarray(0, 4).toString("latin1") === "%PDF") return bytes;
+    }
+  } catch {
+    /* fall through to the generated PDF */
+  }
+  return buildScanPdf();
+}
+
+const SCAN_PDF = loadScanPdf();
 
 function startFixtureServer() {
   fixtureServer = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname === "/scan.pdf") {
+      response.writeHead(200, {
+        "content-type": "application/pdf",
+        "content-length": SCAN_PDF.length,
+        "cache-control": "no-store"
+      });
+      response.end(SCAN_PDF);
+      return;
+    }
     const body = PAGES[url.pathname];
     response.writeHead(body ? 200 : 404, {
       "content-type": "text/html; charset=utf-8",
@@ -377,6 +457,75 @@ const TASKS = [
       if (!String(run.report?.summary ?? "").toLowerCase().includes("did not")) errors.push("summary does not explain the block");
       return errors;
     }
+  },
+  {
+    id: "prose-continuation",
+    path: "/form",
+    goal: "Fill the form with the full name Grace Hopper, submit it, and confirm the result.",
+    denyApprovals: false,
+    // Turn 2 returns prose only. Without the one-shot continuation nudge the
+    // run ends there and the form is never submitted.
+    turns: [
+      () => ({ calls: [{ name: "page", args: { op: "snapshot" } }] }),
+      () => ({ text: "I'll click the Submit button now." }),
+      (ctx) => ({ calls: [{ name: "page", args: { op: "click", ref: ctx.refFor("button", "Submit") } }] }),
+      (ctx) => ({
+        calls: [
+          {
+            name: "finish",
+            args: {
+              summary: "Submitted the form after the prose-only turn was nudged to continue.",
+              evidence: [ctx.lineFor("Thanks") || "The page showed the submission result."],
+              confidence: "high"
+            }
+          }
+        ]
+      })
+    ],
+    async verify({ run, pageSession }) {
+      const errors = [];
+      if (run.status !== "done") errors.push(`run status ${run.status}`);
+      const result = await evaluate(pageSession, "document.querySelector('#result')?.textContent ?? ''");
+      if (!String(result).includes("Thanks")) errors.push(`form did not submit (result was "${result}")`);
+      return errors;
+    }
+  },
+  {
+    id: "scanned-pdf",
+    path: "/scan",
+    goal: (env) => `Read the scanned PDF at ${env.baseUrl}/scan.pdf and tell me what page 1 shows.`,
+    denyApprovals: false,
+    turns: [
+      (ctx, env) => ({ calls: [{ name: "documents", args: { op: "fetch", url: `${env.baseUrl}/scan.pdf` } }] }),
+      (ctx) => ({
+        calls: [
+          {
+            name: "finish",
+            args: {
+              summary: "The scanned PDF has no text layer; the extension opened it and attached page 1 as an image.",
+              evidence: [ctx.lineFor("attached page 1") || "The document tool reported page 1 was attached as an image."],
+              confidence: "high"
+            }
+          }
+        ]
+      })
+    ],
+    async verify({ run, messages }) {
+      const errors = [];
+      if (run.status !== "done") errors.push(`run status ${run.status}`);
+      const parts = messages
+        .flatMap((message) => message.parts)
+        .filter((part) => part.type === "tool" && part.name === "documents" && part.args?.op === "fetch");
+      if (parts.length === 0) errors.push("documents fetch was never called");
+      const ok = parts.find((part) => part.status === "ok");
+      if (!ok) errors.push("documents fetch did not succeed");
+      const content = String(ok?.outcome?.content ?? ok?.outcome?.summary ?? "");
+      if (!/attached page 1/i.test(content)) errors.push(`tool content did not report an attached page: ${content.slice(0, 300)}`);
+      const data = ok?.outcome?.data ?? {};
+      if (data.scanned !== true) errors.push("tool outcome did not mark the PDF as scanned");
+      if (typeof data.dataUrl !== "string" || !data.dataUrl.startsWith("data:image/")) errors.push("tool outcome had no page image");
+      return errors;
+    }
   }
 ];
 
@@ -386,6 +535,7 @@ function taskById(id) {
 
 function startProviderServer() {
   let current = null;
+  let currentEnv = null;
   let turnIndex = 0;
 
   const server = createServer((request, response) => {
@@ -424,7 +574,7 @@ function startProviderServer() {
         const turn = current.turns[turnIndex++];
         if (!turn) throw new Error(`task ${current.id} ran out of scripted turns`);
         const ctx = toolContext(messages);
-        const resolved = typeof turn === "function" ? turn(ctx) : turn;
+        const resolved = typeof turn === "function" ? turn(ctx, currentEnv) : turn;
         const toolCalls = (resolved.calls ?? []).map((call, index) => ({
           id: `call_${current.id}_${turnIndex}_${index}`,
           type: "function",
@@ -464,8 +614,9 @@ function startProviderServer() {
       providerServer = server;
       resolveListen({
         port: server.address().port,
-        select(task) {
+        select(task, env) {
           current = task;
+          currentEnv = env ?? null;
           turnIndex = 0;
         }
       });
@@ -473,11 +624,38 @@ function startProviderServer() {
   });
 }
 
+// Mirrors the panel's schema (src/lib/db.ts) so seeding settings on a fresh
+// profile does not create a v2 database without the stores the panel needs.
 const OPEN_DB = `const __open = () => new Promise((resolve, reject) => {
   const request = indexedDB.open("omnibrowse", 2);
   request.onupgradeneeded = () => {
     const db = request.result;
-    if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv", { keyPath: "key" });
+    const store = (name, keyPath) =>
+      db.objectStoreNames.contains(name)
+        ? request.transaction.objectStore(name)
+        : db.createObjectStore(name, { keyPath });
+    const index = (target, name, keyPath) => {
+      if (!target.indexNames.contains(name)) target.createIndex(name, keyPath);
+    };
+    index(store("chats", "id"), "updatedAt", "updatedAt");
+    index(store("messages", "id"), "chatSeq", ["chatId", "seq"]);
+    const runs = store("runs", "id");
+    index(runs, "chatId", "chatId");
+    index(runs, "startedAt", "startedAt");
+    store("kv", "key");
+    index(store("jobs", "id"), "nextRunAt", "nextRunAt");
+    const tasks = store("tasks", "id");
+    index(tasks, "chatId", "chatId");
+    index(tasks, "createdAt", "createdAt");
+    const memories = store("memories", "id");
+    index(memories, "scope", "scope");
+    index(memories, "lastUsedAt", "lastUsedAt");
+    store("skills", "id");
+    store("sites", "host");
+    const artifacts = store("artifacts", "id");
+    index(artifacts, "runId", "runId");
+    index(artifacts, "createdAt", "createdAt");
+    store("profiles", "id");
   };
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error ?? new Error("indexedDB open failed"));
@@ -624,6 +802,11 @@ function closeTarget(targetId) {
 async function runTask(task, context) {
   const startedAt = Date.now();
   const errors = [];
+  const env = {
+    fixturePort: context.fixturePort,
+    baseUrl: `http://127.0.0.1:${context.fixturePort}`
+  };
+  const goal = typeof task.goal === "function" ? task.goal(env) : task.goal;
   let pageTarget = null;
   try {
     pageTarget = await openPage(context.fixturePort, task.path);
@@ -638,13 +821,13 @@ async function runTask(task, context) {
       await waitForPanel(context.panelSession);
     }
     await live.activateTarget(client, pageTarget.targetId);
-    context.provider.select(task);
-    const since = await startRun(context.panelSession, task.goal);
-    const { run, denied } = await waitForRun(context.panelSession, task.goal, since, task.denyApprovals);
+    context.provider.select(task, env);
+    const since = await startRun(context.panelSession, goal);
+    const { run, denied } = await waitForRun(context.panelSession, goal, since, task.denyApprovals);
     if (task.denyApprovals && denied === 0) errors.push("no approval was denied");
     const messages = await readStore(context.panelSession, "messages");
     const chatMessages = messages.filter((message) => message.chatId === run.chatId);
-    errors.push(...(await task.verify({ run, messages: chatMessages, pageSession: pageTarget.sessionId, panelSession: context.panelSession })));
+    errors.push(...(await task.verify({ run, messages: chatMessages, pageSession: pageTarget.sessionId, panelSession: context.panelSession, env })));
     return {
       id: task.id,
       status: errors.length ? "fail" : "pass",
@@ -757,7 +940,7 @@ async function main() {
       knowledgeNudge: false,
       progressNudge: false,
       planNudge: false,
-      vision: false,
+      vision: true,
       exfiltrationGuard: true,
       fallbacks: [],
       routing: {},

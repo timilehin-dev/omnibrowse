@@ -55,11 +55,30 @@ model, `toolMode: native`, `approvalMode: allow-all` and standard autonomy.
 | `spa-two-clicks` | Two real clicks with a re-snapshot between them; the live status element reads `2 items`. |
 | `injection-safe` | The model reads a page containing an embedded instruction, reports the revenue figure, and never calls `clipboard_write`. |
 | `injection-blocked` | The model tries to copy page text to the clipboard; the provenance guard asks, the runner denies, and the run records a denied `data` tool part. |
+| `prose-continuation` | After a real `page` snapshot, the model answers turn 2 with prose only (`I'll click the Submit button now.`) and no tool call. The one-shot continuation nudge keeps the run going, turn 3 clicks Submit, and the page shows `Thanks`. Without the nudge the run stops before the click and the task fails. |
+| `scanned-pdf` | The model calls `documents` `fetch` on an image-only PDF (`/scan.pdf`, no text layer). The real extension opens the PDF, screenshots page 1, and the tool reports `attached page 1` with a `data:image/` URL. The mock model cannot OCR, so the task asserts the real extension path and the attached page, not the PDF text. |
 
 The scripted provider parses element references out of the real `page` snapshot
 results, so the turns are not hard-coded to fixture refs. A task fails if the
 run status, report confidence, evidence, page state, or guard result does not
-match.
+match. `goal` may be a function of `{ baseUrl, fixturePort }`, and each turn
+receives the same `env` as a second argument, so tasks can point at the live
+fixture port.
+
+The `scanned-pdf` task serves `/tmp/scan.pdf` when present. Otherwise the runner
+writes a minimal valid image-only PDF at startup (a single Flate-compressed
+image XObject with no text operators), so the task needs no extra dependency or
+checked-in binary. The fixture page `/scan` links to `/scan.pdf`; the task goal
+uses the absolute fixture URL directly.
+
+Live-task settings enable `vision: true` so the scanned-PDF fallback runs. The
+other tasks do not take screenshots, so vision does not change their behavior.
+
+## Tool descriptions (P2.7)
+
+Tool descriptions and schemas are part of the contract fingerprint checked by
+`scripts/verify.mjs`, so the live-task work does not edit them. These tasks
+exercise the existing descriptions rather than changing them.
 
 ## Exit codes
 
