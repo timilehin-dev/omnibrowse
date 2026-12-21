@@ -25,10 +25,10 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
 }
 
 const tool = (name: string) => TOOLS.find((entry) => entry.name === name)!;
-function ctx(rpc: ToolContext["rpc"]): ToolContext {
+function ctx(rpc: ToolContext["rpc"], settings = DEFAULT_SETTINGS): ToolContext {
   return {
     rpc,
-    settings: DEFAULT_SETTINGS,
+    settings,
     signal: new AbortController().signal,
     run: { id: "r", chatId: "c" },
     toolbox: { load: () => {}, mounted: () => [], catalog: () => [], search: () => [] }
@@ -45,6 +45,29 @@ await check("document_read reads a text attachment", async () => {
   const result = await tool("document_read").handler({ id: "a1" }, ctx(async () => ({})));
   assert.equal(result.ok, true);
   assert.match(String(result.content), /hello notes/);
+});
+
+await check("document_read attaches page 1 for a scanned attachment when vision is on", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 1>>endobj\n2 0 obj<</Type/XObject/Subtype/Image/Width 1/Height 1>>\nstream\nx\nendstream\nendobj\n%%EOF`;
+  const bytes = new TextEncoder().encode(pdf);
+  await db.put("artifacts", {
+    id: "scan1", name: "scan.pdf", mime: "application/pdf", kind: "file", size: bytes.length,
+    base64: bytesToBase64(bytes), createdAt: Date.now()
+  });
+  const methods: string[] = [];
+  const result = await tool("document_read").handler(
+    { id: "scan1" },
+    ctx(async (method) => {
+      methods.push(method);
+      if (method === "tabs.create") return { tab: { id: 9 } };
+      if (method === "cdp.screenshot") return { dataUrl: "data:image/png;base64,AAAA", bytes: 2_000 };
+      throw new Error(`unexpected ${method}`);
+    }, { ...DEFAULT_SETTINGS, vision: true })
+  );
+  assert.equal(result.ok, true);
+  assert.equal((result.data as { scanned: boolean }).scanned, true);
+  assert.deepEqual(methods, ["tabs.create", "cdp.screenshot"]);
+  assert.match(String(result.content), /attached page 1/i);
 });
 
 await check("document_fetch downloads, parses and stores a document", async () => {
@@ -67,6 +90,48 @@ await check("document_fetch downloads, parses and stores a document", async () =
   assert.match(String(result.content), /Quarterly report 2026/);
   const stored = await db.all<{ name: string; sourceUrl?: string }>("artifacts");
   assert.ok(stored.some((entry) => entry.name === "q.pdf" && entry.sourceUrl?.includes("example.com")));
+});
+
+await check("document_fetch attaches the first page of a scanned PDF when vision is on", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 1>>endobj\n2 0 obj<</Type/XObject/Subtype/Image/Width 1/Height 1>>\nstream\nx\nendstream\nendobj\n%%EOF`;
+  const methods: string[] = [];
+  const result = await tool("document_fetch").handler(
+    { url: "https://example.com/scan.pdf", keep: false },
+    ctx(async (method) => {
+      methods.push(method);
+      if (method === "http.fetch") {
+        return {
+          url: "https://example.com/scan.pdf", finalUrl: "https://example.com/scan.pdf", filename: "scan.pdf",
+          mime: "application/pdf", base64: bytesToBase64(new TextEncoder().encode(pdf)), bytes: pdf.length, status: 200
+        };
+      }
+      if (method === "tabs.create") return { tab: { id: 7 } };
+      if (method === "cdp.screenshot") return { dataUrl: "data:image/png;base64,AAAA", bytes: 2_000 };
+      throw new Error(`unexpected ${method}`);
+    }, { ...DEFAULT_SETTINGS, vision: true })
+  );
+  assert.equal(result.ok, true);
+  assert.equal((result.data as { scanned: boolean }).scanned, true);
+  assert.deepEqual(methods, ["http.fetch", "tabs.create", "cdp.screenshot"]);
+  assert.match(String(result.content), /attached page 1/i);
+});
+
+await check("a scanned PDF does not open a tab when vision is off", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 1>>endobj\n2 0 obj<</Type/XObject/Subtype/Image/Width 1/Height 1>>\nstream\nx\nendstream\nendobj\n%%EOF`;
+  const methods: string[] = [];
+  const result = await tool("document_fetch").handler(
+    { url: "https://example.com/scan.pdf", keep: false },
+    ctx(async (method) => {
+      methods.push(method);
+      return {
+        url: "https://example.com/scan.pdf", finalUrl: "https://example.com/scan.pdf", filename: "scan.pdf",
+        mime: "application/pdf", base64: bytesToBase64(new TextEncoder().encode(pdf)), bytes: pdf.length, status: 200
+      };
+    })
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(methods, ["http.fetch"]);
+  assert.match(String(result.content), /OCR is not available/i);
 });
 
 await check("web_search parses result links and decodes redirect URLs", async () => {

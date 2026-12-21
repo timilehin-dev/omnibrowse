@@ -14,7 +14,7 @@ load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key
 
 The full surface is implemented: **16 model-facing tools** across 15 groups. Fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) take an `op`, backed by 94 handler-level capabilities that remain callable by their old names as dispatch aliases. `finish` stays a direct tool because it commits the run.
 
-- **Explicit finish** — a run ends through the `finish` tool, not prose: a summary, at least one observed evidence item, a confidence level and optional next steps/artifacts. It is persisted as `Run.report`, replaces the draft answer with a rendered report in the chat and shows as an Outcome card in the run report. A prose-only answer still closes the run, but is recorded as low confidence.
+- **Explicit finish** — a run ends through the `finish` tool, not prose: a summary, at least one observed evidence item, a confidence level and optional next steps/artifacts. It is persisted as `Run.report`, replaces the draft answer with a rendered report in the chat and shows as an Outcome card in the run report. A prose-only answer still closes the run, but is recorded as low confidence; a prose turn that clearly announces a next action ("I'll click Save now") gets one continuation nudge first, so an unfinished task is not mistaken for a final answer.
 - **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
 - **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
 - **Memory (P5)** — BM25 retrieval over IndexedDB with scope boosting and recency decay. `memory_write/search/list/delete`; site-scoped facts surface automatically in the prompt. After a finished run, **post-run memory extraction** digests the chat and proposes a handful of durable memories (preferences, entities, site quirks) as a review card — nothing is stored until you save it. Toggle it off in Settings → Agent.
@@ -148,7 +148,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 741 checks across 62 suites
+npm test             # 747 checks across 62 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 npm run live-eval    # opt-in: load the extension in headless Chromium and smoke the bridge
 npm run live-tasks   # opt-in: drive real browser tasks through the extension
@@ -190,6 +190,6 @@ src/
 - **Synthetic events are `isTrusted: false`.** Sites that check this need the CDP tier (P7).
 - **File inputs** cannot be set from a content script. P7 uses `DOM.setFileInputFiles`.
 - **`page_eval` is deliberately absent.** Extension CSP forbids `eval`, so arbitrary page JS needs CDP `Runtime.evaluate`.
-- **Screenshots are for you, not the model — unless you turn on vision.** By default the model reasons with the text snapshot. Settings ▸ “Show screenshots to the model” attaches a screenshot tool's image to the next model call so a vision endpoint can see it (one step of extra tokens).
+- **Screenshots are for you, not the model — unless you turn on vision.** By default the model reasons with the text snapshot. Settings ▸ “Show screenshots to the model” attaches a screenshot tool's image to the next model call so a vision endpoint can see it (one step of extra tokens). The same switch lets a scanned/image-only PDF be read: `document_fetch` (or `document_read` for an attachment with a source URL or stored bytes) opens the PDF in a tab and attaches page 1 as an image. Without vision, the tool says OCR is unavailable and tells the agent to open the PDF and use `cdp page_fullshot`, or ask you for a text version.
 - **API keys are stored unencrypted** in this profile's IndexedDB.
 - **Cost is estimated, not billed.** Token usage is recorded per run and priced in the panel from your Settings cost-per-million-token figures (or left at “free” if you don’t set them); there is no provider-side billing.

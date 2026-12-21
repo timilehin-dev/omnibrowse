@@ -102,6 +102,7 @@ export async function seedLoop(
     run,
     runState,
     finishReport: null,
+    proseNudged: false,
     settings,
     mode,
     textProtocolInstructions: mode === "text" ? await loadTextProtocolInstructions() : null,

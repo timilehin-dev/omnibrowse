@@ -117,7 +117,7 @@ Today the extension exposes **16 tools** (model-facing) — fifteen operation-st
 | Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | 🟡 |
 | Local workspace files | File System Access API in the panel | `workspace_*` | 🟡 |
 | Attach a document to the conversation | User-gesture file input + IndexedDB artifact | panel Attach | ✅ |
-| Ingest txt, md, csv, json, docx, xlsx, pdf | Dependency-free parsers + ZIP/DEFLATE + bounded PDF text extraction | `document_read` | ✅ |
+| Ingest txt, md, csv, json, docx, xlsx, pdf | Dependency-free parsers + ZIP/DEFLATE + bounded PDF text extraction; image-only PDFs fall back to a first-page screenshot when vision is on | `document_read` | ✅ |
 | Structured extraction to validated JSON | RFC-4180 reader + schema-aware row mapping, type coercion, rejected rows explained; spreadsheet and page text share one path | `structured_extract` + `runtime/structured` | ✅ |
 | Find documents on the open web | Public search endpoint, parsed results | `web_search` | ✅ |
 | Download and read a document from a URL | Bounded service-worker fetch + site policy + artifact store | `document_fetch` | ✅ |
@@ -180,7 +180,7 @@ This is the group that turns a chat panel into an agent.
 | Automatic capability detection | Lazy fallback on rejection | 🟡 |
 | Multiple provider profiles | Settings | ⬜ — fallbacks exist, named profiles do not |
 | Model routing: cheap model for extraction, compaction, drift check | `settings.routing.{extraction, compaction, drift}`, each falling back to the primary | ✅ |
-| Vision input for screenshots | `image_url` content parts + token cost note | `settings.vision` | ✅ |
+| Vision input for screenshots and scanned PDF pages | `image_url` content parts + token cost note | `settings.vision` | ✅ |
 | Evidence-backed claims: audit factual claims against page evidence gathered this run; a fact is citable only while fresh (10 min), re-gathering refreshes it | `runtime/evidence` ring (with expiry) + final-answer audit | ✅ |
 | Goal-drift detector: a cheap model re-checks the run still solves its goal every N steps; repeated drift stops the run | `runtime/drift` + extraction routing; `driftEvery` (default 8) | ✅ |
 | Budget awareness: the prompt knows its remaining steps and spend, so it can finish or checkpoint | `runtime/budget` line | ✅ |

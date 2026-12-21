@@ -17,8 +17,9 @@ import { hostOf } from "../../../lib/url";
 import { estimateCost, formatCost, spendCap } from "../../../lib/cost";
 import { auditAnswer, evidenceBlock } from "../../evidence";
 import { summaryMessage } from "../../compaction";
-import { clearNote, consumeNote, consumeVision, artifactIdsOf, noteOf, pendingVisionOf, setPlanRef, summaryOf } from "../run-state";
+import { clearNote, consumeNote, consumeVision, artifactIdsOf, noteOf, pendingVisionOf, setNote, setPlanRef, summaryOf } from "../run-state";
 import { fallbackFinishReport } from "../../finish-report";
+import { looksUnfinishedProse } from "./prose";
 import { TOOL_SUPPORT_CACHE, newId, toolParts } from "../helpers";
 import type { LoopState, StepData } from "./state";
 
@@ -130,7 +131,10 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
       out.push({
         role: "user",
         content: [
-          { type: "text", text: `Screenshot of the current tab — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas). ${vision.costNote}` },
+          {
+            type: "text",
+            text: `Image attached from the tool result — you can see it. Use it to reason about visuals the text snapshot cannot capture (charts, layout, images, captchas, scanned PDF pages). ${vision.costNote}`
+          },
           { type: "image_url", image_url: { url: vision.url, detail: vision.detail } }
         ]
       });
@@ -252,6 +256,36 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
         type: "text",
         text: `Unverified (no matching page evidence this run):\n- ${audit.unverified.join("\n- ")}`
       });
+    }
+    if (
+      !state.proseNudged &&
+      run.toolCalls > 0 &&
+      state.step < settings.maxSteps - 1 &&
+      looksUnfinishedProse(storedText)
+    ) {
+      state.proseNudged = true;
+      state.runState = setNote(
+        state.runState,
+        "nudge",
+        "You replied without a tool call. If the task is not finished, continue with the next tool call now. If it is finished, call finish with a summary, at least one observed evidence item and a confidence."
+      );
+      draft.parts = parts;
+      await chatStore.append(draft);
+      state.deps.events.onMessage(draft);
+      await runStore.save(run);
+      state.deps.events.onRun(run);
+      return {
+        tab,
+        planBlockText,
+        hasPlan,
+        chatPlan,
+        draft,
+        storedText,
+        calls: [],
+        partsToRun: [],
+        targetHost: tab ? hostOf(tab.url) : "",
+        lastOutcome: null
+      };
     }
     // Compatibility path: a model that answers in prose instead of calling
     // finish still gets a report, but only a low-confidence one. It is set on

@@ -5,6 +5,8 @@ export type ParsedDocument = {
   title: string;
   format: string;
   pages?: number;
+  /** True when a PDF has no text layer and only image content. */
+  scanned?: boolean;
   warning?: string;
 };
 

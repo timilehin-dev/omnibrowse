@@ -245,7 +245,8 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       }
     }
 
-    if (settings.vision && (part.name === "page_screenshot" || part.name === "page_fullshot")) {
+    const visionTools = new Set("page_screenshot page_fullshot document_fetch document_read".split(" "));
+    if (settings.vision && visionTools.has(part.name)) {
       const data = outcome.data;
       if (data && typeof data === "object" && typeof (data as { dataUrl?: unknown }).dataUrl === "string") {
         const dataUrl = (data as { dataUrl: string }).dataUrl;

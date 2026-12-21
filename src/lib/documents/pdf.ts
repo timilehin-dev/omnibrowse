@@ -97,13 +97,19 @@ export async function parsePdf(name: string, bytes: Uint8Array): Promise<ParsedD
   }
 
   const text = cleanText(chunks.join("\n"));
+  const pageCount = Math.max(0, ...[...source.matchAll(/\/Count\s+(\d+)/g)].map((hit) => Number(hit[1] ?? 0)));
+  const images = (source.match(/\/Subtype\s*\/Image\b/g) ?? []).length;
+  const scanned = text.length < 20 && images > 0;
   return {
     text,
     title: name,
     format: "pdf",
-    warning:
-      text.length < 20
-        ? "Little or no text could be extracted. The PDF may be scanned or use embedded fonts; OCR is not available."
+    pages: pageCount || undefined,
+    scanned,
+    warning: scanned
+      ? "This PDF has no text layer (it looks scanned or image-only). OCR is not available. With vision enabled, open the PDF in a tab and use cdp page_fullshot to read the page image, or ask for a text version."
+      : text.length < 20
+        ? "Little or no text could be extracted. The PDF may use embedded fonts; OCR is not available."
         : "Text was extracted from PDF content streams; reading order and tables may be imperfect."
   };
 }

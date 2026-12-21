@@ -112,6 +112,16 @@ await check("PDF text operators are extracted", async () => {
   assert.match(result.warning ?? "", /reading order/);
 });
 
+await check("image-only PDFs are reported as scanned", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 2>>endobj\n2 0 obj<</Type/XObject/Subtype/Image/Width 1/Height 1>>\nstream\nx\nendstream\nendobj\n%%EOF`;
+  const result = await parseDocument("scan.pdf", new TextEncoder().encode(pdf));
+  assert.equal(result.format, "pdf");
+  assert.equal(result.pages, 2);
+  assert.equal(result.scanned, true);
+  assert.match(result.warning ?? "", /no text layer/i);
+  assert.match(result.warning ?? "", /vision/i);
+});
+
 await check("unsupported formats fail with a useful message", async () => {
   assert.equal(isSupportedDocument("a.docx"), true);
   assert.equal(isSupportedDocument("a.exe"), false);

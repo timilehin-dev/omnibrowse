@@ -11,6 +11,7 @@ import { ALL_TOOLS, executeTool } from "../tools/registry";
 import { runStore } from "../lib/db";
 import { DEFAULT_SETTINGS, type Message } from "../shared/types";
 import { fallbackFinishReport, parseFinishReport, renderFinishReport } from "../runtime/finish-report";
+import { looksUnfinishedProse } from "../runtime/agent/loop/prose";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -216,6 +217,47 @@ await check("a prose-only answer still records a low-confidence report", async (
   assert.equal(capture.finalRun?.status, "done");
   // The user still sees the model's own answer, not a rendered report.
   assert.ok(lastText(capture.messages).includes("The headline says Example."));
+});
+
+await check("unfinished prose is told apart from a final answer", () => {
+  for (const text of [
+    "I'll click Save now.",
+    "Next, I will open the settings page.",
+    "Let me check the second page.",
+    "Proceeding.",
+    ""
+  ]) {
+    assert.equal(looksUnfinishedProse(text), true, `should continue: ${JSON.stringify(text)}`);
+  }
+  for (const text of [
+    "The headline says Example.",
+    "I will leave the tab open.",
+    "Selected Canada.",
+    "Closed the tab.",
+    "There is no checkout button on this page."
+  ]) {
+    assert.equal(looksUnfinishedProse(text), false, `should finish: ${JSON.stringify(text)}`);
+  }
+});
+
+await check("a prose-only future action gets one continuation nudge", async () => {
+  const capture = await runScenario({
+    chatId: "chat-finish-continue",
+    text: "Save the draft",
+    turns: [
+      { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
+      { text: "I'll click Save now." },
+      { calls: [{ name: "finish", args: validArgs }] }
+    ]
+  });
+
+  assert.equal(capture.finalRun?.status, "done");
+  assert.equal(capture.finalRun?.report?.confidence, "high", "the model got to the real finish call");
+  assert.equal(capture.attempts.filter((attempt) => attempt.name === "finish").length, 1);
+  assert.ok(
+    capture.fetchBodies.some((body) => JSON.stringify(body.messages ?? "").includes("replied without a tool call")),
+    "the continuation nudge reached the next request"
+  );
 });
 
 await check("fallbackFinishReport keeps the audit verdict in the evidence", () => {

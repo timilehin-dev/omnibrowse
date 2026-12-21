@@ -18,6 +18,8 @@ export type LoopState = {
   runState: RunState;
   /** Set only by a successful `finish` call; ends the loop. */
   finishReport: FinishReport | null;
+  /** One continuation nudge has been spent on a prose-only turn. */
+  proseNudged: boolean;
   settings: Settings;
   mode: "native" | "text";
   /** Loaded only in text mode, so the native path never evaluates the adapter. */

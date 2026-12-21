@@ -43,7 +43,10 @@ export async function listTabs(): Promise<TabInfo[]> {
 }
 
 export async function createTab(url: string | undefined, active = true): Promise<TabInfo> {
-  const target = url ? normalizeUrl(url) : undefined;
+  // The offscreen host opens an attachment as a same-extension blob URL. It is
+  // already local and cannot address another origin, so it bypasses normalizeUrl.
+  const internal = url?.startsWith(`blob:chrome-extension://${chrome.runtime.id}/`) === true;
+  const target = url ? (internal ? url : normalizeUrl(url)) : undefined;
   const tab = await chrome.tabs.create({ url: target, active });
   return toInfo(tab);
 }
