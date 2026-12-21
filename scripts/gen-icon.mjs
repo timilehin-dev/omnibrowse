@@ -1,101 +1,63 @@
-import { deflateSync } from "node:zlib";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const SIZE = 128;
-const BG = [23, 24, 28]; // near-black panel
-const ACCENT = [47, 107, 255]; // --accent
-const LIGHT = [236, 236, 240];
-
-// Rounded-rect helper: 1 inside, 0 outside.
-function insideRounded(x, y, r) {
-  const m = 6; // margin
-  const w = SIZE - m * 2;
-  const rad = 26;
-  if (x < m || y < m || x >= m + w || y >= m + w) return false;
-  const cx = Math.max(m + rad, Math.min(x, m + w - rad));
-  const cy = Math.max(m + rad, Math.min(y, m + w - rad));
-  const dx = x - cx;
-  const dy = y - cy;
-  return dx * dx + dy * dy <= rad * rad || (x >= m + rad && x < m + w - rad) || (y >= m + rad && y < m + w - rad);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const sizes = [16, 32, 48, 128];
+const candidates = [
+  process.env.CHROMIUM_PATH,
+  process.env.CHROME_PATH,
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable"
+].filter(Boolean);
+const browser = candidates.find((candidate) => existsSync(candidate));
+if (!browser) {
+  console.error(`gen-icon: Chromium not found. Set CHROMIUM_PATH. Looked at: ${candidates.join(", ")}`);
+  process.exit(1);
 }
 
-// The OmniBrowse mark: an "eye" — a ring with a filled lens and a small notch
-// arm, reading as the browser's tool surface.
-function insideRing(x, y) {
-  const cx = SIZE / 2;
-  const cy = SIZE / 2;
-  const dx = x - cx;
-  const dy = y - cy;
-  const d = Math.sqrt(dx * dx + dy * dy);
-  return d >= 30 && d <= 44;
-}
-function insideLens(x, y) {
-  const dx = x - SIZE / 2;
-  const dy = y - SIZE / 2;
-  return dx * dx + dy * dy <= 18 * 18;
-}
+const svgPath = join(root, "src/icons/icon.svg");
+const scratch = mkdtempSync(join(tmpdir(), "omnibrowse-icon-"));
+const page = join(scratch, "icon.html");
+writeFileSync(
+  page,
+  `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%}</style><img src="${pathToFileURL(svgPath).href}" alt="">`
+);
 
-// 1x supersampled alpha per channel.
-const px = Buffer.alloc(SIZE * SIZE * 4);
-for (let y = 0; y < SIZE; y += 1) {
-  for (let x = 0; x < SIZE; x += 1) {
-    const i = (y * SIZE + x) * 4;
-    if (!insideRounded(x, y, 0)) {
-      px[i + 3] = 0;
-      continue;
+try {
+  for (const size of sizes) {
+    const shot = join(scratch, `icon-${size}.png`);
+    const run = spawnSync(
+      browser,
+      [
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--force-color-profile=srgb",
+        "--default-background-color=00000000",
+        "--virtual-time-budget=1000",
+        `--window-size=${size},${size}`,
+        `--screenshot=${shot}`,
+        pathToFileURL(page).href
+      ],
+      { encoding: "utf8", timeout: 60_000 }
+    );
+    if (run.status !== 0 || !existsSync(shot)) {
+      throw new Error(`Chromium failed for ${size}px: ${(run.stderr || run.stdout || "").trim()}`);
     }
-    const base = insideRing(x, y) ? ACCENT : BG;
-    const lens = insideLens(x, y) ? LIGHT : null;
-    const c = lens ?? base;
-    px[i] = c[0];
-    px[i + 1] = c[1];
-    px[i + 2] = c[2];
-    px[i + 3] = 255;
+    const png = readFileSync(shot);
+    if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw new Error(`${size}px output is not a PNG`);
+    if (png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size) {
+      throw new Error(`${size}px output is ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`);
+    }
+    writeFileSync(join(root, `src/icons/icon-${size}.png`), png);
+    console.log(`wrote src/icons/icon-${size}.png (${png.length} bytes)`);
   }
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
 }
-
-// Encode a PNG (RGBA, no interlace).
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i += 1) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xffffffff ^ (c >>> 1) : c >>> 1;
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-function chunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
-}
-const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-const ihdr = Buffer.alloc(13);
-ihdr.writeUInt32BE(SIZE, 0);
-ihdr.writeUInt32BE(SIZE, 4);
-ihdr[8] = 8; // bit depth
-ihdr[9] = 6; // color type RGBA
-ihdr[10] = 0;
-ihdr[11] = 0;
-ihdr[12] = 0;
-
-// Each scanline is prefixed with a filter byte (0).
-const raw = Buffer.alloc(SIZE * (SIZE * 4 + 1));
-for (let y = 0; y < SIZE; y += 1) {
-  raw[y * (SIZE * 4 + 1)] = 0;
-  px.subarray(y * SIZE * 4, (y + 1) * SIZE * 4).copy(raw, y * (SIZE * 4 + 1) + 1);
-}
-const idat = deflateSync(raw, { level: 9 });
-
-const png = Buffer.concat([signature, chunk("IHDR", ihdr), chunk("IDAT", idat), chunk("IEND", Buffer.alloc(0))]);
-
-const target = process.argv[2] ?? "src/icons/icon-128.png";
-writeFileSync(target, png);
-console.log(`wrote ${target} (${png.length} bytes)`);
-
-// Sanity: re-read and confirm the PNG signature.
-const back = readFileSync(target);
-console.log("signature ok:", back.slice(0, 8).toString("hex") === "89504e470d0a1a0a");

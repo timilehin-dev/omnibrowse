@@ -42,6 +42,28 @@ await check("the manifest description fits the 132-char Web Store limit", () => 
   assert.ok(description.length <= 132, `description is ${description.length} chars, over the 132 limit`);
 });
 
+// Chrome renders the action icon from the per-size entries. Shipping the same
+// 128px file for every slot made the 16px toolbar glyph soft, so pin both the
+// declared set and the actual PNG dimensions.
+await check("both manifests declare and ship every icon size", () => {
+  const sizes = ["16", "32", "48", "128"];
+  for (const file of ["src/manifest.json", "src/manifest.store.json"]) {
+    const entry = JSON.parse(readFileSync(file, "utf8")) as {
+      icons?: Record<string, string>;
+      action?: { default_icon?: Record<string, string> };
+    };
+    assert.deepEqual(Object.keys(entry.icons ?? {}).sort(), [...sizes].sort(), `${file} icons`);
+    assert.deepEqual(entry.action?.default_icon, entry.icons, `${file} action icons must match the icon set`);
+    for (const size of sizes) {
+      const name = entry.icons?.[size] ?? "";
+      const png = readFileSync(`src/icons/${name}`);
+      assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `${name} is a PNG`);
+      assert.equal(png.readUInt32BE(16), Number(size), `${name} width`);
+      assert.equal(png.readUInt32BE(20), Number(size), `${name} height`);
+    }
+  }
+});
+
 // The four permissions that had no chrome.<ns> usage anywhere in src. They must
 // stay out of the full manifest so a future feature cannot silently reintroduce
 // a dead permission (which the Web Store review also rejects).

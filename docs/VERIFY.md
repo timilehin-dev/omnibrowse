@@ -32,6 +32,9 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → select `dist/`.
    - **Expected:** the OmniBrowse card appears with no red **Errors** button.
    - **Failure signature:** manifest or permission error text. That is a build problem, not runtime.
+1b. Check the toolbar and the extension card icon.
+   - **Expected:** the amber diamond-eye mark on a near-black rounded tile is legible at 16px in the toolbar, and the 128px card icon is sharp. No white box or clipped tile.
+   - **Failure signature:** a blank/white icon, a blurry 128px file scaled down, or a missing `icon-16/32/48/128.png`.
 
 2. Click the toolbar icon.
    - **Expected:** the side panel opens. With no API key configured, onboarding is shown.
