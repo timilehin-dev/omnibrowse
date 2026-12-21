@@ -234,7 +234,9 @@ await check("unfinished prose is told apart from a final answer", () => {
     "I will leave the tab open.",
     "Selected Canada.",
     "Closed the tab.",
-    "There is no checkout button on this page."
+    "There is no checkout button on this page.",
+    "I'll wait for your reply.",
+    "I'll go with option A."
   ]) {
     assert.equal(looksUnfinishedProse(text), false, `should finish: ${JSON.stringify(text)}`);
   }

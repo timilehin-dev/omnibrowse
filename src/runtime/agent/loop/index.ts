@@ -33,10 +33,16 @@ export async function runLoop(
     run.status = "budget";
     run.endedAt = Date.now();
     run.error = `Stopped after ${settings.maxSteps} steps.`;
+    run.report = {
+      summary: `Stopped at the ${settings.maxSteps}-step budget before the task finished.`,
+      evidence: ["The run reached its step budget; no final finish report was recorded."],
+      confidence: "low",
+      next_steps: ["Continue from the checkpoint, or raise Max steps in Settings and retry."]
+    };
     await runStore.save(run);
     deps.events.onRun(run);
     deps.events.onNotice(
-      `Stopped after ${settings.maxSteps} steps. Raise the step limit in Settings, or ask for a narrower task.`
+      `Stopped after ${settings.maxSteps} steps. Continue from the checkpoint, or raise Max steps in Settings.`
     );
   }
 }

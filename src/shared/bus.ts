@@ -33,6 +33,7 @@ export type HostEvent =
 export type BusRequest =
   | { kind: "run.start"; chatId: string; text: string; source?: "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch"; jobId?: string }
   | { kind: "run.cancel"; chatId: string }
+  | { kind: "run.continue"; chatId: string; runId: string }
   | { kind: "approval.respond"; requestId: string; approved: boolean }
   | { kind: "memory.save"; reviewId: string; selected: string[] }
   | { kind: "memory.dismiss"; reviewId: string }

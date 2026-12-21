@@ -4,6 +4,7 @@ import { isBusEnvelope, type BusRequest } from "../../shared/bus";
 
 export type BusDeps = {
   startRun: (input: { chatId: string; text: string; source?: import("./state").RunSource; jobId?: string }) => Promise<unknown>;
+  continueRun: (input: { chatId: string; runId: string }) => Promise<unknown>;
   resumePendingRuns: () => Promise<void>;
   sessions: Map<string, { cancel: () => void }>;
   pendingApprovals: Map<string, { resolve: (approved: boolean) => void }>;
@@ -35,6 +36,11 @@ async function handleRequest(deps: BusDeps, request: BusRequest): Promise<void> 
       } else {
         await deps.publishIdle(request.chatId);
       }
+      return;
+    }
+
+    case "run.continue": {
+      await deps.continueRun({ chatId: request.chatId, runId: request.runId });
       return;
     }
 
