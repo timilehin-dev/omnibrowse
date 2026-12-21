@@ -134,6 +134,56 @@ await check("a step budget stops the run with a budget status", async () => {
     capture.notices.some((notice) => /Stopped after 1 steps/i.test(notice)),
     "the user is told about the budget stop"
   );
+  assert.equal(capture.finalRun?.report?.confidence, "low", "a budget stop records an honest low-confidence report");
+  assert.match(capture.finalRun?.report?.summary ?? "", /step budget/i, "the report says the budget stopped it");
+  assert.ok(
+    capture.finalRun?.report?.next_steps?.some((step) => /Continue/i.test(step)),
+    "the report tells the user how to continue"
+  );
+});
+
+await check("finish is refused while the plan still has open items", async () => {
+  const chatId = "chat-finish-open-plan";
+  await savePlan({
+    chatId,
+    goal: "Verify the total",
+    items: [{ id: "p1", text: "Check the total against the cart", status: "pending", updatedAt: 0 }],
+    updatedAt: 0
+  });
+
+  const capture = await runScenario({
+    chatId,
+    text: "Verify the total",
+    turns: [
+      { calls: [{ name: "page_snapshot", args: { mode: "interactive" } }] },
+      { calls: [{ name: "finish", args: { summary: "Done.", evidence: ["snapshot"], confidence: "high" } }] },
+      {
+        calls: [{
+          name: "task",
+          args: {
+            op: "plan",
+            action: "update",
+            ids: ["p1"],
+            status: "done",
+            evidence: "the cart total matched the page"
+          }
+        }]
+      },
+      { calls: [{ name: "finish", args: { summary: "Done.", evidence: ["snapshot"], confidence: "high" } }] }
+    ]
+  });
+
+  const finishes = capture.messages
+    .flatMap((message) => message.parts)
+    .filter((part) => part.type === "tool" && part.name === "finish");
+  assert.equal(capture.attempts.filter((attempt) => attempt.name === "finish").length, 2, "finish was attempted twice");
+  assert.ok(
+    finishes.some((part) => part.status === "error" && /open item/i.test(part.outcome?.content ?? "")),
+    "the first finish was refused and names the open plan item"
+  );
+  assert.ok(finishes.some((part) => part.status === "ok"), "the second finish was accepted");
+  assert.equal(capture.finalRun?.status, "done", "the run finishes after the plan is closed");
+  assert.equal(capture.finalRun?.report?.confidence, "high", "the accepted finish report is persisted");
 });
 
 await check("a pre-flight failure (no API key) is surfaced before any run is created", async () => {
@@ -609,15 +659,26 @@ await check("a resumed run continues from its checkpoint's committed step", asyn
     source: "panel"
   });
 
+  let firstCalls = 0;
   try {
+    await session.resume(run);
+    firstCalls = modelCalls;
+    assert.equal(finalRun?.status, "budget", "the step budget continued from the checkpoint instead of resetting");
+    assert.equal(finalRun?.steps, 3, "run.steps reflects the restored step number");
+
+    // Continue grants a fresh block of steps on top of the current setting.
+    modelCalls = 0;
+    run.extraSteps = 2;
     await session.resume(run);
   } finally {
     (globalThis as Record<string, unknown>).fetch = previousFetch;
   }
 
-  assert.equal(modelCalls, 1, "only the one remaining step was allowed to call the model");
-  assert.equal(finalRun?.status, "budget", "the step budget continued from the checkpoint instead of resetting");
-  assert.equal(finalRun?.steps, 3, "run.steps reflects the restored step number");
+  assert.equal(firstCalls, 1, "only the one remaining step was allowed to call the model");
+  assert.ok(modelCalls >= 2, "Continue allowed more model calls");
+  assert.equal(finalRun?.status, "budget", "the continued run still stops at its extended budget");
+  assert.equal(finalRun?.steps, 5, "Continue extended the step ceiling instead of resetting it");
+  assert.equal(finalRun?.report?.confidence, "low", "the second budget stop records a fresh report");
 });
 
 console.log("\nphase 4: evidence gate and goal-drift stop");

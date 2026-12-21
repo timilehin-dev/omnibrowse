@@ -110,6 +110,64 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
   return { run, error };
 }
 
+async function continueRun(input: { chatId: string; runId: string }): Promise<StartRunResult> {
+  const { chatId, runId } = input;
+  if (sessions.has(chatId)) {
+    await publish(
+      busEvent({ type: "notice", text: "A run is already in progress in this chat. Wait for it to finish, or stop it first." })
+    );
+    return { run: null, error: "run already in progress" };
+  }
+
+  const run = await runStore.get(runId);
+  if (!run || run.chatId !== chatId) {
+    await publish(busEvent({ type: "notice", text: "That run is no longer available to continue." }));
+    return { run: null, error: "run not found" };
+  }
+  if (run.status === "running") {
+    await publish(busEvent({ type: "notice", text: "That run is already in progress." }));
+    return { run, error: "run already in progress" };
+  }
+  if (run.status === "done") {
+    await publish(busEvent({ type: "notice", text: "That run already finished; send a new message to keep working." }));
+    return { run, error: "run already done" };
+  }
+
+  await refreshSettings();
+  syncMcp(settings);
+
+  const source: RunSource = run.source ?? "panel";
+  run.extraSteps = (run.extraSteps ?? 0) + Math.max(1, settings.maxSteps);
+
+  let lastRun: Run | undefined;
+  const session = new AgentSession({
+    getSettings: () => settings,
+    rpc,
+    events: eventsFor(chatId, (next) => {
+      lastRun = next;
+    }),
+    requestApproval: (request) => requestApproval(request, source),
+    host: bridge,
+    source
+  });
+
+  sessions.set(chatId, session);
+  sandboxDriver.bindContext(buildSandboxContext(chatId, source));
+
+  try {
+    await session.resume(run);
+  } finally {
+    sessions.delete(chatId);
+  }
+
+  const final = lastRun ?? run;
+  await publish(busEvent({ type: "chat", chatId }));
+  await notifyFinished(source, final.goal, final.status, final.error);
+  if (final.status === "done") void maybeTitleChat(chatId, final.goal, settings);
+  void maybeExtractLearning(final, final.status, settings);
+  return { run: final, error: final.error };
+}
+
 const manager = createTaskManager(startRun);
 const bridge: HostBridge = manager.bridge;
 const buildSandboxContext = manager.buildSandboxContext;
@@ -117,6 +175,7 @@ const { resumePendingRuns } = createResume(manager);
 
 const onBusMessage = createBusHandler({
   startRun,
+  continueRun,
   resumePendingRuns,
   sessions,
   pendingApprovals,

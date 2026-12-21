@@ -41,6 +41,7 @@ export class Composer {
     this.action = h("button", { class: "icon-send primary", type: "button", text: "Send" });
     this.action.addEventListener("click", () => {
       if (this.busy) actions.stop();
+      else if (this.canContinue()) actions.continueRun();
       else void this.submit();
     });
 
@@ -93,15 +94,15 @@ export class Composer {
     if (busy !== this.lastBusy) {
       this.lastBusy = busy;
       this.busy = busy;
-      this.action.textContent = busy ? "Stop" : "Send";
       this.action.className = busy ? "icon-send" : "icon-send primary";
     }
+    this.action.textContent = busy ? "Stop" : this.canContinue() ? "Continue" : "Send";
 
     this.exportIcon.hidden = !state.run || state.messages.length === 0;
     this.input.placeholder = state.activeChatId
       ? "Reply or give the next instruction…"
       : "Ask OmniBrowse to do something…";
-    this.action.disabled = !busy && !this.input.value.trim() && this.attachments.length === 0;
+    this.action.disabled = !busy && !this.canContinue() && !this.input.value.trim() && this.attachments.length === 0;
   }
 
   focus(): void {
@@ -204,9 +205,20 @@ export class Composer {
     }
   }
 
+  private canContinue(): boolean {
+    const run = this.lastState?.run;
+    return Boolean(
+      run &&
+      (run.status === "budget" || run.status === "over-budget") &&
+      !this.input.value.trim() &&
+      this.attachments.length === 0
+    );
+  }
+
   private refreshSendState(): void {
     if (this.busy) return;
-    this.action.disabled = !this.input.value.trim() && this.attachments.length === 0;
+    this.action.textContent = this.canContinue() ? "Continue" : "Send";
+    this.action.disabled = !this.canContinue() && !this.input.value.trim() && this.attachments.length === 0;
   }
 
   /** Transient feedback lives in the placeholder so no extra row is needed. */

@@ -102,4 +102,6 @@ export type Run = {
   error?: string;
   /** Set when the run ended with an explicit finish report. */
   report?: FinishReport;
+  /** Extra steps granted by a Continue action, on top of the current setting. */
+  extraSteps?: number;
 };

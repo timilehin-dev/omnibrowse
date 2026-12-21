@@ -9,6 +9,7 @@ import { requiresApproval } from "../../policy";
 import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
 import { recordEvidenceText } from "../../evidence";
 import { fallbackFinishReport, parseFinishReport, renderFinishReport } from "../../finish-report";
+import { loadPlan, nextPending } from "../../planner";
 import { finalizeToolResult } from "../../toolResults";
 import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../../lib/vision";
 import { describeError } from "../../../shared/protocol";
@@ -28,6 +29,7 @@ import type { LoopState, StepData } from "./state";
 
 const NUDGE_EVERY = 8;
 const KNOWLEDGE_TOOLS = new Set("memory_document memory_write conversation_search skill_learn skill_save".split(" "));
+const VISION_TOOLS = new Set("page_screenshot page_fullshot document_fetch document_read".split(" "));
 
 /**
  * Commit a successful `finish` call: persist the report on the run, end the run
@@ -45,6 +47,18 @@ async function applyFinishReport(state: LoopState, draft: StepData["draft"], par
       summary: "invalid finish report",
       error: parsed.error,
       content: `${parsed.error} Re-issue finish with a summary, at least one observed evidence entry, and a confidence of high, medium or low.`
+    };
+    return;
+  }
+
+  const plan = await loadPlan(state.chatId).catch(() => null);
+  const open = plan ? nextPending(plan) : null;
+  if (open) {
+    part.status = "error";
+    part.outcome = {
+      ok: false,
+      summary: "plan has open items",
+      content: `Finish refused: the plan still has open item "${open.text}" (${open.id}). Complete it and mark it done with evidence, or mark it skipped with a blocker, then call finish again.`
     };
     return;
   }
@@ -245,8 +259,7 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
       }
     }
 
-    const visionTools = new Set("page_screenshot page_fullshot document_fetch document_read".split(" "));
-    if (settings.vision && visionTools.has(part.name)) {
+    if (settings.vision && VISION_TOOLS.has(part.name)) {
       const data = outcome.data;
       if (data && typeof data === "object" && typeof (data as { dataUrl?: unknown }).dataUrl === "string") {
         const dataUrl = (data as { dataUrl: string }).dataUrl;

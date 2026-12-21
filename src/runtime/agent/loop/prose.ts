@@ -16,10 +16,14 @@ const FUTURE_ACTION = new RegExp(
 );
 
 const CONTINUING = /^\s*(?:proceeding|continuing)\b/i;
+/** A future marker can also introduce a settled answer ("I'll wait for you"). */
+const SETTLED =
+  /\b(?:wait\s+(?:for|until)\s+(?:you|your|a\s+reply|the\s+user)|go\s+with|leave\s+(?:it|that|this|the\s+tab)|stop\s+here|finish\s+here|end\s+here)\b/i;
 
 /** True when the prose looks like a promise to act rather than a final answer. */
 export function looksUnfinishedProse(text: string): boolean {
   const value = String(text ?? "").trim();
   if (!value) return true;
+  if (SETTLED.test(value)) return false;
   return CONTINUING.test(value) || FUTURE_ACTION.test(value);
 }

@@ -92,13 +92,17 @@ export class AgentSession {
 
   async resume(run: Run): Promise<void> {
     if (this.running) throw new Error("A run is already in progress. Stop it first.");
-    const settings = this.deps.getSettings();
+    const base = this.deps.getSettings();
+    const settings: Settings = run.extraSteps
+      ? { ...base, maxSteps: base.maxSteps + run.extraSteps }
+      : base;
 
     this.running = true;
     this.controller = new AbortController();
     run.status = "running";
     run.endedAt = undefined;
     run.error = undefined;
+    run.report = undefined;
     await runStore.save(run);
     this.deps.events.onRun(run);
 
