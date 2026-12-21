@@ -10,6 +10,9 @@ import { cleanText, type ParsedDocument } from "./text";
  * rather than pretending the document was empty.
  */
 
+/** Cap the page count so a corrupt /Count cannot inflate it without bound. */
+const MAX_PAGES = 10_000;
+
 function latin1(bytes: Uint8Array): string {
   let text = "";
   const chunk = 0x8000;
@@ -96,20 +99,27 @@ export async function parsePdf(name: string, bytes: Uint8Array): Promise<ParsedD
     if (chunks.length > 500) break;
   }
 
-  const text = cleanText(chunks.join("\n"));
-  const pageCount = Math.max(0, ...[...source.matchAll(/\/Count\s+(\d+)/g)].map((hit) => Number(hit[1] ?? 0)));
-  const images = (source.match(/\/Subtype\s*\/Image\b/g) ?? []).length;
-  const scanned = text.length < 20 && images > 0;
+  const encrypted = /\/Encrypt\b/.test(source);
+  // Encrypted streams cannot be decrypted here, so any text scraped from them
+  // is noise rather than content.
+  const text = encrypted ? "" : cleanText(chunks.join("\n"));
+  const pageObjects = (source.match(/\/Type\s*\/Page\b/g) ?? []).length;
+  const maxCount = Math.max(0, ...[...source.matchAll(/\/Count\s+(\d+)/g)].map((hit) => Number(hit[1] ?? 0)));
+  const pageCount = Math.min(MAX_PAGES, pageObjects || maxCount);
+  // Object streams and broken font maps can hide both text and the /Image
+  // marker, so little extracted text is itself the signal for a vision fallback.
+  const scanned = !encrypted && text.length < 20;
   return {
     text,
     title: name,
     format: "pdf",
     pages: pageCount || undefined,
     scanned,
-    warning: scanned
-      ? "This PDF has no text layer (it looks scanned or image-only). OCR is not available. With vision enabled, open the PDF in a tab and use cdp page_fullshot to read the page image, or ask for a text version."
-      : text.length < 20
-        ? "Little or no text could be extracted. The PDF may use embedded fonts; OCR is not available."
+    ...(encrypted ? { encrypted: true } : {}),
+    warning: encrypted
+      ? "This PDF is encrypted (password-protected), so its text could not be extracted. Ask the user for the password or an unlocked copy; a screenshot cannot reveal encrypted content."
+      : scanned
+        ? "This PDF has no text layer (it looks scanned or image-only). OCR is not available. With vision enabled, open the PDF in a tab and use cdp page_fullshot to read the page image, or ask for a text version."
         : "Text was extracted from PDF content streams; reading order and tables may be imperfect."
   };
 }

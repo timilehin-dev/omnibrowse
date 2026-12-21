@@ -5,8 +5,10 @@ export type ParsedDocument = {
   title: string;
   format: string;
   pages?: number;
-  /** True when a PDF has no text layer and only image content. */
+  /** True when a PDF has no usable text layer (scanned, image-only, or unreadable fonts). */
   scanned?: boolean;
+  /** True when the PDF dictionary marks it encrypted; text cannot be read. */
+  encrypted?: boolean;
   warning?: string;
 };
 

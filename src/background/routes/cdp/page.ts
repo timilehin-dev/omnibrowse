@@ -49,13 +49,16 @@ export const cdpPageRoutes: Record<string, RouteHandler> = {
   "cdp.screenshot": async (params) => {
     const tabId = requireTabId(params);
     const full = params.full === true;
+    const scale = num(params, "scale");
+    const clampedScale = scale === undefined ? 1 : Math.min(4, Math.max(1, scale));
 
     const shot = await withCdp(tabId, async (send) => {
       await send("Page.enable", {});
       return (await send("Page.captureScreenshot", {
         format: "png",
         fromSurface: true,
-        captureBeyondViewport: full
+        captureBeyondViewport: full,
+        scale: clampedScale
       })) as { data?: string };
     });
 
@@ -64,6 +67,7 @@ export const cdpPageRoutes: Record<string, RouteHandler> = {
     return {
       tabId,
       full,
+      scale: clampedScale,
       dataUrl: `data:image/png;base64,${shot.data}`,
       bytes: Math.round(shot.data.length * 0.75)
     };

@@ -71,7 +71,10 @@ export async function reloadTab(tabId?: number): Promise<TabInfo> {
 }
 
 export async function navigateTab(url: string, tabId?: number): Promise<TabInfo> {
-  const target = normalizeUrl(url);
+  // Same exception as createTab: our own attachment blob is local, so a page
+  // fragment (for PDF #page=N) must not be rejected by normalizeUrl.
+  const internal = url.startsWith(`blob:chrome-extension://${chrome.runtime.id}/`);
+  const target = internal ? url : normalizeUrl(url);
   if (typeof tabId === "number") {
     const updated = await chrome.tabs.update(tabId, { url: target });
     if (!updated) throw new Error(`Tab ${tabId} could not be navigated.`);
