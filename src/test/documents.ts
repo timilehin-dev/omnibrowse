@@ -118,8 +118,34 @@ await check("image-only PDFs are reported as scanned", async () => {
   assert.equal(result.format, "pdf");
   assert.equal(result.pages, 2);
   assert.equal(result.scanned, true);
+  assert.equal(result.encrypted, undefined);
   assert.match(result.warning ?? "", /no text layer/i);
   assert.match(result.warning ?? "", /vision/i);
+});
+
+await check("low-text PDFs without an /Image marker still try vision", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 1>>endobj\n2 0 obj<</Length 0>>\nstream\n\nendstream\nendobj\n%%EOF`;
+  const result = await parseDocument("fonts.pdf", new TextEncoder().encode(pdf));
+  assert.equal(result.scanned, true);
+  assert.match(result.warning ?? "", /no text layer/i);
+});
+
+await check("encrypted PDFs are flagged and never treated as scanned", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 4>>endobj\n2 0 obj<</Encrypt 3 0 R>>endobj\n%%EOF`;
+  const result = await parseDocument("locked.pdf", new TextEncoder().encode(pdf));
+  assert.equal(result.encrypted, true);
+  assert.equal(result.scanned, false);
+  assert.equal(result.pages, 4);
+  assert.match(result.warning ?? "", /encrypted/i);
+  assert.doesNotMatch(result.warning ?? "", /vision/i);
+});
+
+await check("page count prefers /Type /Page objects over a stale /Count", async () => {
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Pages/Count 99>>endobj\n` +
+    `2 0 obj<</Type/Page/Parent 1 0 R>>endobj\n3 0 obj<</Type/Page/Parent 1 0 R>>endobj\n` +
+    `4 0 obj<</Type/Page/Parent 1 0 R>>endobj\n%%EOF`;
+  const result = await parseDocument("pages.pdf", new TextEncoder().encode(pdf));
+  assert.equal(result.pages, 3);
 });
 
 await check("unsupported formats fail with a useful message", async () => {
