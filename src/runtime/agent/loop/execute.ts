@@ -58,7 +58,7 @@ async function applyFinishReport(state: LoopState, draft: StepData["draft"], par
     part.outcome = {
       ok: false,
       summary: "plan has open items",
-      content: `Finish refused: the plan still has open item "${open.text}" (${open.id}). Complete it and mark it done with evidence, or mark it skipped with a blocker, then call finish again.`
+      content: `Finish refused: the plan still has open item "${open.text}" (${open.id}). Complete it and mark it done with evidence, or mark it skipped with a blocker, then call finish again. If this plan is stale, clear it with task {op:"plan",action:"clear"}.`
     };
     return;
   }

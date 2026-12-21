@@ -148,7 +148,7 @@ npm run typecheck    # tsc --noEmit, strict
 npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
-npm test             # 747 checks across 62 suites
+npm test             # 756 checks across 62 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 npm run live-eval    # opt-in: load the extension in headless Chromium and smoke the bridge
 npm run live-tasks   # opt-in: drive real browser tasks through the extension

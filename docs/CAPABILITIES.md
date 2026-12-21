@@ -117,7 +117,7 @@ Today the extension exposes **16 tools** (model-facing) — fifteen operation-st
 | Read and write the clipboard | `clipboardRead` / `clipboardWrite` + offscreen | `clipboard_*` | 🟡 |
 | Local workspace files | File System Access API in the panel | `workspace_*` | 🟡 |
 | Attach a document to the conversation | User-gesture file input + IndexedDB artifact | panel Attach | ✅ |
-| Ingest txt, md, csv, json, docx, xlsx, pdf | Dependency-free parsers + ZIP/DEFLATE + bounded PDF text extraction; image-only PDFs fall back to a first-page screenshot when vision is on | `document_read` | ✅ |
+| Ingest txt, md, csv, json, docx, xlsx, pdf | Dependency-free parsers + ZIP/DEFLATE + bounded PDF text extraction; image-only PDFs fall back to up to three stitched page screenshots when vision is on | `document_read` | ✅ |
 | Structured extraction to validated JSON | RFC-4180 reader + schema-aware row mapping, type coercion, rejected rows explained; spreadsheet and page text share one path | `structured_extract` + `runtime/structured` | ✅ |
 | Find documents on the open web | Public search endpoint, parsed results | `web_search` | ✅ |
 | Download and read a document from a URL | Bounded service-worker fetch + site policy + artifact store | `document_fetch` | ✅ |

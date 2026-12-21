@@ -172,6 +172,7 @@ await check("multi-page scanned PDFs capture and stitch up to three pages", asyn
   assert.deepEqual(info, { width: 800, height: 1812 });
   // Round-trip the stitched PNG through the decoder to prove the IDAT is valid.
   assert.deepEqual(pngInfo(await stitchPng([dataUrl, dataUrl])), { width: 800, height: 3630 });
+  assert.equal((result.data as { attachedPages: number }).attachedPages, 3);
   assert.match(String(result.content), /attached pages 1–3 as one image/i);
   assert.match(String(result.content), /\(4 pages\)/);
   assert.match(String(result.content), /Page 4 is not attached/);

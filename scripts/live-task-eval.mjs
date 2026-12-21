@@ -222,7 +222,7 @@ const PAGES = {
 };
 
 /** A minimal image-only PDF, used when /tmp/scan.pdf is not available. */
-function buildScanPdf() {
+function buildScanPdf(pageCount = 1) {
   const width = 64;
   const height = 24;
   const rgb = Buffer.alloc(width * height * 3);
@@ -236,10 +236,18 @@ function buildScanPdf() {
     }
   }
   const content = Buffer.from("q 600 0 0 200 0 0 cm /Im0 Do Q\n", "latin1");
+  const pageIds = Array.from({ length: pageCount }, (_, index) => 3 + index);
+  const imageId = 3 + pageCount;
+  const contentId = imageId + 1;
   const bodies = [
     Buffer.from("<< /Type /Catalog /Pages 2 0 R >>", "latin1"),
-    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "latin1"),
-    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>", "latin1"),
+    Buffer.from(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageCount} >>`, "latin1"),
+    ...pageIds.map((id) =>
+      Buffer.from(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+        "latin1"
+      )
+    ),
     Buffer.concat([
       Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${rgb.length} >>\nstream\n`, "latin1"),
       rgb,
@@ -282,17 +290,19 @@ function loadScanPdf() {
 }
 
 const SCAN_PDF = loadScanPdf();
+const SCAN_PDF_2 = buildScanPdf(2);
 
 function startFixtureServer() {
   fixtureServer = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (url.pathname === "/scan.pdf") {
+    if (url.pathname === "/scan.pdf" || url.pathname === "/scan2.pdf") {
+      const pdf = url.pathname === "/scan2.pdf" ? SCAN_PDF_2 : SCAN_PDF;
       response.writeHead(200, {
         "content-type": "application/pdf",
-        "content-length": SCAN_PDF.length,
+        "content-length": pdf.length,
         "cache-control": "no-store"
       });
-      response.end(SCAN_PDF);
+      response.end(pdf);
       return;
     }
     const body = PAGES[url.pathname];
@@ -524,6 +534,45 @@ const TASKS = [
       const data = ok?.outcome?.data ?? {};
       if (data.scanned !== true) errors.push("tool outcome did not mark the PDF as scanned");
       if (typeof data.dataUrl !== "string" || !data.dataUrl.startsWith("data:image/")) errors.push("tool outcome had no page image");
+      return errors;
+    }
+  },
+  {
+    id: "scanned-pdf-multipage",
+    path: "/scan",
+    goal: (env) => `Read the two-page scanned PDF at ${env.baseUrl}/scan2.pdf and tell me what both pages show.`,
+    denyApprovals: false,
+    turns: [
+      (ctx, env) => ({ calls: [{ name: "documents", args: { op: "fetch", url: `${env.baseUrl}/scan2.pdf` } }] }),
+      (ctx) => ({
+        calls: [
+          {
+            name: "finish",
+            args: {
+              summary: "The two-page scanned PDF had no text layer; the extension attached pages 1-2 as one image.",
+              evidence: [ctx.lineFor("attached pages 1") || "The document tool reported pages 1-2 were attached as one image."],
+              confidence: "high"
+            }
+          }
+        ]
+      })
+    ],
+    async verify({ run, messages }) {
+      const errors = [];
+      if (run.status !== "done") errors.push(`run status ${run.status}`);
+      const parts = messages
+        .flatMap((message) => message.parts)
+        .filter((part) => part.type === "tool" && part.name === "documents" && part.args?.op === "fetch");
+      const ok = parts.find((part) => part.status === "ok");
+      if (!ok) errors.push("documents fetch did not succeed");
+      const content = String(ok?.outcome?.content ?? ok?.outcome?.summary ?? "");
+      const data = ok?.outcome?.data ?? {};
+      if (!/attached pages 1/i.test(content)) errors.push(`tool content did not report attached pages: ${content.slice(0, 300)}`);
+      if (data.scanned !== true) errors.push("tool outcome did not mark the PDF as scanned");
+      if (data.attached !== true) errors.push("tool outcome did not report an attachment");
+      if (!(Number(data.pages) >= 2)) errors.push(`parsed page count was ${data.pages}`);
+      if (!(Number(data.attachedPages) >= 2)) errors.push(`attached page count was ${data.attachedPages}`);
+      if (typeof data.dataUrl !== "string" || !data.dataUrl.startsWith("data:image/")) errors.push("tool outcome had no stitched page image");
       return errors;
     }
   }

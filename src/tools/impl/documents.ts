@@ -242,7 +242,7 @@ export const TOOLS: ToolDefinition[] = [
         bytes: fetched.bytes,
         scanned: Boolean(parsed.scanned),
         attached: Boolean(shot),
-        ...(shot ? { pages: parsed.pages, warning: parsed.warning, tabId: shot.tabId, dataUrl: shot.dataUrl } : {})
+        ...(shot ? { pages: parsed.pages, attachedPages: shot.pages, warning: parsed.warning, tabId: shot.tabId, dataUrl: shot.dataUrl } : {})
       });
     }),
   tool("documents", "document_read", "Read a document the user attached or one previously downloaded. Accepts the @artifact:<id> mention from the chat or a filename. Returns extracted text for txt, md, csv, json, docx, xlsx and pdf.", "read", "never", {
@@ -269,7 +269,7 @@ export const TOOLS: ToolDefinition[] = [
         format: parsed.format,
         scanned: Boolean(parsed.scanned),
         attached: Boolean(shot),
-        ...(shot ? { pages: parsed.pages, warning: parsed.warning, tabId: shot.tabId, dataUrl: shot.dataUrl } : {})
+        ...(shot ? { pages: parsed.pages, attachedPages: shot.pages, warning: parsed.warning, tabId: shot.tabId, dataUrl: shot.dataUrl } : {})
       });
     })
 ];

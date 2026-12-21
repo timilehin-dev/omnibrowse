@@ -145,7 +145,7 @@ Fill this in after the run. A phase passes only when every section is `PASS` or 
     - **Expected:** the first click only arms the delete and the row stays; the second click removes the file immediately, the count drops, the selection clears if it was open, and the file is still gone after closing and reopening the panel. Other clippings and chat transcripts remain intact.
     - **Failure signature:** one click deletes without confirmation, the row stays after confirming, or the deleted file returns after reopening.
 33c. Attach a scanned/image-only PDF with Settings ▸ Agent ▸ **Show screenshots to the model** on, then ask what it says.
-    - **Expected:** `document_read` opens the PDF in a background tab, captures page 1 and the model describes the page image. A PDF-viewer tab may stay open. For later pages, ask for page N; the agent can reopen the PDF with `#page=N` and use `cdp page_fullshot`.
+    - **Expected:** `document_read` opens the PDF in a background tab, captures up to the first three pages, stitches them into one image and the model describes the pages. A PDF-viewer tab may stay open. For later pages, ask for page N; the agent can reopen the PDF with `#page=N` and use `cdp page_fullshot`.
     - **Without vision:** the tool says OCR is unavailable and tells the agent to enable vision or ask for a text version. It does not invent text.
     - **Failure signature:** the tool reports an empty document with no warning, or the screenshot is blank after the viewer finishes loading.
 

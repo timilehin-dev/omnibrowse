@@ -112,25 +112,26 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
 
 async function continueRun(input: { chatId: string; runId: string }): Promise<StartRunResult> {
   const { chatId, runId } = input;
+  const stop = async (text: string, error: string, run: Run | null = null): Promise<StartRunResult> => {
+    await publish(busEvent({ type: "notice", text }));
+    await publish(busEvent({ type: "status", chatId, status: "idle" }));
+    await publish(busEvent({ type: "chat", chatId }));
+    return { run, error };
+  };
+
   if (sessions.has(chatId)) {
-    await publish(
-      busEvent({ type: "notice", text: "A run is already in progress in this chat. Wait for it to finish, or stop it first." })
-    );
-    return { run: null, error: "run already in progress" };
+    return stop("A run is already in progress in this chat. Wait for it to finish, or stop it first.", "run already in progress");
   }
 
-  const run = await runStore.get(runId);
+  const run = await runStore.get(runId).catch(() => undefined);
   if (!run || run.chatId !== chatId) {
-    await publish(busEvent({ type: "notice", text: "That run is no longer available to continue." }));
-    return { run: null, error: "run not found" };
+    return stop("That run is no longer available to continue.", "run not found");
   }
   if (run.status === "running") {
-    await publish(busEvent({ type: "notice", text: "That run is already in progress." }));
-    return { run, error: "run already in progress" };
+    return stop("That run is already in progress.", "run already in progress", run);
   }
   if (run.status === "done") {
-    await publish(busEvent({ type: "notice", text: "That run already finished; send a new message to keep working." }));
-    return { run, error: "run already done" };
+    return stop("That run already finished; send a new message to keep working.", "run already done", run);
   }
 
   await refreshSettings();
