@@ -25,6 +25,8 @@ const baseState = {
   sending: false
 };
 
+const verboseState = { ...baseState, settings: { ...DEFAULT_SETTINGS, showActivity: true } };
+
 let passed = 0;
 function check(name: string, fn: () => void): void {
   try {
@@ -68,10 +70,64 @@ check("renders the empty state with suggestions", () => {
   assert.match(view.root.textContent ?? "", /Summarise this page/);
 });
 
-check("renders a user turn and an assistant turn with a tool card", () => {
+check("quiet mode shows the user turn and the final deliverable only", () => {
   const view = new ChatView();
   view.update({
     ...baseState,
+    messages: [
+      { id: "q1", chatId: "c", seq: 1, role: "user", parts: [{ type: "text", text: "Find the price" }], createdAt: 0, runId: "r1" },
+      {
+        id: "q2",
+        chatId: "c",
+        seq: 2,
+        role: "assistant",
+        parts: [{ type: "text", text: "Let me inspect the page." }, toolPart("q2-tool", "page_snapshot")],
+        createdAt: 1,
+        runId: "r1"
+      },
+      {
+        id: "q3",
+        chatId: "c",
+        seq: 3,
+        role: "assistant",
+        parts: [{ type: "text", text: "The price is $10." }],
+        createdAt: 2,
+        runId: "r1",
+        final: true
+      }
+    ]
+  });
+  const text = view.root.textContent ?? "";
+  assert.match(text, /Find the price/);
+  assert.match(text, /The price is \$10\./);
+  assert.doesNotMatch(text, /Let me inspect the page/);
+  assert.equal(countByClass(view.root, "step"), 0, "quiet mode hides tool steps");
+});
+
+check("quiet mode shows one working line while the run is live", () => {
+  const view = new ChatView();
+  view.update({
+    ...baseState,
+    status: "thinking",
+    sending: true,
+    run: { id: "r2" } as never,
+    messages: [
+      { id: "w1", chatId: "c", seq: 1, role: "user", parts: [{ type: "text", text: "Open the docs" }], createdAt: 0, runId: "r2" },
+      { id: "w2", chatId: "c", seq: 2, role: "assistant", parts: [{ type: "text", text: "I will look." }], createdAt: 1, runId: "r2" }
+    ]
+  });
+  const working = findByClass(view.root, "working");
+  assert.ok(working, "working indicator exists");
+  assert.equal(working?.hidden, false, "working indicator is visible");
+  assert.match(view.root.textContent ?? "", /Working…/);
+  assert.doesNotMatch(view.root.textContent ?? "", /I will look/);
+  assert.equal(countByClass(view.root, "step"), 0, "no steps while quiet");
+});
+
+check("renders a user turn and an assistant turn with a tool card", () => {
+  const view = new ChatView();
+  view.update({
+    ...verboseState,
     messages: [
       { id: "m1", chatId: "c", seq: 1, role: "user", parts: [{ type: "text", text: "open the docs" }], createdAt: 0 },
       {
@@ -107,7 +163,7 @@ check("renders a user turn and an assistant turn with a tool card", () => {
 check("groups a step's tool calls and folds them once finished", () => {
   const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [
       {
         id: "s1",
@@ -170,7 +226,7 @@ function toolPart(callId: string, name: string, status = "ok") {
 check("merges tool-only turns into the decision that started them", () => {
   const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [
       {
         id: "d1",
@@ -194,7 +250,7 @@ check("merges tool-only turns into the decision that started them", () => {
 check("starts a new group when the model thinks again", () => {
   const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [
       { id: "e1", chatId: "c", seq: 1, role: "assistant", parts: [{ type: "text", text: "First." }, toolPart("c1", "page_snapshot")], createdAt: 0 },
       { id: "e2", chatId: "c", seq: 2, role: "assistant", parts: [toolPart("c2", "page_click")], createdAt: 1 },
@@ -211,7 +267,7 @@ check("starts a new group when the model thinks again", () => {
 check("keeps a running step expanded", () => {
   const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [
       {
         id: "s2",
@@ -241,7 +297,7 @@ check("keeps a running step expanded", () => {
 check("expands a folded step when its header is clicked", () => {
   const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [
       {
         id: "s3",
@@ -277,11 +333,11 @@ check("expands a folded step when its header is clicked", () => {
 
 check("renders a streaming draft and appends deltas", () => {  const view = new ChatView();
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [{ id: "d1", chatId: "c", seq: 1, role: "assistant", parts: [{ type: "text", text: "Hel" }], createdAt: 0 }]
   });
   view.update({
-    ...baseState,
+    ...verboseState,
     messages: [{ id: "d1", chatId: "c", seq: 1, role: "assistant", parts: [{ type: "text", text: "Hello there" }], createdAt: 0 }]
   });
   assert.match(view.root.textContent ?? "", /Hello there/);
@@ -558,6 +614,7 @@ check("builds every field", () => {
     // The Agent-section toggles added for the performance redesign must render.
     "Run independent reads in parallel", "Consolidation nudges", "Progress checks",
     "Sub-goal plans",
+    "Show agent activity",
     "Max background runs",
     "Show screenshots to the model",
     "Suggest memories after runs", "Suggest skills after complex runs"

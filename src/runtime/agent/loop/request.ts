@@ -300,6 +300,7 @@ export async function requestTurn(state: LoopState): Promise<StepData | null> {
   }
 
   draft.parts = parts;
+  draft.final = calls.length === 0;
   await chatStore.append(draft);
   state.deps.events.onMessage(draft);
   await runStore.save(run);

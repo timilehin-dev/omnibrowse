@@ -14,13 +14,13 @@ load dist/ → open the side panel → paste an OpenAI-compatible endpoint + key
 
 The full surface is implemented: **16 model-facing tools** across 15 groups. Fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) take an `op`, backed by 94 handler-level capabilities that remain callable by their old names as dispatch aliases. `finish` stays a direct tool because it commits the run.
 
-- **Explicit finish** — a run ends through the `finish` tool, not prose: a summary, at least one observed evidence item, a confidence level and optional next steps/artifacts. It is persisted as `Run.report`, replaces the draft answer with a rendered report in the chat and shows as an Outcome card in the run report. A prose-only answer still closes the run, but is recorded as low confidence; a prose turn that clearly announces a next action ("I'll click Save now") gets one continuation nudge first, so an unfinished task is not mistaken for a final answer.
+- **Explicit finish** — a run ends through the `finish` tool, not prose: a summary, at least one observed evidence item, a confidence level and optional next steps/artifacts. It is persisted as `Run.report`, replaces the draft answer with a concise summary (plus artifact names) in the chat and shows as a full Outcome card in the exported report. A prose-only answer still closes the run, but is recorded as low confidence; a prose turn that clearly announces a next action ("I'll click Save now") gets one continuation nudge first, so an unfinished task is not mistaken for a final answer.
 - **Safety** — per-site `allow / ask / block` enforced in the service worker before any capability runs; outbound channels (clipboard, downloads, cookie writes) gated for unattended runs; schedules auto-pause after three consecutive failures.
 - **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
 - **Memory (P5)** — BM25 retrieval over IndexedDB with scope boosting and recency decay. `memory_write/search/list/delete`; site-scoped facts surface automatically in the prompt. After a finished run, **post-run memory extraction** digests the chat and proposes a handful of durable memories (preferences, entities, site quirks) as a review card — nothing is stored until you save it. Toggle it off in Settings → Agent.
 - **Skills (P6)** — markdown procedures with frontmatter, progressive disclosure (the index costs a few hundred tokens, bodies load on demand), `skill_learn` distils a run into a reusable procedure, and a sandboxed page runs skill code with no `chrome.*` access. The sandbox is an isolated blank origin: it has **no page DOM and no network** of its own, so skill code reaches the viewed page only through the proxied `call(tool, args)` helper — and that helper resolves with the tool's **full outcome**, so read page text via `call("page_text")` and inspect the returned `.content` / `.data` (not `document`). A skill that probes `document`/`page` globals, or forgets a final `return`, yields an empty result; `skill_run` now points out exactly that when it does.
 - **Power tier (P7)** — CDP through `chrome.debugger`: trusted input, file upload, `page_eval`, full-page screenshots, accessibility tree, PDF, network bodies, emulation. Plus cookies, history, bookmarks, downloads, reading list, `declarativeNetRequest` blocking, and MHTML capture.
-- **Interface (P8)** — Jobs view (schedules + tasks), artifacts browser, onboarding, export/import, cost accounting.
+- **Interface (P8)** — Jobs view (schedules + tasks), artifacts browser, onboarding, export/import, cost accounting. The chat is deliverable-only by default: tool steps, intermediate reasoning and the live journal stay internal. Turn on **Settings → Agent → Show agent activity** to inspect them; the exported run report always keeps the full detail.
 - **Perception, action, loop hardening (P0–P3)** — as before: adaptive clicking, verified typing, per-step tool groups, approval gates, history.
 
 The full intended surface is catalogued in [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md). The redesigned sidebar Agentic Desk, and the honest answer to the agent's own limitations list, are in [`docs/DESK.md`](docs/DESK.md).
@@ -63,6 +63,7 @@ Open **Settings** in the panel.
 | Tool calling | `Auto` uses native tools and falls back to the text protocol on rejection. |
 | Max steps | Hard ceiling per run. |
 | Approvals | `Ask` gates irreversible actions; `Never ask` disables the gate. |
+| Show agent activity | Off by default. Reveals tool steps, intermediate reasoning and the live journal; the final answer stays concise either way. |
 
 ### Tool calling modes
 
@@ -149,7 +150,7 @@ npm run build        # esbuild → dist/
 npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
 npm run icons        # re-render icon-16/32/48/128.png from src/icons/icon.svg
-npm test             # 757 checks across 62 suites
+npm test             # 759 checks across 62 suites
 npm run verify       # typecheck + both builds + the whole test suite, one gate
 npm run live-eval    # opt-in: load the extension in headless Chromium and smoke the bridge
 npm run live-tasks   # opt-in: drive real browser tasks through the extension

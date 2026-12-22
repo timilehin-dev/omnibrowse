@@ -132,3 +132,28 @@
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-muted); font-size: 11px; }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Deliverable-only chat: one quiet progress line, no tool transcript. */
+.working {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 11px 5px;
+  color: var(--ink-subtle);
+  font-size: 11px;
+}
+.working[hidden] { display: none; }
+.working-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--running);
+  animation: working-pulse 1.2s ease-in-out infinite;
+}
+@keyframes working-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-dot { animation: none; opacity: 1; }
+}

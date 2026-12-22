@@ -8,7 +8,7 @@ import { executeTool } from "../../../tools/registry";
 import { requiresApproval } from "../../policy";
 import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
 import { recordEvidenceText } from "../../evidence";
-import { fallbackFinishReport, parseFinishReport, renderFinishReport } from "../../finish-report";
+import { fallbackFinishReport, parseFinishReport, renderChatAnswer } from "../../finish-report";
 import { loadPlan, nextPending } from "../../planner";
 import { finalizeToolResult } from "../../toolResults";
 import { planVisionImage, screenshotCostNote, visionBase64Length } from "../../../lib/vision";
@@ -68,8 +68,9 @@ async function applyFinishReport(state: LoopState, draft: StepData["draft"], par
   state.run.status = "done";
   state.run.endedAt = Date.now();
 
-  const rendered = renderFinishReport(parsed.report);
+  const rendered = renderChatAnswer(parsed.report);
   draft.parts = [{ type: "text", text: rendered }, ...draft.parts.filter((item) => item.type !== "text")];
+  draft.final = true;
   state.deps.events.onMessage(draft);
   await chatStore.update(draft);
   await runStore.save(state.run);

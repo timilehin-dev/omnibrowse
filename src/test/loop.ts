@@ -69,8 +69,9 @@ await check("a tool-then-finish run ends done with a report and no extra turn", 
   // The stored assistant message is the rendered report, not the draft prose.
   const final = capture.messages[capture.messages.length - 1];
   const text = final.parts.filter((part) => part.type === "text").map((part) => (part as { text: string }).text).join("\n");
-  assert.ok(text.includes("The headline says Example."), "the summary is rendered");
-  assert.ok(text.includes("page_snapshot showed the heading 'Example'"), "the evidence is rendered");
+  assert.equal(text, "The headline says Example.", "the chat carries the deliverable, not the report scaffolding");
+  assert.equal(final.final, true, "the deliverable is marked as the run's final message");
+  assert.ok(!text.includes("page_snapshot showed the heading 'Example'"), "evidence stays in the run report, not the chat");
   // The status stream ended idle and passed through acting.
   assert.ok(capture.statuses.includes("acting"), "went to acting while the tool ran");
   assert.equal(capture.statuses[capture.statuses.length - 1], "idle", "returned to idle");

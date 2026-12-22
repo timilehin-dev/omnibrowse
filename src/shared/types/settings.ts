@@ -47,6 +47,8 @@ export type Settings = {
   planNudge: boolean;
   /** When a screenshot tool runs, attach its image to the next model call so a vision-capable endpoint can actually see it. Off = text-only reasoning. */
   vision: boolean;
+  /** Show tool steps and intermediate reasoning in the transcript. Off = deliverable-only chat. */
+  showActivity: boolean;
   /** Block page-derived text from being sent to another host or outbound channel. */
   exfiltrationGuard: boolean;
   /** Ordered fallback providers, tried when the primary errors or is unreachable. */
@@ -88,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   progressNudge: true,
   planNudge: true,
   vision: false,
+  showActivity: false,
   exfiltrationGuard: true,
   fallbacks: [],
   routing: {},

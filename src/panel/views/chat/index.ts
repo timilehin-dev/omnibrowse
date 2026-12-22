@@ -12,10 +12,40 @@ import { Composer } from "./composer";
 
 const SUGGESTIONS = ["Summarise this page", "Find the pricing on this site", "Search this site and open the top result"];
 
+/**
+ * Deliverable-only transcript: user turns plus the one assistant message that
+ * carries each run's final answer. Older chats predate `Message.final`, so the
+ * last text-bearing assistant turn of a completed run is used as a fallback.
+ */
+function quietMessages(messages: State["messages"], activeRunId?: string): State["messages"] {
+  // Messages without a runId are grouped by the user turn that started them.
+  const keys = new Map<string, string>();
+  let legacyKey = "legacy";
+  for (const message of messages) {
+    if (message.role === "user") legacyKey = message.runId ?? message.id;
+    keys.set(message.id, message.runId ?? legacyKey);
+  }
+  const finalRuns = new Set(messages.filter((message) => message.final).map((message) => keys.get(message.id) ?? message.id));
+  const lastText = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    if (!message.parts.some((part) => part.type === "text" && part.text.trim())) continue;
+    lastText.set(keys.get(message.id) ?? message.id, message.id);
+  }
+  return messages.filter((message) => {
+    if (message.role === "user") return true;
+    if (message.final) return true;
+    const runKey = keys.get(message.id) ?? message.id;
+    return runKey !== activeRunId && !finalRuns.has(runKey) && lastText.get(runKey) === message.id;
+  });
+}
+
 export class ChatView {
   readonly root: HTMLElement;
   private readonly scroller: HTMLElement;
   private readonly thread: HTMLElement;
+  private readonly working: HTMLElement;
+  private readonly workingText: HTMLElement;
   private readonly empty: HTMLElement;
   private readonly noticeHost: HTMLElement;
   private readonly approvalHost: HTMLElement;
@@ -33,9 +63,16 @@ export class ChatView {
 
   constructor() {
     this.thread = h("div", { class: "thread" });
+    this.workingText = h("span", { class: "working-text", text: "Working…" });
+    this.working = h(
+      "div",
+      { class: "working", role: "status", "aria-live": "polite", hidden: true },
+      h("span", { class: "working-dot" }),
+      this.workingText
+    );
     this.empty = this.buildEmpty();
 
-    this.scroller = h("div", { class: "scroller" }, this.thread, this.empty);
+    this.scroller = h("div", { class: "scroller" }, this.thread, this.working, this.empty);
     this.scroller.addEventListener("scroll", () => {
       this.stick = this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 64;
     });
@@ -82,9 +119,21 @@ export class ChatView {
   }
 
   update(state: State): void {
-    const hasMessages = state.messages.length > 0;
-    this.empty.hidden = hasMessages;
+    const quiet = state.settings.showActivity !== true;
+    const busy = state.sending || state.status !== "idle";
+    // A run without a deliverable (budget, error, cancel) has nothing to show
+    // in quiet mode; its notice and Continue button carry the outcome instead.
+    const activeRunId = state.run && state.run.status !== "done" ? state.run.id : busy ? "__active__" : undefined;
+    const visible = quiet ? quietMessages(state.messages, activeRunId) : state.messages;
+    const hasMessages = visible.length > 0;
+    this.empty.hidden = hasMessages || busy;
     this.thread.hidden = !hasMessages;
+    this.working.hidden = !quiet || !busy;
+    this.workingText.textContent = busy
+      ? state.status === "waiting-approval"
+        ? "Waiting for approval…"
+        : "Working…"
+      : "";
 
     // Group tool calls by decision: a new group starts at an assistant message
     // that carries text (the model thinking or deciding) or at the first
@@ -95,28 +144,30 @@ export class ChatView {
     let current: { index: number; parts: ToolPart[]; ownerId: string } | null = null;
     let stepIndex = 0;
 
-    for (const message of state.messages) {
-      if (message.role === "user") {
-        current = null;
-        continue;
+    if (!quiet) {
+      for (const message of visible) {
+        if (message.role === "user") {
+          current = null;
+          continue;
+        }
+        const tools = message.parts.filter((part): part is ToolPart => part.type === "tool");
+        const hasText = message.parts.some((part) => part.type === "text" && part.text.trim());
+        if (tools.length === 0) {
+          current = null;
+          continue;
+        }
+        if (!current || hasText) {
+          stepIndex += 1;
+          current = { index: stepIndex, parts: [], ownerId: message.id };
+          groups.set(message.id, { index: stepIndex, parts: current.parts });
+        }
+        current.parts.push(...tools);
+        ownerOf.set(message.id, current.ownerId);
       }
-      const tools = message.parts.filter((part): part is ToolPart => part.type === "tool");
-      const hasText = message.parts.some((part) => part.type === "text" && part.text.trim());
-      if (tools.length === 0) {
-        current = null;
-        continue;
-      }
-      if (!current || hasText) {
-        stepIndex += 1;
-        current = { index: stepIndex, parts: [], ownerId: message.id };
-        groups.set(message.id, { index: stepIndex, parts: current.parts });
-      }
-      current.parts.push(...tools);
-      ownerOf.set(message.id, current.ownerId);
     }
 
     const seen = new Set<string>();
-    for (const message of state.messages) {
+    for (const message of visible) {
       seen.add(message.id);
       let node = this.nodes.get(message.id);
       if (!node) {
@@ -126,7 +177,7 @@ export class ChatView {
       }
       const isOwner = ownerOf.get(message.id) === message.id;
       const group = isOwner ? groups.get(message.id) ?? null : null;
-      node.update(message, group?.index ?? 0, group ? group.parts : null);
+      node.update(message, group?.index ?? 0, quiet ? null : group ? group.parts : null);
     }
 
     for (const [id, node] of [...this.nodes]) {

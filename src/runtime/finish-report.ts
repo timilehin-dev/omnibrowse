@@ -65,7 +65,20 @@ export function parseFinishReport(raw: unknown): FinishParseResult {
   return { ok: true, report };
 }
 
-/** The markdown answer shown in the chat in place of the model's draft prose. */
+/**
+ * The deliverable shown in the chat: the summary and any artifacts, without the
+ * evidence/confidence scaffolding. The full report stays on `Run.report` for
+ * the exported report and audit.
+ */
+export function renderChatAnswer(report: FinishReport): string {
+  const lines = [report.summary];
+  if (report.artifacts && report.artifacts.length > 0) {
+    lines.push("", `Artifacts: ${report.artifacts.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+/** The full report, used by exports and diagnostics. */
 export function renderFinishReport(report: FinishReport): string {
   const lines = ["## Finished", "", `**Summary.** ${report.summary}`, "", "**Evidence**"];
   for (const item of report.evidence) lines.push(`- ${item}`);

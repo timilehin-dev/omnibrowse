@@ -56,6 +56,8 @@ export type Message = {
   parts: Part[];
   createdAt: number;
   runId?: string;
+  /** True on the one assistant message that carries the run's deliverable. */
+  final?: boolean;
   model?: string;
   usage?: { prompt: number; completion: number };
 };

@@ -875,7 +875,9 @@ async function runTask(task, context) {
     const { run, denied } = await waitForRun(context.panelSession, goal, since, task.denyApprovals);
     if (task.denyApprovals && denied === 0) errors.push("no approval was denied");
     const messages = await readStore(context.panelSession, "messages");
-    const chatMessages = messages.filter((message) => message.chatId === run.chatId);
+    // Tasks share the panel's chat, so scope the transcript to this run; a
+    // previous task's document fetch must not satisfy this task's assertions.
+    const chatMessages = messages.filter((message) => message.runId === run.id);
     errors.push(...(await task.verify({ run, messages: chatMessages, pageSession: pageTarget.sessionId, panelSession: context.panelSession, env })));
     return {
       id: task.id,

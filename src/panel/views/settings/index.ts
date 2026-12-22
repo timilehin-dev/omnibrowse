@@ -108,6 +108,9 @@ export class SettingsView extends SettingsBase {
     const textProtocolFallback = this.checkbox("textProtocolFallback", this.draft.textProtocolFallback !== false, (value) => {
       this.draft.textProtocolFallback = value;
     });
+    const showActivity = this.checkbox("showActivity", this.draft.showActivity === true, (value) => {
+      this.draft.showActivity = value;
+    });
 
     const approvalMode = this.select(
       "approvalMode",
@@ -284,6 +287,12 @@ export class SettingsView extends SettingsBase {
             "Some endpoints reject OpenAI-style tool calls. With this on, Auto mode retries that model once using the text protocol, which works with any chat endpoint. Turn it off to fail fast with a clear error."
           ),
           h("div", { class: "field-row" }, this.field("Max steps per run", maxSteps), this.field("Approvals", approvalMode)),
+          this.checkField(
+            "Show agent activity",
+            showActivity,
+            "Show tool steps and intermediate reasoning in the transcript",
+            "Off by default: the chat shows your request, one quiet working line, and the final deliverable. Turn this on to inspect every tool call and thought. The exported run report always keeps the full detail."
+          ),
           this.field(
             "Unattended autonomy",
             autonomy,

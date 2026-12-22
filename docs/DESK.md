@@ -8,8 +8,8 @@ The extension has **one surface**: the Chrome side panel. There is no second pag
 |---|---|
 | Header | One 38px row: mark, name, status dot, view dropdown, `+` new task, `⋯` menu (pause, theme, report) |
 | View switching | A single dropdown with Desk, History, Runs, Ledger, Clippings, Rules and Settings, each with a live count — no overflowing tab strip |
-| Centre workspace | `.view-host` — one active view at a time, including the chat desk with a compact composer and grouped tool steps |
-| Right agent journal | `.journal` — collapsible drawer pinned to the bottom, opened with the **Agent journal** toggle |
+| Centre workspace | `.view-host` — one active view at a time, including the deliverable-only chat desk with a compact composer |
+| Right agent journal | `.journal` — collapsible tool log, hidden unless **Show agent activity** is on |
 | Bottom tool console | `.console` — last tool call with its outcome, always visible |
 | Task-flow progress | Internal only. The plan remains durable and is injected into the agent context; it is not pinned in the sidebar. |
 | Memory & skills visible | **Ledger** notebook: compact grouped lists — Memories (scope chips), Skills, Schedules (status dots), Recent actions — five rows per group with Show more |
@@ -19,7 +19,7 @@ The extension has **one surface**: the Chrome side panel. There is no second pag
 
 History is a grouped, overflow-free list: a header with the live chat count, a search field with a clear button, sections for Pinned / Today / Yesterday / Previous 7 days / Older, single-line titles that ellipsize, and three compact glyph actions per row (rename ✎, pin ☆/★, two-step delete 🗑→✓). Chat titles are named automatically: a deterministic provisional title is set from the first message (stripping attachment ids and filler), then once the first reply finishes the host asks the extraction model for a 2–5 word Title Case title and publishes a `chat` refresh. A manual rename sets `titleLocked` and is never overwritten.
 
-Every view is real: the ledger reads IndexedDB, rules and tab counts come from broker RPC, the journal is built from actual tool parts, and the note box calls the same `actions.send` as before. The composer is one row: a `+` attachment button inside the input, a shrink-to-fit textarea and a compact Send/Stop button. Attachments appear as removable draft chips with a type badge (PDF, DOCX, XLSX, CSV, TXT, MD) rather than raw @artifact text; nothing is written to Clippings until the message is sent, and a failed send rolls the commit back; Clippings lists every file with its badge, size, source and a Download button that rebuilds the original bytes. Token counts and the keyboard hint row were removed. Run state is per chat, so a second chat can start while another chat is still working; switching chats restores that chat's status, run and transcript. Stop cancels the active chat and abort-aware tools return immediately.
+Every view is real: the ledger reads IndexedDB, rules and tab counts come from broker RPC, the journal is built from actual tool parts, and the note box calls the same `actions.send` as before. The transcript is deliverable-only by default: the user turn, one quiet working line, and the run's final summary. Tool steps, intermediate prose and the journal are internal; **Settings → Agent → Show agent activity** restores the grouped step view and journal for inspection. The composer is one row: a `+` attachment button inside the input, a shrink-to-fit textarea and a compact Send/Stop button. Attachments appear as removable draft chips with a type badge (PDF, DOCX, XLSX, CSV, TXT, MD) rather than raw @artifact text; nothing is written to Clippings until the message is sent, and a failed send rolls the commit back; Clippings lists every file with its badge, size, source and a Download button that rebuilds the original bytes. Token counts and the keyboard hint row were removed. Run state is per chat, so a second chat can start while another chat is still working; switching chats restores that chat's status, run and transcript. Stop cancels the active chat and abort-aware tools return immediately.
 
 ## Theme
 
@@ -46,4 +46,4 @@ The rest is fair. The missing capabilities are mostly **native or credentialed**
 - `src/panel/styles.css` — both palettes and every component style.
 - `src/panel/views/ledger.ts`, `rules.ts` — the two new notebooks.
 - `src/panel/components/journal.ts` — collapsible tool log and console.
-- `src/panel/views/chat.ts` — compact composer and the existing grouped tool steps.
+- `src/panel/views/chat/index.ts` — deliverable-only chat with optional grouped tool steps and the working line.

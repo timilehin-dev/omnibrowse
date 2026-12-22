@@ -223,6 +223,7 @@ export class App {
     if (state.view === "ledger") this.ledger.update(state);
     if (state.view === "rules") this.rules.update(state);
     if (state.view === "settings") this.settings?.update();
+    this.journal.root.hidden = state.settings.showActivity !== true;
     this.journal.update(state);
 
     if (state.view !== this.lastView) {

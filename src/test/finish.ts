@@ -10,7 +10,7 @@ import { runScenario, type Turn } from "./eval-harness";
 import { ALL_TOOLS, executeTool } from "../tools/registry";
 import { runStore } from "../lib/db";
 import { DEFAULT_SETTINGS, type Message } from "../shared/types";
-import { fallbackFinishReport, parseFinishReport, renderFinishReport } from "../runtime/finish-report";
+import { fallbackFinishReport, parseFinishReport, renderChatAnswer, renderFinishReport } from "../runtime/finish-report";
 import { looksUnfinishedProse } from "../runtime/agent/loop/prose";
 
 let passed = 0;
@@ -153,11 +153,11 @@ await check("a finish call ends the run with the report, rendered text and no ex
   assert.deepEqual(stored?.report, validArgs, "the report survives a reload of the run row");
 
   const text = lastText(capture.messages);
-  assert.ok(text.includes("Saved the draft."), "the summary is rendered");
-  assert.ok(text.includes("page_snapshot after save showed 'Draft saved'"), "evidence bullets are rendered");
-  assert.ok(text.includes("**Confidence:** high"), "confidence is rendered");
-  assert.ok(text.includes("Publish when ready"), "next steps are rendered");
-  assert.ok(text.includes("artifact-1"), "artifacts are rendered");
+  assert.equal(text, "Saved the draft.\n\nArtifacts: artifact-1", "the chat shows the concise deliverable");
+  assert.ok(!text.includes("Evidence"), "evidence is not repeated in the chat");
+  assert.ok(!text.includes("Confidence"), "confidence is not repeated in the chat");
+  assert.equal(capture.messages.at(-1)?.final, true, "the deliverable is marked as final");
+  assert.deepEqual(run?.report, validArgs, "the full report still carries the evidence, confidence and next steps");
 
   const finishPart = capture.parts.find((part) => part.name === "finish");
   assert.equal(finishPart?.status, "ok");
@@ -217,6 +217,7 @@ await check("a prose-only answer still records a low-confidence report", async (
   assert.equal(capture.finalRun?.status, "done");
   // The user still sees the model's own answer, not a rendered report.
   assert.ok(lastText(capture.messages).includes("The headline says Example."));
+  assert.equal(capture.messages.at(-1)?.final, true, "a prose answer is still the run's deliverable");
 });
 
 await check("unfinished prose is told apart from a final answer", () => {
@@ -281,6 +282,7 @@ await check("fallbackFinishReport keeps the audit verdict in the evidence", () =
   assert.ok(report.evidence.some((item) => item.includes("1 claim had no page evidence")));
   assert.deepEqual(report.artifacts, ["artifact-9"]);
   assert.ok(renderFinishReport(report).includes("**Confidence:** low"));
+  assert.equal(renderChatAnswer(report), "The run ended without a written answer.\n\nArtifacts: artifact-9");
 });
 
 console.log(`\n${passed} finish checks passed${process.exitCode ? " (with failures)" : ""}\n`);
