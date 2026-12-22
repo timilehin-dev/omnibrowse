@@ -17,35 +17,12 @@ import { DecisionCache, decideChoice, decisionConfigured, normalizeDecisionSetti
 import type { DecisionState } from "./decisions";
 import { DEFAULT_GROUPS, GROUP_INFO, allGroups, catalog, searchTools, toolsInGroup } from "../tools/registry";
 import type { ToolGroup } from "../tools/defs";
+import { inferToolGroups } from "../tools/intent";
 
 /** Mounted on every request, whatever the classifier says. */
 export const CORE_GROUPS: readonly ToolGroup[] = ["page", "tabs", "system", "task"];
 
-/**
- * Deterministic intent hints. They supplement the classifier (and work when it
- * is disabled) so a clearly named capability is mounted without a toolbox_load
- * round trip. The patterns are deliberately narrow: a false positive costs
- * schema tokens on every step, so generic words like "inspect" do not match.
- */
-const INTENT_GROUPS: ReadonlyArray<[ToolGroup, RegExp]> = [
-  ["network", /\b(?:network|xhr|fetch|api|endpoint|response body|request body|http status|payload)\b/i],
-  ["cdp", /\b(?:accessibility|accessibility tree|aria tree|screen reader|computed style|box model|trusted click|file upload)\b/i],
-  ["storage", /\b(?:cookie|cookies|localstorage|local storage|sessionstorage|session storage|site data|indexeddb)\b/i],
-  ["emulation", /\b(?:emulate|emulation|viewport|user agent|timezone|geolocation|offline|throttle|bandwidth|latency)\b/i]
-];
-
-/** Groups implied by the goal, plan step, progress note or recent tool names. */
-export function inferToolGroups(input: DecisionState): ToolGroup[] {
-  const text = [
-    input.goal,
-    input.planStep,
-    input.progressNote,
-    ...(input.recentTools ?? []).map((tool) => tool.name)
-  ]
-    .filter((part): part is string => typeof part === "string" && part.length > 0)
-    .join(" ");
-  return INTENT_GROUPS.filter(([, pattern]) => pattern.test(text)).map(([group]) => group);
-}
+export { inferToolGroups } from "../tools/intent";
 
 export const TOOL_SELECTION_TOP_K = 6;
 const FAMILY_QUESTION_ID = "tool-family";

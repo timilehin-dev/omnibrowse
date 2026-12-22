@@ -3,6 +3,7 @@ import type { HandoffRequest, SitePolicy } from "../../shared/types";
 import { searchAudit } from "../../runtime/audit";
 import { tool } from "../defs";
 import { toolFail, toolOk } from "../defs";
+import { inferToolGroups } from "../intent";
 
 const HANDOFF_TIMEOUT_MS = 5 * 60_000;
 
@@ -60,7 +61,7 @@ export const TOOLS: ToolDefinition[] = [
       return toolFail("handoff cancelled", "the user did not complete the handoff", "The user cancelled or the handoff timed out. Ask what they would prefer before retrying, or report the blocker.", { requestId: request.id, action });
     }, HANDOFF_TIMEOUT_MS),
 
-  tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts the strongest matching groups so they can be called immediately.", "read", "never", {
+  tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts the strongest matching group so it can be called immediately.", "read", "never", {
         query: { type: "string", description: "Keywords, e.g. 'cookie', 'download pdf', 'screenshot', 'schedule'." }
       }, ["query"], async (args, ctx) => {
       const query = String(args.query ?? "");
@@ -69,19 +70,22 @@ export const TOOLS: ToolDefinition[] = [
         return toolOk("no matches", `No tool matches "${query}". Loaded groups: ${ctx.toolbox.mounted().join(", ")}.`, { matches: [] });
       }
 
-      // A broad query can match many families; mount only the best-scoring
-      // ones so discovery does not silently bloat every later request.
+      // A broad query can match several families. Mount one: the explicit
+      // intent hint when it is present, otherwise the best-scoring match.
       const strongest = Math.max(...matches.map((match) => match.score ?? 1));
       const top = matches.filter((match) => (match.score ?? strongest) >= Math.max(1, strongest));
-      const groups = [...new Set(top.map((match) => match.group))];
-      for (const group of groups) ctx.toolbox.load(group);
+      const topGroups = [...new Set(top.map((match) => match.group))];
+      const allGroups = [...new Set(matches.map((match) => match.group))];
+      const hinted = inferToolGroups({ goal: query }).find((group) => allGroups.includes(group));
+      const chosen = hinted ?? (topGroups[0] as ToolGroup);
+      ctx.toolbox.load(chosen);
 
       const lines = matches.map((match) => `- ${match.name} [${match.group}] — ${match.description}`);
-      const weaker = [...new Set(matches.filter((match) => !top.includes(match)).map((match) => match.group))];
+      const weaker = allGroups.filter((group) => group !== chosen);
       const tail = weaker.length
         ? `\n\nAlso matched ${weaker.join(", ")}; call toolbox_load if you need one of those.`
         : "";
-      return toolOk(`${matches.length} tools`, `${lines.join("\n")}\n\nMounted (${groups.join(", ")}).${tail}`, { matches, mounted: groups });
+      return toolOk(`${matches.length} tools`, `${lines.join("\n")}\n\nMounted (${chosen}).${tail}`, { matches, mounted: [chosen] });
     }),
 
   tool("system", "site_policy", "Inspect or change which websites the agent may automate. Use block for sites it must never touch, ask for sites that need confirmation, and allow to remove a restriction. The browser enforces block before any page tool runs, including in unattended schedules.", "destructive", "always", {

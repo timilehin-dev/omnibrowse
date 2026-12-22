@@ -96,7 +96,9 @@ async function main(): Promise<void> {
   await check("intent words mount the matching advanced group without a classifier", async () => {
     for (const [goal, group] of [
       ["inspect the network request body for this API call", "network"],
+      ["inspect the requests this page makes", "network"],
       ["check the accessibility tree for this dialog", "cdp"],
+      ["read the computed style of this box", "cdp"],
       ["clear the cookies and local storage for this site", "storage"],
       ["test this page at a mobile viewport", "emulation"]
     ] as const) {

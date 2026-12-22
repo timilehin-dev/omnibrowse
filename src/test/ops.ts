@@ -708,7 +708,7 @@ async function main(): Promise<void> {
     assert.match(String(result.content), /page_attrs/);
   });
 
-  await check("tool_search mounts only the strongest matching group", async () => {
+  await check("tool_search mounts one group and uses the intent hint to break ties", async () => {
     const loaded: string[] = [];
     const ctx = reset({
       toolbox: {
@@ -716,15 +716,39 @@ async function main(): Promise<void> {
         mounted: () => [],
         catalog: () => [],
         search: () => [
-          { name: "storage", group: "storage", description: "Cookies", score: 5 },
-          { name: "page", group: "page", description: "Page", score: 1 }
+          { name: "cdp", group: "cdp", description: "Page eval", score: 1 },
+          { name: "storage", group: "storage", description: "Cookies", score: 1 }
         ]
       }
     });
     const result = await executeTool("system", { op: "tool_search", query: "cookie" }, ctx);
     assert.equal(result.ok, true, String(result.error));
     assert.deepEqual(loaded, ["storage"]);
-    assert.match(String(result.content), /Also matched page/);
+    assert.match(String(result.content), /Mounted \(storage\)/);
+    assert.match(String(result.content), /Also matched cdp/);
+  });
+
+  await check("tool_search uses real intent hints to pick one group", async () => {
+    for (const [query, group] of [
+      ["cookie", "storage"],
+      ["computed style", "cdp"],
+      ["requests", "network"],
+      ["viewport", "emulation"]
+    ] as const) {
+      const loaded: string[] = [];
+      const ctx = reset({
+        toolbox: {
+          load: (loadedGroup) => loaded.push(loadedGroup),
+          mounted: () => [],
+          catalog: () => [],
+          search: searchTools
+        }
+      });
+      const result = await executeTool("system", { op: "tool_search", query }, ctx);
+      assert.equal(result.ok, true, String(result.error));
+      assert.deepEqual(loaded, [group], `${query} should mount ${group}`);
+      assert.match(String(result.content), new RegExp(`Mounted \\(${group}\\)`));
+    }
   });
 
   await check("handoff pauses through the system facade and returns the user's choice", async () => {
