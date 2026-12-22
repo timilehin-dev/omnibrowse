@@ -8,6 +8,7 @@ export type BridgeOp =
   | "snapshot"
   | "text"
   | "find"
+  | "locate"
   | "click"
   | "type"
   | "press"
@@ -22,6 +23,29 @@ export type BridgeRequest = {
   op: BridgeOp;
   payload: Record<string, unknown>;
 };
+
+export type ElementLocator = {
+  /** ARIA role, matched exactly after lowercasing. */
+  role?: string;
+  /** Accessible name, matched exactly after whitespace/case folding. */
+  name?: string;
+  /** Visible text, matched as a case-insensitive substring. */
+  text?: string;
+};
+
+export type LocateResult =
+  | {
+      found: true;
+      ref: string;
+      role: string;
+      name: string;
+      tag: string;
+      matches: number;
+    }
+  | {
+      found: false;
+      matches: SnapshotNode[];
+    };
 
 export type BridgeResponse<T = unknown> =
   | { ok: true; data: T }

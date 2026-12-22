@@ -23,6 +23,7 @@
 
 .notice-host:empty,
 .approval-host:empty,
+.handoff-host:empty,
 .memory-host:empty { display: none; }
 
 .notice {

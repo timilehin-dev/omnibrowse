@@ -7,24 +7,30 @@ import type { ToolDefinition } from "../types";
 import { frameIdParam, observeAfter, snapshotOf, tabIdParam } from "../helpers";
 import { toolOk } from "..";
 import { tool } from "..";
+import { locatorNameParam, locatorParams, locatorRoleParam, locatorTextParam, resolveTarget } from "./target";
 
 export const PAGE_ACT_TOOLS: ToolDefinition[] = [
-  tool("page", "page_click", "Click an element by reference. Scrolls it into view, waits for the layout to stop moving, then picks a point that is actually reachable — it tolerates sticky headers and partial overlaps. If the element was replaced by a re-render it is matched again by role and name. Returns what changed, so you can tell a real click from a dead one.", "write", "never", {
-        ref: { type: "string", description: "Element reference from page_snapshot or page_find, e.g. e12." },
+  tool("page", "page_click", "Click an element by reference or semantic locator. A locator (role/name/text) survives a re-render better than a ref and is the preferred form when the page is dynamic. Scrolls it into view, waits for the layout to stop moving, then picks a point that is actually reachable — it tolerates sticky headers and partial overlaps. Returns what changed, so you can tell a real click from a dead one.", "write", "never", {
+        ref: { type: "string", description: "Element reference from page_snapshot or page_find, e.g. e12. Omit when using a locator." },
+        ...locatorParams,
         tabId: tabIdParam,
         frameId: frameIdParam,
         button: { type: "string", enum: ["left", "right", "middle"], description: "Mouse button. Default left." },
         clickCount: { type: "number", description: "1 for a click, 2 for a double click. Default 1.", minimum: 1, maximum: 3 }
-      }, ["ref"], async (args, ctx) => {
+      }, undefined, async (args, ctx) => {
+      const target = await resolveTarget(ctx, args);
+      if (!target.ok) return target.outcome;
+      const ref = target.ref;
+      const withRef = { ...args, ref };
       const button = args.button === "right" ? 2 : args.button === "middle" ? 1 : 0;
-      const guard = await guardedRefOp(ctx, "page_click", args, () =>
+      const guard = await guardedRefOp(ctx, "page_click", withRef, () =>
         ctx.rpc<{
           result: { clicked: string; recovered: boolean; domChanged: boolean; effect: string | null; note: string };
         }>("page.op", {
           tabId: args.tabId,
           frameId: (args.frameId as number | undefined) ?? 0,
           op: "click",
-          payload: { ref: args.ref, button, clickCount: (args.clickCount as number | undefined) ?? 1 }
+          payload: { ref, button, clickCount: (args.clickCount as number | undefined) ?? 1 }
         }).then((r) => ({ ...r.result, note: r.result.note ?? undefined }))
       );
 
@@ -32,6 +38,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
 
       const result = guard.result as { clicked: string; recovered: boolean; domChanged: boolean; effect: string | null; note?: string };
       const lines = [`Clicked ${result.clicked}.`];
+      if (target.note) lines.push(target.note);
       if (result.effect) lines.push(`Effect: ${result.effect}.`);
       else if (result.domChanged) lines.push("Effect: the page content changed.");
       else lines.push("Effect: no visible change.");
@@ -45,18 +52,25 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         lines.join(" ")
       );
 
-      return toolOk(`clicked ${String(args.ref)}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, effect: result.effect, recovered: result.recovered, healed: guard.healed });
+      return toolOk(`clicked ${ref}${result.effect ? ` · ${result.effect}` : ""}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, ref, effect: result.effect, recovered: result.recovered, healed: guard.healed });
     }),
 
-  tool("page", "page_type", "Type text into a textbox or contenteditable element. Replaces the current value unless clear is false. Set submit to press Enter afterwards.", "write", "never", {
-        ref: { type: "string", description: "Reference of the field to type into." },
+  tool("page", "page_type", "Type text into a textbox or contenteditable element, by reference or semantic locator. Use role/name to find the field when it may re-render; locatorText matches its visible text (text itself is the value to enter). Replaces the current value unless clear is false. Set submit to press Enter afterwards.", "write", "never", {
+        ref: { type: "string", description: "Reference of the field to type into. Omit when using a locator." },
+        role: locatorRoleParam,
+        name: locatorNameParam,
+        locatorText: locatorTextParam,
         text: { type: "string", description: "The text to enter." },
         clear: { type: "boolean", description: "Replace the existing value. Default true." },
         submit: { type: "boolean", description: "Press Enter after typing. Default false." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      }, ["ref", "text"], async (args, ctx) => {
-      const guard = await guardedRefOp(ctx, "page_type", args, () =>
+      }, ["text"], async (args, ctx) => {
+      const target = await resolveTarget(ctx, args, "locatorText");
+      if (!target.ok) return target.outcome;
+      const ref = target.ref;
+      const withRef = { ...args, ref };
+      const guard = await guardedRefOp(ctx, "page_type", withRef, () =>
         ctx.rpc<{
           result: { typed: string; into: string; value: string | null; truncated: boolean; recovered?: boolean; note?: string };
         }>("page.op", {
@@ -64,7 +78,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
           frameId: (args.frameId as number | undefined) ?? 0,
           op: "type",
           payload: {
-            ref: args.ref,
+            ref,
             text: args.text,
             clear: args.clear !== false,
             submit: args.submit === true
@@ -76,6 +90,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
 
       const result = guard.result as { typed: string; into: string; value: string | null; truncated: boolean; note?: string };
       const lines = [`Typed "${result.typed}" into ${result.into}.`];
+      if (target.note) lines.push(target.note);
       if (result.truncated) lines.push("The field's maxlength cut the text short.");
       if (result.value !== null) lines.push(`Field now reads ${result.value}.`);
       if (result.note) lines.push(result.note);
@@ -87,7 +102,7 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         lines.join(" ")
       );
 
-      return toolOk(`typed into ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
+      return toolOk(`typed into ${ref}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, ref, healed: guard.healed });
     }),
 
   tool("page", "page_press", "Press a keyboard key, optionally while a specific element has focus.", "write", "never", {
@@ -163,32 +178,42 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
       };
     }),
 
-  tool("page", "page_select", "Choose an option in a select control by value or by its visible label.", "write", "never", {
-        ref: { type: "string", description: "Reference of the select element." },
+  tool("page", "page_select", "Choose an option in a select control by value or by its visible label, by reference or semantic locator.", "write", "never", {
+        ref: { type: "string", description: "Reference of the select element. Omit when using a locator." },
+        ...locatorParams,
         value: { type: "string", description: "Option value or visible label." },
         tabId: tabIdParam,
         frameId: frameIdParam
-      }, ["ref", "value"], async (args, ctx) => {
+      }, ["value"], async (args, ctx) => {
+      const target = await resolveTarget(ctx, args);
+      if (!target.ok) return target.outcome;
+      const ref = target.ref;
       const { result } = await ctx.rpc<{ result: { selected: string; value: string; verified: boolean } }>("page.op", {
         tabId: args.tabId,
         frameId: (args.frameId as number | undefined) ?? 0,
         op: "select",
-        payload: { ref: args.ref, value: args.value }
+        payload: { ref, value: args.value }
       });
-      return toolOk(`selected ${result.selected}`, `Selected "${result.selected}" (value ${result.value}). The control confirmed the change.`, result);
+      const note = target.note ? ` ${target.note}` : "";
+      return toolOk(`selected ${result.selected}`, `Selected "${result.selected}" (value ${result.value}). The control confirmed the change.${note}`, { ...result, ref });
     }),
 
-  tool("page", "page_hover", "Hover an element to reveal menus, tooltips or hover-only controls.", "write", "never", {
-        ref: { type: "string", description: "Element to hover." },
+  tool("page", "page_hover", "Hover an element to reveal menus, tooltips or hover-only controls, by reference or semantic locator.", "write", "never", {
+        ref: { type: "string", description: "Element to hover. Omit when using a locator." },
+        ...locatorParams,
         tabId: tabIdParam,
         frameId: frameIdParam
-      }, ["ref"], async (args, ctx) => {
-      const guard = await guardedRefOp(ctx, "page_hover", args, () =>
+      }, undefined, async (args, ctx) => {
+      const target = await resolveTarget(ctx, args);
+      if (!target.ok) return target.outcome;
+      const ref = target.ref;
+      const withRef = { ...args, ref };
+      const guard = await guardedRefOp(ctx, "page_hover", withRef, () =>
         ctx.rpc<{ result: Record<string, unknown> }>("page.op", {
           tabId: args.tabId,
           frameId: (args.frameId as number | undefined) ?? 0,
           op: "hover",
-          payload: { ref: args.ref }
+          payload: { ref }
         }).then((r) => r.result)
       );
 
@@ -198,9 +223,9 @@ export const PAGE_ACT_TOOLS: ToolDefinition[] = [
         ctx,
         args.tabId as number | undefined,
         (args.frameId as number | undefined) ?? 0,
-        `Hovered ${String((guard.result as { hovered?: unknown }).hovered ?? args.ref)}.`
+        `Hovered ${String((guard.result as { hovered?: unknown }).hovered ?? ref)}.`
       );
-      return toolOk(`hovered ${String(args.ref)}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, healed: guard.healed });
+      return toolOk(`hovered ${ref}${guard.healed ? " · healed" : ""}`, observed.content, { ...observed.data, ref, healed: guard.healed });
     }),
 
   tool("page", "page_wait", "Wait for a condition to become true: text appears, a selector appears, a reference stays visible, the URL contains a string, or the page goes idle. Use after actions that trigger async work.", "read", "never", {

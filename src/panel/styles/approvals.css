@@ -22,3 +22,6 @@
 .memory-row input { margin-top: 2px; }
 .approval .row,
 .memory-card .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+
+.approval.handoff { border-color: var(--sage); background: var(--sage-soft); }
+.handoff-note { margin-top: 5px; font-size: 10px; color: var(--ink-muted); }

@@ -36,9 +36,9 @@ Settings is now part of the same notebook system, not a separate form:
 
 ## Response to the limitations list
 
-Three claims need correcting: `page_eval` **does** exist (CDP group, load with `toolbox_load`, stripped from the store build); chats, plans, memories and skills **do** persist across sessions (only refs and tab positions die); and offscreen host, schedules, detached tasks, queued fan-out and compaction already cover much of "unattended" work. The real limit there is the 45s tool-executor cap, not the absence of background runs.
+Three claims need correcting: `page_eval` **does** exist (CDP group, load with `toolbox_load`, stripped from the store build); chats, plans, memories and skills **do** persist across sessions (only refs and tab positions die); and offscreen host, schedules, detached tasks, queued fan-out and compaction already cover much of "unattended" work. The real limit there is the 45s tool-executor cap for normal tools (the handoff tool gets five minutes), not the absence of background runs.
 
-The rest is fair. The missing capabilities are mostly **native or credentialed** — OS files/apps, logins and 2FA, PDF/OCR, media capture — and cannot be added inside MV3 alone. A developer *can* add a general HTTP tool with an allowlist, File System Access with user gestures, PDF.js/OCR workers, workspace snapshots and checkpointed long runs.
+The rest is fair. The missing capabilities are mostly **native or credentialed** — OS files/apps, credential storage, PDF/OCR, media capture — and cannot be added inside MV3 alone. Logins and 2FA are now handled by a **user handoff**: the agent pauses, the user completes the step in the tab, and the run resumes; no credential or code is stored or sent through the agent. A developer *can* add a general HTTP tool with an allowlist, File System Access with user gestures, PDF.js/OCR workers, workspace snapshots and checkpointed long runs.
 
 ## Where to look
 

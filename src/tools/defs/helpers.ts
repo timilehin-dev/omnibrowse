@@ -319,7 +319,8 @@ export function tool(
   approval: "never" | "always",
   properties: ObjectSchema["properties"],
   required: string[] | undefined,
-  handler: ToolDefinition["handler"]
+  handler: ToolDefinition["handler"],
+  timeoutMs?: number
 ): ToolDefinition {
   return {
     name,
@@ -328,6 +329,7 @@ export function tool(
     effects,
     approval,
     parameters: required ? { type: "object", properties, required } : { type: "object", properties },
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     handler
   };
 }

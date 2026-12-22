@@ -326,14 +326,14 @@ const TASKS = [
     denyApprovals: false,
     turns: [
       () => ({ calls: [{ name: "page", args: { op: "snapshot" } }] }),
-      (ctx) => ({
-        calls: [{ name: "page", args: { op: "type", ref: ctx.refFor("textbox", "Full name"), text: "Ada Lovelace" } }]
+      () => ({
+        calls: [{ name: "page", args: { op: "type", role: "textbox", name: "Full name", text: "Ada Lovelace" } }]
       }),
-      (ctx) => ({
-        calls: [{ name: "page", args: { op: "type", ref: ctx.refFor("textbox", "Email"), text: "ada@example.com" } }]
+      () => ({
+        calls: [{ name: "page", args: { op: "type", role: "textbox", name: "Email", text: "ada@example.com" } }]
       }),
-      (ctx) => ({
-        calls: [{ name: "page", args: { op: "click", ref: ctx.refFor("button", "Submit") } }]
+      () => ({
+        calls: [{ name: "page", args: { op: "click", role: "button", name: "Submit" } }]
       }),
       () => ({ calls: [{ name: "page", args: { op: "snapshot" } }] }),
       (ctx) => ({

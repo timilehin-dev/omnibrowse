@@ -25,7 +25,10 @@ export const PAGE_READ_TOOLS: ToolDefinition[] = [
       const snap = await snapshotOf(ctx, tabId, frameId, mode, (args.max as number | undefined) ?? 900, { force: true });
       const tree = renderSnapshot(snap.nodes);
       const note = snap.truncated ? `\n\n…truncated at ${snap.nodes.length} of ${snap.total} nodes. Narrow the view with page_find.` : "";
-      return toolOk(`${snap.nodes.length} nodes`, `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}`, { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url, version: snap.version });
+      const detail = tree
+        ? "\n\nNeed detail? page_node(ref) expands one branch; page_attrs(ref) returns computed style, box and text."
+        : "";
+      return toolOk(`${snap.nodes.length} nodes`, `${snap.title}\n${displayUrl(snap.url)}\n\n${tree || "(no visible content)"}${note}${detail}`, { nodes: snap.nodes.length, total: snap.total, truncated: snap.truncated, url: snap.url, version: snap.version });
     }),
 
   tool("page", "page_node", "Deep-dive into one element of the current page without re-listing the whole page. Give a reference from page_snapshot (e.g. e42) and it returns that element's interior — the child controls and text an interactive snapshot hides — cheaply. Use it when a snapshot line is too shallow to act on (a card, a table row, a collapsed region) and you only need that branch, not the full page.", "read", "never", {

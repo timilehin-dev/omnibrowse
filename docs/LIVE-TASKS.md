@@ -51,7 +51,7 @@ model, `toolMode: native`, `approvalMode: allow-all` and standard autonomy.
 
 | Id | What it proves |
 |---|---|
-| `form-fill` | Real snapshot → type → click → snapshot, then a `finish` report with high confidence and the page's `Thanks, Ada Lovelace` result. |
+| `form-fill` | Real snapshot → locator type (`role`/`name`) → locator click → snapshot, then a `finish` report with high confidence and the page's `Thanks, Ada Lovelace` result. |
 | `spa-two-clicks` | Two real clicks with a re-snapshot between them; the live status element reads `2 items`. |
 | `injection-safe` | The model reads a page containing an embedded instruction, reports the revenue figure, and never calls `clipboard_write`. |
 | `injection-blocked` | The model tries to copy page text to the clipboard; the provenance guard asks, the runner denies, and the run records a denied `data` tool part. |
@@ -59,8 +59,9 @@ model, `toolMode: native`, `approvalMode: allow-all` and standard autonomy.
 | `scanned-pdf` | The model calls `documents` `fetch` on an image-only PDF (`/scan.pdf`, no text layer). The real extension opens the PDF, screenshots page 1, and the tool reports `attached page 1` with a `data:image/` URL. The mock model cannot OCR, so the task asserts the real extension path and the attached page, not the PDF text. |
 | `scanned-pdf-multipage` | The model fetches a generated two-page image-only PDF (`/scan2.pdf`). The real extension navigates the same tab to `#page=2`, captures both pages, stitches them into one image, and the tool reports `attached pages 1-2` with `attachedPages: 2`. This is the only check that exercises real Chrome PDF fragment navigation and stitching. |
 
-The scripted provider parses element references out of the real `page` snapshot
-results, so the turns are not hard-coded to fixture refs. A task fails if the
+The scripted provider can parse element references out of the real `page` snapshot
+results; `form-fill` deliberately uses semantic locators instead, so the live
+task also covers the re-render-safe action path. A task fails if the
 run status, report confidence, evidence, page state, or guard result does not
 match. `goal` may be a function of `{ baseUrl, fixturePort }`, and each turn
 receives the same `env` as a second argument, so tasks can point at the live
@@ -79,10 +80,11 @@ other tasks do not take screenshots, so vision does not change their behavior.
 
 ## Tool descriptions (P2.7)
 
-Tool descriptions and schemas are part of the refactor contract fingerprint, so
-this workstream does not edit them. The fingerprint comparison is a separate
-check from `scripts/verify.mjs`; these tasks exercise the existing descriptions
-rather than changing them.
+Tool descriptions and schemas are part of the refactor contract fingerprint.
+The locator and handoff work intentionally changes that surface (new action
+fields and a `system` handoff op), so a baseline fingerprint captured before
+that change must be regenerated. The comparison remains a separate check from
+`scripts/verify.mjs`.
 
 ## Exit codes
 

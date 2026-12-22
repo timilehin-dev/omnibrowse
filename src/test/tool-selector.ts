@@ -9,6 +9,7 @@ import {
   CORE_GROUPS,
   TOOL_SELECTION_TOP_K,
   ToolSelectionCache,
+  inferToolGroups,
   selectToolGroups,
   selectableToolGroups,
   type ToolFamilyDecision,
@@ -90,6 +91,26 @@ async function main(): Promise<void> {
     assert.equal(result.confidence, 0);
     assert.deepEqual(result.ranked, []);
     assert.equal(requests.length, 0, "a disabled selector must not call the classifier");
+  });
+
+  await check("intent words mount the matching advanced group without a classifier", async () => {
+    for (const [goal, group] of [
+      ["inspect the network request body for this API call", "network"],
+      ["check the accessibility tree for this dialog", "cdp"],
+      ["clear the cookies and local storage for this site", "storage"],
+      ["test this page at a mobile viewport", "emulation"]
+    ] as const) {
+      const result = await selectToolGroups(settings({ enabled: false }), { goal }, { cache: freshCache() });
+      assert.ok(result.groups.includes(group), `${goal} should mount ${group}`);
+      assert.equal(result.source, "disabled");
+    }
+  });
+
+  await check("intent matching stays narrow", () => {
+    assert.deepEqual(inferToolGroups({ goal: "open the settings page" }), []);
+    assert.deepEqual(inferToolGroups({ goal: "read the pricing table" }), []);
+    assert.deepEqual(inferToolGroups({ goal: "inspect this page" }), []);
+    assert.deepEqual(inferToolGroups({ planStep: "download the invoice PDF" }), []);
   });
 
   await check("enabled but unconfigured falls back without a call", async () => {

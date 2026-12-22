@@ -21,6 +21,32 @@ import type { ToolGroup } from "../tools/defs";
 /** Mounted on every request, whatever the classifier says. */
 export const CORE_GROUPS: readonly ToolGroup[] = ["page", "tabs", "system", "task"];
 
+/**
+ * Deterministic intent hints. They supplement the classifier (and work when it
+ * is disabled) so a clearly named capability is mounted without a toolbox_load
+ * round trip. The patterns are deliberately narrow: a false positive costs
+ * schema tokens on every step, so generic words like "inspect" do not match.
+ */
+const INTENT_GROUPS: ReadonlyArray<[ToolGroup, RegExp]> = [
+  ["network", /\b(?:network|xhr|fetch|api|endpoint|response body|request body|http status|payload)\b/i],
+  ["cdp", /\b(?:accessibility|accessibility tree|aria tree|screen reader|computed style|box model|trusted click|file upload)\b/i],
+  ["storage", /\b(?:cookie|cookies|localstorage|local storage|sessionstorage|session storage|site data|indexeddb)\b/i],
+  ["emulation", /\b(?:emulate|emulation|viewport|user agent|timezone|geolocation|offline|throttle|bandwidth|latency)\b/i]
+];
+
+/** Groups implied by the goal, plan step, progress note or recent tool names. */
+export function inferToolGroups(input: DecisionState): ToolGroup[] {
+  const text = [
+    input.goal,
+    input.planStep,
+    input.progressNote,
+    ...(input.recentTools ?? []).map((tool) => tool.name)
+  ]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join(" ");
+  return INTENT_GROUPS.filter(([, pattern]) => pattern.test(text)).map(([group]) => group);
+}
+
 export const TOOL_SELECTION_TOP_K = 6;
 const FAMILY_QUESTION_ID = "tool-family";
 const FAMILY_INSTRUCTIONS = "Pick the tool family most likely needed for the next step";
@@ -112,7 +138,7 @@ export function selectableToolGroups(): ToolGroup[] {
  * Ask the classifier for a family and rank that family's tools.
  *
  * Never throws: disabled, unconfigured, low-confidence, timed-out, failed and
- * invalid answers all return `DEFAULT_GROUPS`.
+ * invalid answers all return the core/default groups plus intent hints.
  */
 export async function selectToolGroups(
   settings: Settings,
@@ -121,18 +147,23 @@ export async function selectToolGroups(
 ): Promise<ToolSelection> {
   const now = options.now ?? Date.now;
   const topK = Math.max(1, Math.floor(options.topK ?? TOOL_SELECTION_TOP_K));
+  const intent = inferToolGroups(input);
+  const withIntent = (groups: readonly ToolGroup[]): ToolGroup[] => [...new Set([...groups, ...intent])];
   const fallback = (
     reason: string,
     confidence = 0,
     source: ToolSelectionSource = "fallback"
-  ): ToolSelection => ({
-    groups: [...new Set([...CORE_GROUPS, ...DEFAULT_GROUPS])],
-    primary: null,
-    ranked: source === "disabled" ? [] : rankSafely(input.goal ?? "", DEFAULT_GROUPS, topK),
-    source,
-    confidence,
-    reason
-  });
+  ): ToolSelection => {
+    const groups = withIntent([...CORE_GROUPS, ...DEFAULT_GROUPS]);
+    return {
+      groups,
+      primary: null,
+      ranked: source === "disabled" ? [] : rankSafely(input.goal ?? "", groups, topK),
+      source,
+      confidence,
+      reason
+    };
+  };
 
   try {
     if (!decisionConfigured(settings)) return fallback("disabled", 0, "disabled");
@@ -170,7 +201,7 @@ export async function selectToolGroups(
       result = fallback("invalid-choice", decision.confidence);
     } else {
       const primary = decision.choice as ToolGroup;
-      const groups = [...CORE_GROUPS, primary];
+      const groups = withIntent([...CORE_GROUPS, primary]);
       result = {
         groups,
         primary,

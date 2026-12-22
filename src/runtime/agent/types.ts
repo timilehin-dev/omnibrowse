@@ -1,6 +1,6 @@
 // Event and dependency contracts for the agent session.
 
-import type { AgentStatus, Message, Run, RunSource, Settings, ToolPart } from "../../shared/types";
+import type { AgentStatus, HandoffAction, HandoffRequest, Message, Run, RunSource, Settings, ToolPart } from "../../shared/types";
 import type { ApprovalRequest } from "../policy";
 import type { HostBridge } from "../../tools/defs";
 
@@ -19,6 +19,7 @@ export type AgentDeps = {
   rpc: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
   events: AgentEvents;
   requestApproval: (request: ApprovalRequest) => Promise<boolean>;
+  requestHandoff?: (request: HandoffRequest, signal?: AbortSignal) => Promise<HandoffAction>;
   host?: HostBridge;
   /** How this run was started. Unattended runs get the stricter safety rules. */
   source?: RunSource;

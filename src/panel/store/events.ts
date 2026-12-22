@@ -109,6 +109,12 @@ function onHostEvent(event: HostEvent): void {
     case "approval.cleared":
       set({ approval: null });
       break;
+    case "handoff":
+      set({ handoff: event.request });
+      break;
+    case "handoff.cleared":
+      set({ handoff: null });
+      break;
     case "memory":
       set({ memoryReview: event.review });
       break;

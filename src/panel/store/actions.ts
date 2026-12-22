@@ -1,6 +1,6 @@
 // User-facing panel actions.
 
-import { DEFAULT_SETTINGS, type Job, type Settings, type Task } from "../../shared/types";
+import { DEFAULT_SETTINGS, type HandoffAction, type Job, type Settings, type Task } from "../../shared/types";
 import { chatStore, db, runStore, settingsStore } from "../../lib/db";
 import { busRequest, publish } from "../../shared/bus";
 import { rpc } from "../rpc";
@@ -33,7 +33,7 @@ export const actions = {
   },
 
   newChat(): void {
-    set({ view: "chat", activeChatId: null, messages: [], run: null, status: "idle", sending: false, notice: null });
+    set({ view: "chat", activeChatId: null, messages: [], run: null, status: "idle", sending: false, notice: null, handoff: null });
   },
 
   async openChat(chatId: string): Promise<void> {
@@ -53,6 +53,7 @@ export const actions = {
       activeChatId: chatId,
       messages,
       notice: null,
+      handoff: null,
       chatStates: { ...state.chatStates, [chatId]: runtime },
       status: runtime.status,
       run: runtime.run,
@@ -68,7 +69,7 @@ export const actions = {
     set({
       chats: await chatStore.list(),
       chatStates,
-      ...(isActive ? { activeChatId: null, messages: [], run: null, status: "idle", sending: false } : {})
+      ...(isActive ? { activeChatId: null, messages: [], run: null, status: "idle", sending: false, handoff: null } : {})
     });
   },
 
@@ -149,6 +150,13 @@ export const actions = {
     set({ approval: null });
     if (!request) return;
     void publish(busRequest({ kind: "approval.respond", requestId: request.id, approved }));
+  },
+
+  respondHandoff(action: HandoffAction): void {
+    const request = state.handoff;
+    set({ handoff: null });
+    if (!request) return;
+    void publish(busRequest({ kind: "handoff.respond", requestId: request.id, action }));
   },
 
   saveMemory(selected: string[]): void {

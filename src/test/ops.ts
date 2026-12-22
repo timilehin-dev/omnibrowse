@@ -118,6 +118,11 @@ function fakeContext(overrides: Partial<ToolContext> = {}): ToolContext {
         case "page.op": {
           const op = params?.op;
           if (op === "wait") return { result: { satisfied: true, elapsedMs: 1 } } as T;
+          if (op === "locate") {
+            return {
+              result: { found: true, ref: "e1", role: "button", name: "Go", tag: "button", matches: 1 }
+            } as T;
+          }
           if (op === "snapshot") {
             return {
               result: {
@@ -678,6 +683,72 @@ async function main(): Promise<void> {
 
     const audit = await executeTool("system", { op: "audit_search", query: "" }, ctx);
     assert.equal(audit.ok, true, String(audit.error));
+  });
+
+  await check("page actions resolve a semantic locator before acting", async () => {
+    const ctx = reset();
+    const clicked = await executeTool("page", { op: "click", role: "button", name: "Go" }, ctx);
+    assert.equal(clicked.ok, true, String(clicked.error));
+    assert.equal((clicked.data as { ref?: string }).ref, "e1");
+    assert.ok(calls.some((call) => call.method === "page.op" && call.params?.op === "locate"));
+
+    const missing = await executeTool("page", { op: "click" }, ctx);
+    assert.equal(missing.ok, false);
+    assert.match(String(missing.error), /ref or at least one of role/i);
+
+    const conflict = await executeTool("page", { op: "click", ref: "e1", role: "button" }, ctx);
+    assert.equal(conflict.ok, false);
+    assert.match(String(conflict.error), /not both/i);
+  });
+
+  await check("page snapshot points at page_node and page_attrs", async () => {
+    const result = await executeTool("page", { op: "snapshot" }, reset());
+    assert.equal(result.ok, true, String(result.error));
+    assert.match(String(result.content), /page_node/);
+    assert.match(String(result.content), /page_attrs/);
+  });
+
+  await check("tool_search mounts only the strongest matching group", async () => {
+    const loaded: string[] = [];
+    const ctx = reset({
+      toolbox: {
+        load: (group) => loaded.push(group),
+        mounted: () => [],
+        catalog: () => [],
+        search: () => [
+          { name: "storage", group: "storage", description: "Cookies", score: 5 },
+          { name: "page", group: "page", description: "Page", score: 1 }
+        ]
+      }
+    });
+    const result = await executeTool("system", { op: "tool_search", query: "cookie" }, ctx);
+    assert.equal(result.ok, true, String(result.error));
+    assert.deepEqual(loaded, ["storage"]);
+    assert.match(String(result.content), /Also matched page/);
+  });
+
+  await check("handoff pauses through the system facade and returns the user's choice", async () => {
+    const seen: Array<{ chatId: string; reason: string; instruction: string }> = [];
+    const ctx = reset({
+      requestHandoff: async (request) => {
+        seen.push(request);
+        return "continue";
+      }
+    });
+    const done = await executeTool("system", { op: "handoff", reason: "login", instruction: "Sign in in the tab, then continue." }, ctx);
+    assert.equal(done.ok, true, String(done.error));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.chatId, "chat-test");
+    assert.equal(seen[0]?.reason, "login");
+    assert.match(seen[0]?.instruction ?? "", /Sign in/);
+
+    const cancelled = await executeTool(
+      "system",
+      { op: "handoff", reason: "payment", instruction: "Complete the payment." },
+      reset({ requestHandoff: async () => "cancel" })
+    );
+    assert.equal(cancelled.ok, false);
+    assert.match(String(cancelled.error), /did not complete/i);
   });
 
   await check("schedule ops create schedules, triggers and watches through the facade", async () => {

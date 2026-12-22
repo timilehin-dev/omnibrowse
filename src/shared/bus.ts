@@ -1,6 +1,8 @@
 import type {
   AgentStatus,
   ApprovalRequest,
+  HandoffAction,
+  HandoffRequest,
   Job,
   LearningReview,
   MemoryReview,
@@ -23,6 +25,8 @@ export type HostEvent =
   | { type: "run"; run: Run }
   | { type: "approval"; request: ApprovalRequest }
   | { type: "approval.cleared"; requestId: string }
+  | { type: "handoff"; request: HandoffRequest }
+  | { type: "handoff.cleared"; requestId: string }
   | { type: "job"; job: Job }
   | { type: "task"; task: Task }
   | { type: "chat"; chatId: string }
@@ -35,6 +39,7 @@ export type BusRequest =
   | { kind: "run.cancel"; chatId: string }
   | { kind: "run.continue"; chatId: string; runId: string }
   | { kind: "approval.respond"; requestId: string; approved: boolean }
+  | { kind: "handoff.respond"; requestId: string; action: HandoffAction }
   | { kind: "memory.save"; reviewId: string; selected: string[] }
   | { kind: "memory.dismiss"; reviewId: string }
   | { kind: "skill.save"; reviewId: string; selected: string[] }

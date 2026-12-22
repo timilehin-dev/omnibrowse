@@ -1,8 +1,10 @@
 import type { ToolDefinition, ToolGroup } from "../defs";
-import type { SitePolicy } from "../../shared/types";
+import type { HandoffRequest, SitePolicy } from "../../shared/types";
 import { searchAudit } from "../../runtime/audit";
 import { tool } from "../defs";
-import { toolOk } from "../defs";
+import { toolFail, toolOk } from "../defs";
+
+const HANDOFF_TIMEOUT_MS = 5 * 60_000;
 
 export const TOOLS: ToolDefinition[] = [
   tool("system", "toolbox_load", "Mount an extra tool group for the rest of this run. Groups are listed in your system prompt. Load one before using a capability you do not currently have, for example network inspection, cookies, downloads, or trusted input.", "write", "always", {
@@ -29,7 +31,36 @@ export const TOOLS: ToolDefinition[] = [
       return toolOk(`loaded ${group}`, `Loaded ${group} — ${match.description}. New tools: ${match.tools.join(", ")}. They are available from your next step.`, { group, tools: match.tools });
     }),
 
-  tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts their groups so they can be called immediately.", "read", "never", {
+  tool("system", "handoff", "Pause this run when a login, 2FA or payment step needs the user. The user completes it in the tab, then the run resumes. Never ask for or accept credentials, codes or card details in the chat; navigate to the step and hand off.", "read", "never", {
+        reason: {
+          type: "string",
+          enum: ["login", "2fa", "payment", "other"],
+          description: "Why the user is needed: login, 2fa, payment or other."
+        },
+        instruction: {
+          type: "string",
+          description: "Short, concrete instruction for the user, e.g. Sign in, then continue. Do not include credentials."
+        }
+      }, ["reason", "instruction"], async (args, ctx) => {
+      const reason = String(args.reason ?? "other") as HandoffRequest["reason"];
+      const instruction = String(args.instruction ?? "").trim();
+      if (!ctx.requestHandoff) {
+        return toolFail("handoff unavailable", "no handoff channel", "This run cannot pause for a user handoff. Ask the user to run it from the side panel.");
+      }
+      const request: HandoffRequest = {
+        id: crypto.randomUUID(),
+        chatId: ctx.run.chatId,
+        reason,
+        instruction
+      };
+      const action = await ctx.requestHandoff(request, ctx.signal);
+      if (action === "continue") {
+        return toolOk("handoff complete", `The user completed the ${reason} step. Continue with the task; re-observe the page before acting.`, { requestId: request.id, action });
+      }
+      return toolFail("handoff cancelled", "the user did not complete the handoff", "The user cancelled or the handoff timed out. Ask what they would prefer before retrying, or report the blocker.", { requestId: request.id, action });
+    }, HANDOFF_TIMEOUT_MS),
+
+  tool("system", "tool_search", "Find tools by keyword when you are unsure what exists or which group holds it. Returns matching tools and mounts the strongest matching groups so they can be called immediately.", "read", "never", {
         query: { type: "string", description: "Keywords, e.g. 'cookie', 'download pdf', 'screenshot', 'schedule'." }
       }, ["query"], async (args, ctx) => {
       const query = String(args.query ?? "");
@@ -38,11 +69,19 @@ export const TOOLS: ToolDefinition[] = [
         return toolOk("no matches", `No tool matches "${query}". Loaded groups: ${ctx.toolbox.mounted().join(", ")}.`, { matches: [] });
       }
 
-      const groups = [...new Set(matches.map((match) => match.group))];
+      // A broad query can match many families; mount only the best-scoring
+      // ones so discovery does not silently bloat every later request.
+      const strongest = Math.max(...matches.map((match) => match.score ?? 1));
+      const top = matches.filter((match) => (match.score ?? strongest) >= Math.max(1, strongest));
+      const groups = [...new Set(top.map((match) => match.group))];
       for (const group of groups) ctx.toolbox.load(group);
 
       const lines = matches.map((match) => `- ${match.name} [${match.group}] — ${match.description}`);
-      return toolOk(`${matches.length} tools`, `${lines.join("\n")}\n\nTheir groups (${groups.join(", ")}) are now loaded.`, { matches });
+      const weaker = [...new Set(matches.filter((match) => !top.includes(match)).map((match) => match.group))];
+      const tail = weaker.length
+        ? `\n\nAlso matched ${weaker.join(", ")}; call toolbox_load if you need one of those.`
+        : "";
+      return toolOk(`${matches.length} tools`, `${lines.join("\n")}\n\nMounted (${groups.join(", ")}).${tail}`, { matches, mounted: groups });
     }),
 
   tool("system", "site_policy", "Inspect or change which websites the agent may automate. Use block for sites it must never touch, ask for sites that need confirmation, and allow to remove a restriction. The browser enforces block before any page tool runs, including in unattended schedules.", "destructive", "always", {

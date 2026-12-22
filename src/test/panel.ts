@@ -21,6 +21,7 @@ const baseState = {
   status: "idle" as const,
   notice: null,
   approval: null,
+  handoff: null,
   run: null,
   sending: false
 };
@@ -102,6 +103,27 @@ check("quiet mode shows the user turn and the final deliverable only", () => {
   assert.match(text, /The price is \$10\./);
   assert.doesNotMatch(text, /Let me inspect the page/);
   assert.equal(countByClass(view.root, "step"), 0, "quiet mode hides tool steps");
+});
+
+check("a handoff card names the step and never asks for a secret", () => {
+  const view = new ChatView();
+  view.update({
+    ...baseState,
+    status: "waiting-handoff",
+    handoff: {
+      id: "h1",
+      chatId: "c",
+      reason: "login",
+      instruction: "Sign in in this tab, then continue."
+    }
+  });
+  const text = view.root.textContent ?? "";
+  assert.match(text, /Your turn/);
+  assert.match(text, /Sign in in this tab/);
+  assert.match(text, /never sees or stores/);
+  const labels = collectButtons(view.root as unknown as DomNode).map((node) => node.textContent ?? "");
+  assert.ok(labels.some((label) => /continue/i.test(label)), "has a continue action");
+  assert.ok(labels.some((label) => /stop run/i.test(label)), "has a stop action");
 });
 
 check("quiet mode shows one working line while the run is live", () => {

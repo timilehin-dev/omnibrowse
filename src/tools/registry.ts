@@ -222,7 +222,8 @@ export function searchTools(query: string): Array<{ name: string; group: ToolGro
     .map((entry) => ({
       name: entry.tool.name,
       group: groupOf(entry.tool),
-      description: entry.tool.description
+      description: entry.tool.description,
+      score: entry.score
     }));
 }
 
@@ -275,7 +276,7 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   try {
-    const timeoutMs = 45_000;
+    const timeoutMs = tool.timeoutMs ?? 45_000;
     const cancelled = new Promise<ToolOutcome>((resolve) => {
       onAbort = () =>
         resolve(toolFail("cancelled", "cancelled", `${name} was cancelled before it finished. The run was stopped by the user.`));

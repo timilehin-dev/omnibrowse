@@ -28,9 +28,11 @@ import {
   recordJobResult,
   refreshSettings,
   requestApproval,
+  requestHandoff,
   rpc,
   sessions,
   pendingApprovals,
+  pendingHandoffs,
   settings,
   syncMcp
 } from "./state";
@@ -77,6 +79,7 @@ async function startRun(input: StartRunInput): Promise<StartRunResult> {
       lastRun = run;
     }),
     requestApproval: (request) => requestApproval(request, source),
+    requestHandoff: (request, signal) => requestHandoff(request, source, signal),
     host: bridge,
     source
   });
@@ -148,6 +151,7 @@ async function continueRun(input: { chatId: string; runId: string }): Promise<St
       lastRun = next;
     }),
     requestApproval: (request) => requestApproval(request, source),
+    requestHandoff: (request, signal) => requestHandoff(request, source, signal),
     host: bridge,
     source
   });
@@ -180,6 +184,7 @@ const onBusMessage = createBusHandler({
   resumePendingRuns,
   sessions,
   pendingApprovals,
+  pendingHandoffs,
   saveMemoryReview,
   dismissMemoryReview,
   saveSkillReview,

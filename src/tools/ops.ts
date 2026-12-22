@@ -151,6 +151,7 @@ export const OPS_MAP: Record<OpDomain, Record<string, string>> = {
   },
   system: {
     audit_search: "audit_search",
+    handoff: "handoff",
     site_policy: "site_policy",
     tool_search: "tool_search",
     toolbox_load: "toolbox_load"
@@ -195,7 +196,11 @@ const DOMAIN_META: Record<OpDomain, DomainMeta> = {
     description:
       "Read and act on the current page. Start with snapshot or text, locate elements with find, then act with click, type, press, scroll, select or hover. Use node/attrs for detail, wait after async work, and screenshot/frames when the user needs a picture or an iframe id.",
     propertyNotes: {
-      ref: "Element reference from a recent page_snapshot or page_find, e.g. e12.",
+      ref: "Element reference from a recent page_snapshot or page_find, e.g. e12. Omit when using a locator.",
+      role: "ARIA role for a semantic locator, e.g. button, link, textbox.",
+      name: "Accessible name for a semantic locator; matched exactly, case-insensitive.",
+      text: "For type, the text to enter. For click/select/hover, visible text to locate. For type locators use locatorText.",
+      locatorText: "Visible text to locate the field for type; text is the value to enter.",
       value: "Text, option value/label, or wait condition value for this op.",
       max: "Maximum nodes to return (snapshot and node have different defaults)."
     }
@@ -330,13 +335,15 @@ const DOMAIN_META: Record<OpDomain, DomainMeta> = {
   system: {
     group: "system",
     description:
-      "Discover capabilities and govern sites. Use tool_search to find a tool by keyword, toolbox_load to mount a group before using it, audit_search to review the durable action history, and site_policy to list or change which hosts may be automated. finish is a separate tool, not an op here.",
+      "Discover capabilities, govern sites and pause for the user. Use tool_search to find a tool by keyword, toolbox_load to mount a group before using it, audit_search to review the durable action history, site_policy to list or change which hosts may be automated, and handoff when a login, 2FA or payment step needs the user. finish is a separate tool, not an op here.",
     propertyNotes: {
       query: "Keywords to match, e.g. 'cookie', 'download pdf', 'schedule'.",
       group: "Group to mount, e.g. cdp, network, storage, data, emulation, history.",
       action: "list shows policies; set or clear changes one host.",
       host: "Hostname such as github.com. Not needed for list.",
-      policy: "Required for set. block refuses all automation on the host."
+      policy: "Required for set. block refuses all automation on the host.",
+      reason: "Why the user is needed: login, 2fa, payment or other.",
+      instruction: "Short instruction for the user; never include credentials."
     }
   },
   task: {

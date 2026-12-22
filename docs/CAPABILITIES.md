@@ -5,7 +5,7 @@ Everything this extension should eventually be able to do, so features are chose
 **Status** — ✅ built · 🟡 partial · ⬜ planned
 **Mechanism** — the Chrome API or technique that makes it possible. This column is the "how": if a capability has no mechanism here, it is not buildable inside MV3.
 
-Today the extension exposes **16 tools** (model-facing) — fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) plus the direct `finish` tool. The 94 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
+Today the extension exposes **16 tools** (model-facing) — fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) plus the direct `finish` tool. The 95 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
 ---
 
@@ -45,6 +45,8 @@ Today the extension exposes **16 tools** (model-facing) — fifteen operation-st
 | Scroll page or container | Content script | `page_scroll` | ✅ |
 | Select an option | Content script | `page_select` | ✅ |
 | Hover | Content script | `page_hover` | ✅ |
+| Semantic locator (`role` / `name` / `text`) instead of a ref | Content script | `page_click` / `page_type` / `page_select` / `page_hover` | ✅ |
+| Pause for user login, 2FA or payment; no credential storage | Host handoff card | `system` (`handoff`) | ✅ |
 | Double click, right click | Content script | `page_click` | ✅ |
 | Drag and drop | CDP `Input.dispatchDragEvent` | `page_drag` | ⬜ |
 | File upload | CDP `DOM.setFileInputFiles` | `page_upload` | ⬜ |

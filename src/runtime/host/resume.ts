@@ -12,6 +12,7 @@ import {
   recordJobResult,
   refreshSettings,
   requestApproval,
+  requestHandoff,
   rpc,
   sessions,
   settings,
@@ -43,6 +44,7 @@ export function createResume(manager: TaskManager): { resumePendingRuns: () => P
         lastRun = run;
       }),
       requestApproval: (request) => requestApproval(request, source),
+      requestHandoff: (request, signal) => requestHandoff(request, source, signal),
       host: manager.bridge,
       source
     });

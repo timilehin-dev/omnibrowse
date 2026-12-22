@@ -12,7 +12,7 @@ import {
   waitFor,
   type WaitCondition
 } from "./actions";
-import { buildSnapshot, createRegistry, findNodes, type RefRegistry } from "./snapshot";
+import { buildSnapshot, createRegistry, findNodes, locateElement, type RefRegistry } from "./snapshot";
 import { startDomVersionObserver } from "./dom-version";
 // Pull in the page-watch observer so it is installed with the content bridge.
 import "./observer";
@@ -86,6 +86,13 @@ async function handle(op: BridgeOp, payload: Record<string, unknown>): Promise<u
           payload.by === "selector" || payload.by === "role" ? payload.by : "text"
         )
       };
+    case "locate": {
+      const locator = payload.locator;
+      if (!locator || typeof locator !== "object" || Array.isArray(locator)) {
+        throw new Error("locate needs a locator object with role, name or text.");
+      }
+      return locateElement(registry, locator as { role?: string; name?: string; text?: string });
+    }
     case "click":
       return await clickElement(registry, String(payload.ref ?? ""), {
         button: typeof payload.button === "number" ? payload.button : 0,

@@ -174,7 +174,14 @@ export class App {
     if (!state.ready) return;
     this.loading.hidden = true;
 
-    const statusText = state.status === "idle" ? "Idle" : state.status === "waiting-approval" ? "Approval" : state.status;
+    const statusText =
+      state.status === "idle"
+        ? "Idle"
+        : state.status === "waiting-approval"
+          ? "Approval"
+          : state.status === "waiting-handoff"
+            ? "Your turn"
+            : state.status;
     this.statusDot.title = statusText;
     this.statusDot.setAttribute("aria-label", `Agent ${statusText}`);
     this.statusDot.classList.toggle("busy", state.status !== "idle");

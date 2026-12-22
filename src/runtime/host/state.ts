@@ -2,19 +2,30 @@
 
 import type { AgentEvents } from "../agent";
 import { busEvent, publish } from "../../shared/bus";
-import { DEFAULT_SETTINGS, type ApprovalRequest, type Run, type RunStatus, type Settings } from "../../shared/types";
+import {
+  DEFAULT_SETTINGS,
+  type ApprovalRequest,
+  type HandoffAction,
+  type HandoffRequest,
+  type Run,
+  type RunStatus,
+  type Settings
+} from "../../shared/types";
 import { RPC_MARK } from "../../shared/protocol";
 import { settingsStore } from "../../lib/db";
 import { syncMcpTools } from "../mcp/manager";
 
 export type RunSource = "panel" | "schedule" | "task" | "trigger" | "omnibox" | "watch";
 type PendingApproval = { resolve: (approved: boolean) => void };
+type PendingHandoff = { chatId: string; resolve: (action: HandoffAction) => void };
 
 export const sessions = new Map<string, import("../agent").AgentSession>();
 export const pendingApprovals = new Map<string, PendingApproval>();
+export const pendingHandoffs = new Map<string, PendingHandoff>();
 export let settings: Settings = DEFAULT_SETTINGS;
 
 const APPROVAL_TIMEOUT_MS = 90_000;
+const HANDOFF_TIMEOUT_MS = 5 * 60_000;
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -127,6 +138,50 @@ export async function requestApproval(request: ApprovalRequest, source: RunSourc
 
   await publish(busEvent({ type: "approval", request }));
   return waitForApproval(request);
+}
+
+/**
+ * Pause a panel run while the user completes a login, 2FA or payment step.
+ * No secret ever crosses this channel: the card only carries an instruction.
+ */
+export async function requestHandoff(
+  request: HandoffRequest,
+  source: RunSource,
+  signal?: AbortSignal
+): Promise<HandoffAction> {
+  if (source !== "panel") {
+    await publish(busEvent({
+      type: "notice",
+      text: "A user handoff is only available in an attended panel run. Run this task from the side panel, or complete the step yourself and retry."
+    }));
+    return "cancel";
+  }
+
+  await publish(busEvent({ type: "status", chatId: request.chatId, status: "waiting-handoff" }));
+  await publish(busEvent({ type: "handoff", request }));
+
+  return new Promise<HandoffAction>((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (action: HandoffAction): void => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      pendingHandoffs.delete(request.id);
+      void publish(busEvent({ type: "handoff.cleared", requestId: request.id }));
+      void publish(busEvent({ type: "status", chatId: request.chatId, status: "acting" }));
+      resolve(action);
+    };
+    const onAbort = (): void => finish("cancel");
+    timer = setTimeout(() => {
+      void publish(busEvent({ type: "notice", text: "The user handoff timed out after 5 minutes. The run continues without it." }));
+      finish("cancel");
+    }, HANDOFF_TIMEOUT_MS);
+    pendingHandoffs.set(request.id, { chatId: request.chatId, resolve: finish });
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export async function recordJobResult(jobId: string, status: RunStatus): Promise<void> {

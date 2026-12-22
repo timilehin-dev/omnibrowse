@@ -60,7 +60,7 @@ export type ToolCallRequest = {
   args: Record<string, unknown>;
 };
 
-export type AgentStatus = "idle" | "thinking" | "acting" | "waiting-approval";
+export type AgentStatus = "idle" | "thinking" | "acting" | "waiting-approval" | "waiting-handoff";
 
 export type ApprovalRequest = {
   id: string;
@@ -68,6 +68,16 @@ export type ApprovalRequest = {
   args: Record<string, unknown>;
   reason: string;
 };
+
+/** A pause where the user must act in the tab (login, 2FA, payment). */
+export type HandoffRequest = {
+  id: string;
+  chatId: string;
+  reason: "login" | "2fa" | "payment" | "other";
+  instruction: string;
+};
+
+export type HandoffAction = "continue" | "cancel";
 
 export type ModelTurn = {
   text: string;

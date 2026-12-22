@@ -1,6 +1,7 @@
 // Bus request dispatch for the host.
 
 import { isBusEnvelope, type BusRequest } from "../../shared/bus";
+import type { HandoffAction } from "../../shared/types";
 
 export type BusDeps = {
   startRun: (input: { chatId: string; text: string; source?: import("./state").RunSource; jobId?: string }) => Promise<unknown>;
@@ -8,6 +9,7 @@ export type BusDeps = {
   resumePendingRuns: () => Promise<void>;
   sessions: Map<string, { cancel: () => void }>;
   pendingApprovals: Map<string, { resolve: (approved: boolean) => void }>;
+  pendingHandoffs: Map<string, { chatId: string; resolve: (action: HandoffAction) => void }>;
   saveMemoryReview: (reviewId: string, selected: string[]) => Promise<void>;
   dismissMemoryReview: (reviewId: string) => Promise<void>;
   saveSkillReview: (reviewId: string, selected: string[]) => Promise<void>;
@@ -47,6 +49,14 @@ async function handleRequest(deps: BusDeps, request: BusRequest): Promise<void> 
     case "approval.respond": {
       const pending = deps.pendingApprovals.get(request.requestId);
       if (pending) pending.resolve(request.approved);
+      return;
+    }
+
+    case "handoff.respond": {
+      const pending = deps.pendingHandoffs.get(request.requestId);
+      if (!pending) return;
+      pending.resolve(request.action);
+      if (request.action === "cancel") deps.sessions.get(pending.chatId)?.cancel();
       return;
     }
 

@@ -87,7 +87,8 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
     signal,
     run: { id: run.id, chatId, taskId: run.taskId, source: run.source },
     toolbox: state.toolbox,
-    host: state.deps.host
+    host: state.deps.host,
+    requestHandoff: state.deps.requestHandoff
   };
 
   const sitePolicies = new Map<string, "allow" | "ask" | "block">();

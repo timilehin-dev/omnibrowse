@@ -4,6 +4,7 @@ import type { Message, ToolPart } from "../../../shared/types";
 import { actions, type State } from "../../store";
 import { clear, h } from "../../dom";
 import { createApprovalCard } from "../../components/approvalCard";
+import { createHandoffCard } from "../../components/handoffCard";
 import { createLearningCard } from "../../components/learningCard";
 import { createMemoryCard } from "../../components/memoryCard";
 import { createSkillCard } from "../../components/skillCard";
@@ -49,6 +50,7 @@ export class ChatView {
   private readonly empty: HTMLElement;
   private readonly noticeHost: HTMLElement;
   private readonly approvalHost: HTMLElement;
+  private readonly handoffHost: HTMLElement;
   private readonly memoryHost: HTMLElement;
   private readonly skillHost: HTMLElement;
   private readonly learningHost: HTMLElement;
@@ -57,6 +59,7 @@ export class ChatView {
   private stick = true;
   private noticeSignature = "";
   private approvalSignature = "";
+  private handoffSignature = "";
   private memorySignature = "";
   private skillSignature = "";
   private learningSignature = "";
@@ -79,6 +82,7 @@ export class ChatView {
 
     this.noticeHost = h("div", { class: "notice-host" });
     this.approvalHost = h("div", { class: "approval-host" });
+    this.handoffHost = h("div", { class: "handoff-host" });
     this.memoryHost = h("div", { class: "memory-host" });
     this.skillHost = h("div", { class: "memory-host" });
     this.learningHost = h("div", { class: "memory-host" });
@@ -90,6 +94,7 @@ export class ChatView {
       this.scroller,
       this.noticeHost,
       this.approvalHost,
+      this.handoffHost,
       this.learningHost,
       this.memoryHost,
       this.skillHost,
@@ -130,9 +135,11 @@ export class ChatView {
     this.thread.hidden = !hasMessages;
     this.working.hidden = !quiet || !busy;
     this.workingText.textContent = busy
-      ? state.status === "waiting-approval"
-        ? "Waiting for approval…"
-        : "Working…"
+      ? state.handoff
+        ? "Waiting for you…"
+        : state.status === "waiting-approval"
+          ? "Waiting for approval…"
+          : "Working…"
       : "";
 
     // Group tool calls by decision: a new group starts at an assistant message
@@ -209,6 +216,17 @@ export class ChatView {
       if (state.approval) {
         this.approvalHost.append(
           createApprovalCard(state.approval, (approved) => actions.respondApproval(approved))
+        );
+      }
+    }
+
+    const handoffSignature = state.handoff?.id ?? "";
+    if (handoffSignature !== this.handoffSignature) {
+      this.handoffSignature = handoffSignature;
+      clear(this.handoffHost);
+      if (state.handoff) {
+        this.handoffHost.append(
+          createHandoffCard(state.handoff, (action) => actions.respondHandoff(action))
         );
       }
     }

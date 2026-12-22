@@ -38,12 +38,12 @@ Read and act on the current page. Start with snapshot or text, locate elements w
 | `snapshot` | — |
 | `text` | — |
 | `find` | `query` |
-| `click` | `ref` |
-| `type` | `ref`, `text` |
+| `click` | — |
+| `type` | `text` |
 | `press` | `key` |
 | `scroll` | — |
-| `select` | `ref`, `value` |
-| `hover` | `ref` |
+| `select` | `value` |
+| `hover` | — |
 | `wait` | `condition` |
 | `attrs` | `ref` |
 | `node` | `ref` |
@@ -281,13 +281,14 @@ Manage reusable procedures and the code sandbox. Use list/get to inspect existin
 
 **Effect:** `destructive` · **Approval:** `always` · **Mounted by default:** yes
 
-Discover capabilities and govern sites. Use tool_search to find a tool by keyword, toolbox_load to mount a group before using it, audit_search to review the durable action history, and site_policy to list or change which hosts may be automated. finish is a separate tool, not an op here. Operations: audit_search, site_policy, tool_search, toolbox_load.
+Discover capabilities, govern sites and pause for the user. Use tool_search to find a tool by keyword, toolbox_load to mount a group before using it, audit_search to review the durable action history, site_policy to list or change which hosts may be automated, and handoff when a login, 2FA or payment step needs the user. finish is a separate tool, not an op here. Operations: audit_search, handoff, site_policy, tool_search, toolbox_load.
 
 **Required args:** `op`, plus the per-op arguments below.
 
 | Op | Required args |
 | --- | --- |
 | `audit_search` | — |
+| `handoff` | `reason`, `instruction` |
 | `site_policy` | `action` |
 | `tool_search` | `query` |
 | `toolbox_load` | `group` |

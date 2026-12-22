@@ -1,6 +1,6 @@
 // Tool contracts shared by the registry, the loop and every tool module.
 
-import type { Settings, ToolEffect, ToolOutcome } from "../../shared/types";
+import type { HandoffAction, HandoffRequest, Settings, ToolEffect, ToolOutcome } from "../../shared/types";
 import type { ObjectSchema } from "../schema";
 
 export type ToolGroup =
@@ -25,7 +25,7 @@ export type ToolboxAccess = {
   load(group: ToolGroup): void;
   mounted(): ToolGroup[];
   catalog(): Array<{ group: ToolGroup; description: string; tools: string[]; loaded: boolean }>;
-  search(query: string): Array<{ name: string; group: ToolGroup; description: string }>;
+  search(query: string): Array<{ name: string; group: ToolGroup; description: string; score?: number }>;
 };
 
 /**
@@ -65,6 +65,8 @@ export type ToolContext = {
   run: { id: string; chatId: string; taskId?: string; source?: import("../../shared/types").RunSource };
   toolbox: ToolboxAccess;
   host?: HostBridge;
+  /** Pause for the user to complete a login/2FA/payment step in the tab. */
+  requestHandoff?: (request: HandoffRequest, signal?: AbortSignal) => Promise<HandoffAction>;
 };
 
 export type ToolDefinition = {
@@ -74,5 +76,7 @@ export type ToolDefinition = {
   effects: ToolEffect;
   approval: "never" | "always";
   group?: ToolGroup;
+  /** Per-call timeout. Defaults to 45s; long user handoffs override it. */
+  timeoutMs?: number;
   handler: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolOutcome>;
 };

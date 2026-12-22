@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   ApprovalRequest,
   Chat,
+  HandoffRequest,
   Job,
   LearningReview,
   MemoryReview,
@@ -35,6 +36,7 @@ export type State = {
   status: AgentStatus;
   notice: string | null;
   approval: ApprovalRequest | null;
+  handoff: HandoffRequest | null;
   memoryReview: MemoryReview | null;
   skillReview: SkillReview | null;
   learningReview: LearningReview | null;
@@ -56,6 +58,7 @@ export let state: State = {
   status: "idle",
   notice: null,
   approval: null,
+  handoff: null,
   memoryReview: null,
   skillReview: null,
   learningReview: null,
