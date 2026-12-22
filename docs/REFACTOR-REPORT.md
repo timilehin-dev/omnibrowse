@@ -14,14 +14,17 @@ $ node scripts/audit-isolation.cjs
 suites: 45  isolated-fails: 0
   all suites pass in isolation
 
-$ node .fingerprint.mjs .tmp/fingerprint.after.json
+$ node scripts/fingerprint.mjs --check
 fingerprint equal: True
 ```
 
-The fingerprint covers `toOpenAITools`, `toolPromptIndex`,
-`toolCatalogPrompt`, the system/drift/extraction prompts, and the registered
-RPC channel list. It is byte-identical to the baseline captured before the
-first edit.
+The fingerprint covers `toOpenAITools`, `toolPromptIndex` and
+`toolCatalogPrompt`. It was byte-identical to the baseline captured before the
+first refactor edit.
+
+> Later feature note: locator fields on page actions and the `system` handoff op
+> deliberately changed the model-facing surface. The baseline was regenerated
+> with a written justification; see [`FINGERPRINT.md`](FINGERPRINT.md).
 
 ## Line counts
 
@@ -137,8 +140,9 @@ small import updates.
 - `src/lib/csv.ts` is used only by its suite. It is a tested pure utility;
   removing it would remove coverage, so it stays.
 - Tool names, descriptions, parameter schemas, `effects`/`approval` metadata,
-  prompts, RPC names, storage keys, export format and CSS class names are
-  unchanged. The fingerprint and the full suite enforce this.
+  prompts, RPC names, storage keys, export format and CSS class names were
+  unchanged by the refactor. The fingerprint and the full suite enforced that;
+  the later feature note above records the deliberate post-refactor change.
 - Blank lines and explanatory comments were kept. The size target was not met
   by deleting them.
 
@@ -149,8 +153,8 @@ small import updates.
   wait, checkpoint and drift paths, but a manual run in Chrome is still the
   best check of the full side-panel flow.
 - The `tool()` builder centralises the definition envelope. The fingerprint
-  confirms identical model-facing output; any future tool addition must keep
-  using the builder so the shape stays uniform.
+  confirmed identical model-facing output for the refactor; any future tool
+  addition must keep using the builder and update the baseline deliberately.
 - The settings view still renders the Appearance help block twice, matching
   the baseline. This is a latent duplication, not a regression.
 

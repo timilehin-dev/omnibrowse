@@ -152,12 +152,12 @@ npm run build:store  # reduced-permission profile → dist-store/
 npm run dev          # rebuild on change
 npm run icons        # re-render icon-16/32/48/128.png from src/icons/icon.svg
 npm test             # 770 checks across 63 suites
-npm run verify       # typecheck + both builds + the whole test suite, one gate
+npm run verify       # typecheck + tool docs + fingerprint + both builds + tests, one gate
 npm run live-eval    # opt-in: load the extension in headless Chromium and smoke the bridge
 npm run live-tasks   # opt-in: drive real browser tasks through the extension
 ```
 
-Tests cover the parts that break silently: argument validation, transcript assembly for both tool modes, SSE frame reassembly, ref rendering, URL policy, the agent loop (journal writes, tool dispatch, approval gating, budget stop), the service-worker RPC broker, the persistence layer (memory + journal) under an in-memory IndexedDB shim, the sandbox driver and runner protocols, the CDP guard, and the panel's DOM rendering with a minimal shim. `npm run verify` is the one-command reverify: it fails fast on any of the typecheck, the full build, the store build, or the test suite.
+Tests cover the parts that break silently: argument validation, transcript assembly for both tool modes, SSE frame reassembly, ref rendering, URL policy, the agent loop (journal writes, tool dispatch, approval gating, budget stop), the service-worker RPC broker, the persistence layer (memory + journal) under an in-memory IndexedDB shim, the sandbox driver and runner protocols, the CDP guard, and the panel's DOM rendering with a minimal shim. `npm run verify` is the one-command reverify: it fails fast on the typecheck, generated tool docs, the tool-surface fingerprint, the full build, the store build, or the test suite.
 
 ### Layout
 

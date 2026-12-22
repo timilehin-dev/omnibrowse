@@ -50,10 +50,12 @@ step("typecheck", () => {
 
 step("tools docs", () => runNode(["scripts/tools-doc.mjs", "--check"]));
 
+step("tool fingerprint", () => runNode(["scripts/fingerprint.mjs", "--check"]));
+
 step("build full", () => runNode(["scripts/build.mjs"]));
 
 step("build store", () => runNode(["scripts/build.mjs", "--store"]));
 
 step("tests", () => runNode(["scripts/test.mjs"]));
 
-console.log("\nverify: all gates passed (typecheck, tool docs, full build, store build, tests)");
+console.log("\nverify: all gates passed (typecheck, tool docs, fingerprint, full build, store build, tests)");

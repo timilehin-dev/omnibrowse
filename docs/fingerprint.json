@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "baselineCommit": "3211f5f",
+  "updatedForCommit": "0891a04",
+  "updatedAt": "2026-12-22",
+  "sha256": "1198f3060c21f0e1dfd84d2834467530bc73b76559cee43919fdc2e96d1342a7",
+  "bytes": 36977,
+  "coverage": [
+    "toOpenAITools(DEFAULT_GROUPS)",
+    "toolPromptIndex(DEFAULT_GROUPS)",
+    "toolCatalogPrompt(DEFAULT_GROUPS)"
+  ],
+  "reason": "Locator action fields and the system handoff op intentionally change the model-facing schemas; the pre-feature 3211f5f fingerprint is not a valid expectation for this surface."
+}

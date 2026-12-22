@@ -81,10 +81,9 @@ other tasks do not take screenshots, so vision does not change their behavior.
 ## Tool descriptions (P2.7)
 
 Tool descriptions and schemas are part of the refactor contract fingerprint.
-The locator and handoff work intentionally changes that surface (new action
-fields and a `system` handoff op), so a baseline fingerprint captured before
-that change must be regenerated. The comparison remains a separate check from
-`scripts/verify.mjs`.
+The locator and handoff work intentionally changed that surface (new action
+fields and a `system` handoff op). The baseline was regenerated and is now
+checked by `scripts/verify.mjs`; see [`FINGERPRINT.md`](FINGERPRINT.md).
 
 ## Exit codes
 
