@@ -19,7 +19,7 @@ Security fixes are made on the latest release. Older releases may be asked to up
 ## In scope
 
 - Extension privilege boundaries: page/content script, service worker, offscreen host, panel, and sandbox
-- Permission handling and optional Power mode grants
+- Permission handling, the install-time `debugger` grant, and Power mode runtime gates
 - API key, MCP header, cookie, and page-data exposure
 - Prompt-injection or exfiltration paths that move page data to another origin
 - SSRF or unsafe outbound requests from document, MCP, or network tools

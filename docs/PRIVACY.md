@@ -1,6 +1,6 @@
 # OmniBrowse — Privacy Policy
 
-**Last updated: 16 December 2026 · Version 0.3.1**
+**Last updated: 18 December 2026 · Version 0.3.1**
 
 OmniBrowse is a local-first Chrome extension: an agent that drives your browser from a side-panel chat. This policy describes exactly what it stores, what leaves your machine, and how to get it all back.
 
