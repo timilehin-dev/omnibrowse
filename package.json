@@ -1,7 +1,6 @@
 {
   "name": "omnibrowse",
-  "version": "0.2.0",
-  "private": true,
+  "version": "0.3.0",
   "type": "module",
   "description": "Agent-native Chrome side panel. The browser is the tool surface.",
   "scripts": {
@@ -21,5 +20,17 @@
     "@types/chrome": "0.0.287",
     "esbuild": "0.25.12",
     "typescript": "5.9.3"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/timilehin-dev/omnibrowse.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "homepage": "https://github.com/timilehin-dev/omnibrowse#readme",
+  "bugs": {
+    "url": "https://github.com/timilehin-dev/omnibrowse/issues"
   }
 }

@@ -33,7 +33,7 @@ Five esbuild bundles, one manifest per distribution profile:
 | Entry | Output | Runtime | Chrome surface |
 | --- | --- | --- | --- |
 | `src/panel/main.ts` | `panel.js` | side panel (DOM) | side-panel APIs, IndexedDB, bus |
-| `src/background/service-worker.ts` | `service-worker.js` | MV3 worker | `debugger`, `cookies`, `browsingData`, `declarativeNetRequest`, `pageCapture`, `tabs`, `scripting` |
+| `src/background/service-worker.ts` | `service-worker.js` | MV3 worker | `cookies`, `browsingData`, `declarativeNetRequest`, `pageCapture`, `tabs`, `scripting`; optional `debugger` only after Power mode is enabled |
 | `src/content/bridge.ts` | `content.js` | page content script | DOM + runtime messaging |
 | `src/offscreen/offscreen.ts` | `offscreen.js` | offscreen document | bus, IndexedDB, providers |
 | `src/sandbox/runner.ts` | `sandbox.js` | sandboxed iframe | no `chrome.*` |

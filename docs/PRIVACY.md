@@ -43,9 +43,9 @@ The extension does **not** send page content, prompts, or results to any other d
 
 When you ask the agent to use your browser, it reads the pages, tabs, cookies, history, or bookmarks **you point it at** and acts on them through your normal browser session. It treats page text as untrusted data, cannot enter credentials or payment details without an explicit instruction, and irreversible actions are gated by the approval policy you choose. What it reads stays in the conversation you own; nothing is retained by the extension after you export or erase it.
 
-## Permissions (store build)
+## Permissions (full and store builds)
 
-Each permission maps to a feature you can see; the store build requests the reduced set only:
+Each permission maps to a feature you can see. The **full GitHub build** declares 22 install-time permissions and one optional permission:
 
 - `tabs`, `activeTab`, `scripting`, `<all_urls>` — read and act on the pages you ask it to
 - `storage`, `unlimitedStorage` — the local database above
@@ -55,11 +55,17 @@ Each permission maps to a feature you can see; the store build requests the redu
 - `notifications` — "run finished" alerts for unattended runs
 - `contextMenus` — "ask the agent about this" on links and text
 - `cookies` — the data tools can read cookies when you instruct them to
-- `history`, `bookmarks` — search your own history and bookmarks when you ask
+- `history`, `bookmarks`, `readingList` — search or change your own history, bookmarks and reading list when you ask
 - `downloads` — save what a run produces
 - `clipboardRead`, `clipboardWrite` — copy/paste as tool actions
 - `offscreen` — the background host that keeps scheduled jobs and detached tasks running with the panel closed
+- `declarativeNetRequestWithHostAccess` — block requests a run asks to block
+- `browsingData` — clear site data when you ask it to
+- `pageCapture` — save a page as MHTML
 - `idle` — detects browser idle state so idle-based event triggers can fire
+- **Optional `debugger`** — requested only when you turn on Settings → Capabilities → Power mode. It is used for trusted input, page evaluation, upload, full-page screenshots, PDF, accessibility tree, network bodies and emulation. Chrome shows its debugging infobar while a call is attached; OmniBrowse detaches after every call.
+
+The **store build** declares 18 install-time permissions and no optional `debugger`; Power mode is unavailable there. Both builds expose runtime toggles for each data tool. The source of truth is [`src/manifest.json`](../src/manifest.json) and [`src/manifest.store.json`](../src/manifest.store.json).
 
 ## Your controls
 
@@ -67,9 +73,10 @@ Each permission maps to a feature you can see; the store build requests the redu
 - **Erase everything** — Settings → Your data → Erase all data wipes all of the above (your provider settings are kept so you are not logged out of your model provider).
 - **Forget one site** — ask the agent to "forget everything about example.com". This removes that host's policy, scoped memories, pending suggestions and mentions in the standing documents. It does not touch chats or browser storage; ask for `site_clear` as well to erase cookies and site storage.
 - **Deny a tool** — the Safety section lists per-site policies; any tool can be set to ask before it runs.
+- **Turn off a capability** — Settings → Capabilities refuses the matching tools at runtime, including when the manifest still declares the permission. Power mode also removes the optional `debugger` grant when you turn it off.
 
 ## Changes
 
-We update this document when the extension's behaviour changes. The extension is distributed from the Chrome Web Store; the source of truth is this file in the release.
+We update this document when the extension's behaviour changes. The extension is distributed from GitHub Releases (full and store zips) and, when published, the Chrome Web Store. The source of truth is this file in the release.
 
-**Contact:** _[add your support address here]_
+**Contact:** use GitHub private vulnerability reporting at <https://github.com/timilehin-dev/omnibrowse/security/advisories/new>. Do not include API keys or page content in a report.

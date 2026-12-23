@@ -1,0 +1,50 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - name: Check tag matches the manifest version
+        run: |
+          VERSION="$(node -p "require('./src/manifest.json').version")"
+          test "v${VERSION}" = "${GITHUB_REF_NAME}" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match manifest version ${VERSION}" >&2
+            exit 1
+          }
+      - name: Package unpacked builds
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          for build, suffix in (("dist", "full"), ("dist-store", "store")):
+              target = pathlib.Path(f"omnibrowse-{tag}-{suffix}.zip")
+              with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+                  for path in pathlib.Path(build).rglob("*"):
+                      if path.is_file():
+                          archive.write(path, path.relative_to(build))
+          PY
+          sha256sum omnibrowse-*.zip > SHA256SUMS
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            omnibrowse-*.zip SHA256SUMS \
+            --title "OmniBrowse ${GITHUB_REF_NAME}" \
+            --generate-notes

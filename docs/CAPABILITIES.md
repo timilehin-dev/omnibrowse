@@ -7,6 +7,8 @@ Everything this extension should eventually be able to do, so features are chose
 
 Today the extension exposes **16 tools** (model-facing) — fifteen operation-style facades (`page`, `tabs`, `cdp`, `network`, `storage`, `data`, `emulation`, `history`, `documents`, `extract`, `memory`, `schedule`, `skill`, `system`, `task`) plus the direct `finish` tool. The 95 handler-level capabilities below remain callable by their old names as dispatch aliases. This document lists roughly **110 capabilities**; the large majority are implemented, with the remaining gaps marked below.
 
+Capabilities are not all equally available at runtime. Standard mode has no debugger grant; Settings → Capabilities must turn on Power mode, and each debugger-backed tool has its own toggle. Data tools (storage, cookies, history, bookmarks, downloads, clipboard, page capture) have independent toggles. The refusal is enforced in the tool registry and again in the agent loop and sandbox, not only in the UI.
+
 ---
 
 ## 1. Perception — what the agent can know

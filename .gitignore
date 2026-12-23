@@ -5,3 +5,5 @@ dist-store/
 *.log
 .gate.out.txt
 .workbuddy-ai/
+.openhands/
+.DS_Store
