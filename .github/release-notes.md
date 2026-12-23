@@ -1,5 +1,12 @@
 This release was published by an AI agent (OpenHands) on behalf of the maintainer.
 
+## What changed in 0.3.1
+
+Power mode works in the full build again. Chrome does not allow `debugger` as an
+optional permission, so the full build now installs it. Power mode is still off
+until you enable it in Settings → Capabilities, and every debugger-backed tool is
+refused before then. The store build has no `debugger` and no Power mode.
+
 ## Install as an unpacked extension
 
 1. Download the full zip asset from this release.
@@ -10,8 +17,8 @@ This release was published by an AI agent (OpenHands) on behalf of the maintaine
 
 ## Build profiles
 
-- **full** — all features, 22 install-time permissions. `debugger` is optional and requested only when Power mode is enabled in Settings → Capabilities.
-- **store** — reduced-permission build, 18 install-time permissions, no Power mode.
+- **full** — all features, 23 install-time permissions including `debugger`. Power mode is still off until you enable it in Settings → Capabilities.
+- **store** — reduced-permission build, 18 install-time permissions, no `debugger` and no Power mode.
 
 ## Integrity
 

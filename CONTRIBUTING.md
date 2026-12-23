@@ -23,7 +23,7 @@ Load `dist/` from `chrome://extensions` with Developer mode on. Use `npm run dev
 
 ## Security and permissions
 
-- Do not add an install-time permission for a feature that can be optional. Prefer `optional_permissions` and request it from a user gesture.
+- Do not add an install-time permission for a feature that can be optional. Prefer `optional_permissions` and request it from a user gesture. `debugger` is the exception: Chrome does not allow it as an optional permission, so the full build installs it and the store build omits it.
 - Gate a sensitive tool in `src/tools/capabilities.ts`, not only in the UI. The registry, agent loop, and sandbox all enforce that gate.
 - Power mode is the only path to `debugger`. Do not attach the debugger outside a tool call.
 - Report a vulnerability through GitHub private vulnerability reporting, not a public issue. See [SECURITY.md](SECURITY.md).

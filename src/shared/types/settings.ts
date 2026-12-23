@@ -20,7 +20,7 @@ export type DecisionSettings = {
 };
 
 export type PowerSettings = {
-  /** Master switch. The optional debugger permission is requested when this is enabled. */
+  /** Master switch. The full build installs the debugger permission; this keeps it unused until enabled. */
   enabled: boolean;
   trustedInput: boolean;
   evaluate: boolean;
@@ -58,7 +58,7 @@ export type Settings = {
   textProtocolFallback: boolean;
   maxSteps: number;
   approvalMode: "ask" | "allow-all";
-  /** User-controlled capability packs. Power mode is granted through an optional permission. */
+  /** User-controlled capability packs. Power mode is off until enabled. */
   capabilities: CapabilitySettings;
   /** How much an unattended run (schedule or detached task) may do without a human. */
   autonomy: "strict" | "standard" | "full";

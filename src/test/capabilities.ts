@@ -102,13 +102,11 @@ await check("mergeSettings restores nested capability defaults for old saved set
   assert.equal(merged.capabilities.data.downloads, true);
 });
 
-await check("the full manifest declares debugger as optional, not install-time", () => {
-  const manifest = JSON.parse(readFileSync("src/manifest.json", "utf8")) as {
-    permissions: string[];
-    optional_permissions?: string[];
-  };
-  assert.ok(!manifest.permissions.includes("debugger"), "debugger must not be install-time");
-  assert.ok(manifest.optional_permissions?.includes("debugger"), "debugger must be optional");
+await check("the full manifest installs debugger and the store manifest does not", () => {
+  const full = JSON.parse(readFileSync("src/manifest.json", "utf8")) as { permissions: string[] };
+  const store = JSON.parse(readFileSync("src/manifest.store.json", "utf8")) as { permissions: string[] };
+  assert.ok(full.permissions.includes("debugger"), "the full build needs debugger for Power mode");
+  assert.ok(!store.permissions.includes("debugger"), "the store build must not install debugger");
 });
 
 console.log(`\n${passed} capability checks passed${process.exitCode ? " (with failures)" : ""}\n`);

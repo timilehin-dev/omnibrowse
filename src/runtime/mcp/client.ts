@@ -8,7 +8,7 @@
 import type { McpServerConfig } from "../../lib/providers-text";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
-export const MCP_CLIENT_INFO = { name: "omnibrowse", version: "0.3.0" };
+export const MCP_CLIENT_INFO = { name: "omnibrowse", version: "0.3.1" };
 
 export type McpToolInfo = {
   name: string;

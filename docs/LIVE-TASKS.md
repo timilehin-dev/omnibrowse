@@ -75,8 +75,10 @@ uses the absolute fixture URL directly. The `scanned-pdf-multipage` task always
 generates its own two-page PDF at `/scan2.pdf`, so it does not depend on the
 `/tmp` file.
 
-Live-task settings enable `vision: true` so the scanned-PDF fallback runs. The
-other tasks do not take screenshots, so vision does not change their behavior.
+Live-task settings enable `vision: true`, Power mode, and full-page screenshots
+so the scanned-PDF fallback runs. The other tasks do not take screenshots, so
+vision does not change their behavior. The full build installs `debugger`; the
+runner does not need a permission prompt.
 
 ## Tool descriptions (P2.7)
 

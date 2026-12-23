@@ -992,6 +992,28 @@ async function main() {
       progressNudge: false,
       planNudge: false,
       vision: true,
+      capabilities: {
+        power: {
+          enabled: true,
+          trustedInput: true,
+          evaluate: false,
+          upload: false,
+          fullshot: true,
+          pdf: true,
+          accessibility: true,
+          networkBodies: false,
+          emulation: true
+        },
+        data: {
+          storage: true,
+          cookies: true,
+          history: true,
+          bookmarks: true,
+          downloads: true,
+          clipboard: true,
+          capture: true
+        }
+      },
       exfiltrationGuard: true,
       fallbacks: [],
       routing: {},

@@ -348,7 +348,7 @@ The threat is not a malicious user; it is **a web page that writes instructions 
 - **Secret hygiene.** Never auto-fill credentials or payment fields unless the user explicitly instructs it in the current turn. Keys encrypted at rest; never logged; redacted from artifacts.
 - **Loop and cost guards.** Hard caps on steps, tokens, wall clock, and per-run spend estimate; a global kill switch in the panel.
 - **Site policy.** `allow | ask | block` per host, with `block` enforced in the broker before any capability runs.
-- **Least privilege by default.** `debugger` is an optional permission, not an install-time grant. Power mode is off until the user enables it in Settings → Capabilities, then attaches only when a tool needs it and detaches immediately (it shows Chrome's yellow infobar — never leave it attached). Each data capability also has a runtime toggle.
+- **Least privilege at runtime.** The full build installs `debugger`; the store build omits it. Power mode is off until the user enables it in Settings → Capabilities, then attaches only when a tool needs it and detaches immediately (it shows Chrome's yellow infobar — never leave it attached). Each data capability also has a runtime toggle.
 
 ---
 

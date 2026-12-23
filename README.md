@@ -19,7 +19,7 @@ The full surface is implemented: **16 model-facing tools** across 15 groups. Fif
 - **Autonomy (P4)** — the agent loop runs in an offscreen document, so runs survive closing the side panel. Five-field cron with timezone support, intervals and one-shot schedules through `chrome.alarms`, catch-up for runs missed while Chrome was closed, detached tasks and subagents via `task_*`, desktop notifications, and an autonomy policy for unattended runs.
 - **Memory (P5)** — BM25 retrieval over IndexedDB with scope boosting and recency decay. `memory_write/search/list/delete`; site-scoped facts surface automatically in the prompt. After a finished run, **post-run memory extraction** digests the chat and proposes a handful of durable memories (preferences, entities, site quirks) as a review card — nothing is stored until you save it. Toggle it off in Settings → Agent.
 - **Skills (P6)** — markdown procedures with frontmatter, progressive disclosure (the index costs a few hundred tokens, bodies load on demand), `skill_learn` distils a run into a reusable procedure, and a sandboxed page runs skill code with no `chrome.*` access. The sandbox is an isolated blank origin: it has **no page DOM and no network** of its own, so skill code reaches the viewed page only through the proxied `call(tool, args)` helper — and that helper resolves with the tool's **full outcome**, so read page text via `call("page_text")` and inspect the returned `.content` / `.data` (not `document`). A skill that probes `document`/`page` globals, or forgets a final `return`, yields an empty result; `skill_run` now points out exactly that when it does.
-- **Power tier (P7)** — CDP through `chrome.debugger`: trusted input, file upload, `page_eval`, full-page screenshots, accessibility tree, PDF, network bodies, emulation. Plus cookies, history, bookmarks, downloads, reading list, `declarativeNetRequest` blocking, and MHTML capture. **Power mode is off by default.** `debugger` is an optional permission; enabling Power mode in Settings → Capabilities is the only way Chrome grants it. Data tools also have independent toggles.
+- **Power tier (P7)** — CDP through `chrome.debugger`: trusted input, file upload, `page_eval`, full-page screenshots, accessibility tree, PDF, network bodies, emulation. Plus cookies, history, bookmarks, downloads, reading list, `declarativeNetRequest` blocking, and MHTML capture. **Power mode is off by default.** The full build installs the `debugger` permission, but no debugger-backed tool runs until Power mode is enabled in Settings → Capabilities. Data tools also have independent toggles.
 - **Interface (P8)** — Jobs view (schedules + tasks), artifacts browser, onboarding, export/import, cost accounting. The chat is deliverable-only by default: tool steps, intermediate reasoning and the live journal stay internal. Turn on **Settings → Agent → Show agent activity** to inspect them; the exported run report always keeps the full detail.
 - **Perception, action, loop hardening (P0–P3)** — as before: adaptive clicking, verified typing, per-step tool groups, approval gates, history. Actions accept a semantic locator (`role`, `name`, `text`) as well as a ref, and clear intent words (network requests, accessibility, cookies, viewport) auto-mount the matching advanced group. `page_snapshot` points at `page_node` and `page_attrs` for detail.
 
@@ -39,7 +39,7 @@ The agent loop runs in the **offscreen host**, not the panel. The panel is a vie
 4. **Load unpacked** → select the unzipped folder.
 5. Click the toolbar icon to open the side panel.
 
-The full build can use Power mode after you opt in. A `-store.zip` is also published: it has a reduced permission set, no optional `debugger` permission, and the CDP power tools degrade instead of running.
+The full build can use Power mode after you opt in. A `-store.zip` is also published: it has a reduced permission set, no `debugger` permission, and the CDP power tools degrade instead of running.
 
 ### From source
 
@@ -53,7 +53,7 @@ Then load `dist/` (or `dist-store/`) as an unpacked extension. Requires Chrome 1
 
 ### What Chrome asks for
 
-The full build declares 22 install-time permissions. `debugger` is **not** one of them; it is in `optional_permissions` and is requested only when you turn on Power mode. The store build declares 18 and has no Power mode. See [`docs/PRIVACY.md`](docs/PRIVACY.md) for the feature-to-permission map.
+The full build declares 23 install-time permissions, including `debugger`; Chrome shows the debugging warning at install. Power mode is still off until you enable it, and every debugger-backed tool is refused until then. The store build declares 18 permissions and has no Power mode. See [`docs/PRIVACY.md`](docs/PRIVACY.md) for the feature-to-permission map.
 
 ### Offline install
 
@@ -81,7 +81,7 @@ Settings → Capabilities is the runtime consent layer. Turning a capability off
 
 | Capability | Default | What it unlocks |
 |---|---|---|
-| Power mode | **off** | Asks Chrome for the optional `debugger` permission |
+| Power mode | **off** | Enables the debugger-backed tools in the full build |
 | Trusted input | on when Power is on | `page_trusted_click` |
 | Page evaluation | **off** | `page_eval` — arbitrary JavaScript in the page |
 | File upload | **off** | `page_upload` |
@@ -92,7 +92,7 @@ Settings → Capabilities is the runtime consent layer. Turning a capability off
 | Emulation | on when Power is on | `emulate` / `emulate_reset` |
 | Site storage, cookies, history, bookmarks, downloads, clipboard, page capture | on | The matching data tools; turn any of them off to refuse that tool |
 
-Power mode is not available in the store build. Disabling Power mode removes the `debugger` permission again. If a permission is revoked outside OmniBrowse, reopening Settings reconciles the saved setting and asks you to re-enable it.
+Power mode is not available in the store build. Disabling Power mode refuses every debugger-backed tool at runtime; the full build keeps the install-time grant, so no permission prompt is needed when you re-enable it. If the grant is removed outside OmniBrowse, reopening Settings turns Power mode off.
 
 ### Tool calling modes
 

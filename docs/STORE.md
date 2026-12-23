@@ -73,10 +73,10 @@ Alternates:
 - **Permissions story** (paste into the Web Store "data practices" answers): every
   permission maps to a feature, listed in `docs/PRIVACY.md` → "Permissions
   (full and store builds)". The store build uses the reduced 18-permission
-  manifest (`src/manifest.store.json`); it has no optional `debugger`, so the
+  manifest (`src/manifest.store.json`); it has no `debugger`, so the
   CDP-only power tools degrade instead of running. The GitHub build ships the
-  full 22-permission manifest with `debugger` as an optional permission that is
-  requested only when the user enables Power mode.
+  full 23-permission manifest; `debugger` is installed there, but Power mode is
+  off until the user enables it and every debugger-backed tool is refused before then.
 - **Screenshots to capture**: the side panel mid-run (a step group with a
   verified tool call), the Settings "Your data" export/erase section, a scheduled
   job firing via notification, and a skill card.

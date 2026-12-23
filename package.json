@@ -1,6 +1,6 @@
 {
   "name": "omnibrowse",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Agent-native Chrome side panel. The browser is the tool surface.",
   "scripts": {

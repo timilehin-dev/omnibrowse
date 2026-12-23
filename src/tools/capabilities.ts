@@ -48,7 +48,7 @@ export function capabilityRefusal(target: string, settings: Settings): string | 
   if (powerRule) {
     const power = settings.capabilities?.power;
     if (!power?.enabled) {
-      return "Power mode is off. Enable it in Settings → Capabilities; Chrome will ask for the debugger permission.";
+      return "Power mode is off. Enable it in Settings → Capabilities.";
     }
     if (power[powerRule.key] !== true) {
       return `${powerRule.label} is disabled in Settings → Capabilities. Enable that capability and retry.`;
@@ -63,7 +63,7 @@ export function capabilityRefusal(target: string, settings: Settings): string | 
   return null;
 }
 
-/** Tool targets governed by the optional debugger permission. */
+/** Tool targets governed by the Power mode switch. */
 export const POWER_TOOL_TARGETS = Object.freeze(Object.keys(POWER_TOOLS));
 
 /** Tool targets governed by a data capability toggle. */

@@ -1,6 +1,6 @@
 # OmniBrowse — Privacy Policy
 
-**Last updated: 16 December 2026 · Version 0.3.0**
+**Last updated: 16 December 2026 · Version 0.3.1**
 
 OmniBrowse is a local-first Chrome extension: an agent that drives your browser from a side-panel chat. This policy describes exactly what it stores, what leaves your machine, and how to get it all back.
 
@@ -45,7 +45,7 @@ When you ask the agent to use your browser, it reads the pages, tabs, cookies, h
 
 ## Permissions (full and store builds)
 
-Each permission maps to a feature you can see. The **full GitHub build** declares 22 install-time permissions and one optional permission:
+Each permission maps to a feature you can see. The **full GitHub build** declares 23 install-time permissions:
 
 - `tabs`, `activeTab`, `scripting`, `<all_urls>` — read and act on the pages you ask it to
 - `storage`, `unlimitedStorage` — the local database above
@@ -63,9 +63,9 @@ Each permission maps to a feature you can see. The **full GitHub build** declare
 - `browsingData` — clear site data when you ask it to
 - `pageCapture` — save a page as MHTML
 - `idle` — detects browser idle state so idle-based event triggers can fire
-- **Optional `debugger`** — requested only when you turn on Settings → Capabilities → Power mode. It is used for trusted input, page evaluation, upload, full-page screenshots, PDF, accessibility tree, network bodies and emulation. Chrome shows its debugging infobar while a call is attached; OmniBrowse detaches after every call.
+- **`debugger`** — full build only. No debugger-backed tool runs until you turn on Settings → Capabilities → Power mode. It is used for trusted input, page evaluation, upload, full-page screenshots, PDF, accessibility tree, network bodies and emulation. Chrome shows its debugging infobar while a call is attached; OmniBrowse detaches after every call.
 
-The **store build** declares 18 install-time permissions and no optional `debugger`; Power mode is unavailable there. Both builds expose runtime toggles for each data tool. The source of truth is [`src/manifest.json`](../src/manifest.json) and [`src/manifest.store.json`](../src/manifest.store.json).
+The **store build** declares 18 install-time permissions and no `debugger`; Power mode is unavailable there. Both builds expose runtime toggles for each data tool. The source of truth is [`src/manifest.json`](../src/manifest.json) and [`src/manifest.store.json`](../src/manifest.store.json).
 
 ## Your controls
 
@@ -73,7 +73,7 @@ The **store build** declares 18 install-time permissions and no optional `debugg
 - **Erase everything** — Settings → Your data → Erase all data wipes all of the above (your provider settings are kept so you are not logged out of your model provider).
 - **Forget one site** — ask the agent to "forget everything about example.com". This removes that host's policy, scoped memories, pending suggestions and mentions in the standing documents. It does not touch chats or browser storage; ask for `site_clear` as well to erase cookies and site storage.
 - **Deny a tool** — the Safety section lists per-site policies; any tool can be set to ask before it runs.
-- **Turn off a capability** — Settings → Capabilities refuses the matching tools at runtime, including when the manifest still declares the permission. Power mode also removes the optional `debugger` grant when you turn it off.
+- **Turn off a capability** — Settings → Capabilities refuses the matching tools at runtime, including when the manifest still declares the permission. Turning off Power mode stops every debugger-backed tool.
 
 ## Changes
 

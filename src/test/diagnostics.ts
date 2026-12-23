@@ -57,14 +57,14 @@ await check("includes structure and counts without any secrets", async () => {
 
   const json = await buildDiagnostics({
     state: state as never,
-    manifest: { version: "0.3.0", permissions: ["tabs", "idle"], host_permissions: ["<all_urls>"] },
+    manifest: { version: "0.3.1", permissions: ["tabs", "idle"], host_permissions: ["<all_urls>"] },
     now: 1700000000000
   });
 
   const report = JSON.parse(json) as Record<string, any>;
   assert.equal(report.app, "OmniBrowse");
   assert.equal(report.kind, "diagnostics");
-  assert.equal(report.extension.version, "0.3.0");
+  assert.equal(report.extension.version, "0.3.1");
   assert.equal(report.settings.apiKey, undefined, "the API key field must not exist");
   assert.equal(report.settings.fallbacks, undefined, "fallback keys must not be exported");
   assert.equal(report.settings.mcpServers, undefined, "MCP headers must not be exported");
@@ -87,13 +87,13 @@ await check("output stays bounded even with a long history", async () => {
   for (let i = 0; i < 30; i += 1) {
     await recordAudit({ kind: "tool", name: `tool_${i}`, detail: "x".repeat(400), ok: i % 2 === 0 });
   }
-  const json = await buildDiagnostics({ state: state as never, manifest: { version: "0.3.0" }, now: 1700000000000 });
+  const json = await buildDiagnostics({ state: state as never, manifest: { version: "0.3.1" }, now: 1700000000000 });
   assert.ok(json.length <= 64_000, `diagnostics are ${json.length} chars`);
   assert.doesNotThrow(() => JSON.parse(json));
 });
 
 await check("works without panel state", async () => {
-  const json = await buildDiagnostics({ manifest: { version: "0.3.0" } });
+  const json = await buildDiagnostics({ manifest: { version: "0.3.1" } });
   const report = JSON.parse(json) as Record<string, any>;
   assert.equal(report.runtime.status, "unknown");
   assert.equal(report.settings.apiKey, undefined);

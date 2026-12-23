@@ -168,47 +168,30 @@ export class SettingsView extends SettingsBase {
       this.draft.vision = value;
     });
 
+    let powerAvailable = false;
     let powerEnabled: HTMLInputElement;
-    const requestPower = async (checkbox: HTMLInputElement): Promise<void> => {
-      if (!chrome.permissions?.request) {
-        checkbox.checked = false;
-        this.draft.capabilities.power.enabled = false;
-        this.note.className = "save-note error";
-        this.note.textContent = "This build cannot request the debugger permission. Use the full GitHub build.";
-        return;
-      }
-      try {
-        const granted = await chrome.permissions.request({ permissions: ["debugger"] });
-        this.draft.capabilities.power.enabled = granted;
-        checkbox.checked = granted;
-        this.note.className = granted ? "save-note ok" : "save-note error";
-        this.note.textContent = granted
-          ? "Power mode enabled. Chrome granted the debugger permission."
-          : "Power mode was not enabled because the debugger permission was declined.";
-      } catch (error) {
-        checkbox.checked = false;
-        this.draft.capabilities.power.enabled = false;
-        this.note.className = "save-note error";
-        this.note.textContent = error instanceof Error ? error.message : String(error);
-      }
-    };
     powerEnabled = this.checkbox("powerEnabled", this.draft.capabilities.power.enabled, (value) => {
-      if (!value) {
+      if (value && !powerAvailable) {
+        powerEnabled.checked = false;
         this.draft.capabilities.power.enabled = false;
-        void chrome.permissions?.remove({ permissions: ["debugger"] }).catch(() => undefined);
+        this.note.className = "save-note error";
+        this.note.textContent = "Power mode needs the full GitHub build, which installs the debugger permission.";
         return;
       }
-      void requestPower(powerEnabled);
+      this.draft.capabilities.power.enabled = value;
     });
-    if (this.draft.capabilities.power.enabled) {
-      void chrome.permissions?.contains({ permissions: ["debugger"] }).then((granted) => {
-        if (granted) return;
-        this.draft.capabilities.power.enabled = false;
-        powerEnabled.checked = false;
-        this.note.className = "save-note error";
-        this.note.textContent = "Power mode was on, but the debugger permission is not granted. Re-enable it to request the permission.";
-      }).catch(() => undefined);
-    }
+    powerEnabled.disabled = true;
+    void chrome.permissions?.contains({ permissions: ["debugger"] }).then((granted) => {
+      powerAvailable = granted;
+      powerEnabled.disabled = false;
+      if (granted) return;
+      this.draft.capabilities.power.enabled = false;
+      powerEnabled.checked = false;
+      this.note.className = "save-note error";
+      this.note.textContent = "This build does not include the debugger permission, so Power mode is unavailable.";
+    }).catch(() => {
+      powerEnabled.disabled = false;
+    });
 
     const powerTrustedInput = this.checkbox("powerTrustedInput", this.draft.capabilities.power.trustedInput, (value) => {
       this.draft.capabilities.power.trustedInput = value;
@@ -460,7 +443,7 @@ export class SettingsView extends SettingsBase {
             "Power mode",
             powerEnabled,
             "Enable debugger-backed tools: trusted input, page evaluation, upload, exact full-page screenshots, PDF, accessibility, response bodies and emulation",
-            "Off by default. Enabling Power mode asks Chrome for the optional debugger permission. Chrome shows a debugging infobar while a tool is attached; OmniBrowse detaches after every call. Power mode is not available in the reduced store build."
+            "Off by default. The full build installs the debugger permission; this switch keeps it unused until you enable Power mode. Chrome shows a debugging infobar while a tool is attached; OmniBrowse detaches after every call. Power mode is not available in the reduced store build."
           ),
           this.checkField("Trusted input", powerTrustedInput, "Use CDP for clicks and keys on pages that reject synthetic events", "Only used when a normal synthetic action cannot work. Requires Power mode."),
           this.checkField("Page evaluation", powerEvaluate, "Run arbitrary JavaScript in the page for the last-resort probe", "Off by default even in Power mode. Prefer page_snapshot, page_text, page_attrs and page_find. Eval can read page data and must never be used in an unattended run."),
@@ -505,7 +488,7 @@ export class SettingsView extends SettingsBase {
           h("div", { class: "section-title", text: "About" }),
           h("div", {
             class: "help",
-            text: "OmniBrowse v0.3.0 — full tool surface. The agent loop runs in the background, so schedules and tasks work with the panel closed. Page content is always treated as untrusted data."
+            text: "OmniBrowse v0.3.1 — full tool surface. The agent loop runs in the background, so schedules and tasks work with the panel closed. Page content is always treated as untrusted data."
           })
         )
       )
