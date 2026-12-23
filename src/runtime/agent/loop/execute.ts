@@ -4,7 +4,8 @@ import type { ToolPart } from "../../../shared/types";
 import { chatStore, runStore } from "../../../lib/db";
 import { recordAudit } from "../../audit";
 import { checkExfiltration, PAGE_READ_TOOLS, provenanceVerdict, tagPageText } from "../../provenance";
-import { executeTool } from "../../../tools/registry";
+import { executeTool, resolveToolTarget } from "../../../tools/registry";
+import { capabilityRefusal } from "../../../tools/capabilities";
 import { requiresApproval } from "../../policy";
 import { getPolicyForHost, resolveTargetHost } from "../../sitePolicy";
 import { recordEvidenceText } from "../../evidence";
@@ -104,6 +105,21 @@ export async function executeCalls(state: LoopState, step: StepData): Promise<vo
 
   const runPart = async (part: ToolPart): Promise<void> => {
     if (signal.aborted) throw new Error("Cancelled by the user.");
+
+    const refusal = capabilityRefusal(resolveToolTarget(part.name, part.args).target, settings);
+    if (refusal) {
+      part.status = "error";
+      part.finishedAt = Date.now();
+      part.outcome = {
+        ok: false,
+        summary: "capability disabled",
+        content: `${refusal} Nothing ran. Ask the user to change it in Settings → Capabilities.`,
+        error: refusal
+      };
+      state.deps.events.onToolUpdate(draft.id, part);
+      await chatStore.update(draft);
+      return;
+    }
 
     const host = siteHosts.get(part.callId) ?? "";
     const sitePolicy = sitePolicies.get(part.callId) ?? "allow";

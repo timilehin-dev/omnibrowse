@@ -27,13 +27,15 @@
     "downloads",
     "clipboardRead",
     "clipboardWrite",
-    "debugger",
     "offscreen",
     "declarativeNetRequestWithHostAccess",
     "readingList",
     "browsingData",
     "pageCapture",
     "idle"
+  ],
+  "optional_permissions": [
+    "debugger"
   ],
   "host_permissions": [
     "<all_urls>"

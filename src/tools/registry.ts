@@ -18,6 +18,7 @@ import { TOOLS as EXTRACT_TOOLS } from "./impl/extract";
 import { schemaToPrompt, validateArgs } from "./schema";
 import { classifyError, isRetryable, NEXT_STEP } from "./errors";
 import { toolFail } from "./defs";
+import { capabilityRefusal } from "./capabilities";
 import { buildOps, OPS, OPS_MAP, OLD_TO_OP, OLD_TO_FACADE } from "./ops";
 
 export { OPS, OPS_MAP, OLD_TO_OP, OLD_TO_FACADE };
@@ -267,6 +268,12 @@ export async function executeTool(name: string, rawArgs: unknown, ctx: ToolConte
   const validation = validateArgs(tool.parameters, rawArgs);
   if (!validation.ok) {
     return toolFail("invalid arguments", validation.error, `${validation.error} Re-issue the call with corrected arguments.`);
+  }
+
+  const target = resolveToolTarget(name, validation.value).target;
+  const refusal = capabilityRefusal(target, ctx.settings);
+  if (refusal) {
+    return toolFail("capability disabled", refusal, `${refusal} Ask the user to change it in Settings → Capabilities.`);
   }
 
   if (ctx.signal.aborted) {

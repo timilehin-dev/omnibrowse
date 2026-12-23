@@ -16,7 +16,8 @@
  * message that resolves the pending Promise.
  */
 
-import { executeTool, groupOf, TOOL_BY_NAME } from "../../tools/registry";
+import { executeTool, groupOf, resolveToolTarget, TOOL_BY_NAME } from "../../tools/registry";
+import { capabilityRefusal } from "../../tools/capabilities";
 import type { ToolContext } from "../../tools/defs";
 import type { ToolOutcome } from "../../shared/types";
 import { requiresApproval } from "../policy";
@@ -197,6 +198,9 @@ export class SandboxDriver {
 
     const definition = TOOL_BY_NAME.get(tool);
     if (!definition) return `Unknown tool "${tool}".`;
+
+    const capability = capabilityRefusal(resolveToolTarget(tool, args).target, ctx.settings);
+    if (capability) return capability;
 
     const group = groupOf(definition);
     if (!ctx.toolbox.mounted().includes(group)) {

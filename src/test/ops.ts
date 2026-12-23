@@ -22,6 +22,20 @@ import type { ToolContext } from "../tools/defs/types";
 import type { PropertySchema } from "../tools/schema";
 import { installIdbShim } from "./idb-shim";
 
+const POWER_SETTINGS = {
+  ...DEFAULT_SETTINGS,
+  capabilities: {
+    ...DEFAULT_SETTINGS.capabilities,
+    power: {
+      ...DEFAULT_SETTINGS.capabilities.power,
+      enabled: true,
+      evaluate: true,
+      upload: true,
+      networkBodies: true
+    }
+  }
+};
+
 installIdbShim();
 
 const DOMAINS = Object.keys(OPS_MAP) as OpDomain[];
@@ -163,7 +177,7 @@ function fakeContext(overrides: Partial<ToolContext> = {}): ToolContext {
           throw new Error(`unexpected rpc ${method}`);
       }
     }),
-    settings: DEFAULT_SETTINGS,
+    settings: overrides.settings ?? DEFAULT_SETTINGS,
     signal: new AbortController().signal,
     run: { id: "run-test", chatId: "chat-test" },
     toolbox: overrides.toolbox ?? {
@@ -329,7 +343,7 @@ async function main(): Promise<void> {
           return { ok: true, summary: "spy", content: "spy" };
         };
         try {
-          const ctx = reset();
+          const ctx = reset({ settings: POWER_SETTINGS });
           const args = sampleOpArgs(domain, op);
           const out = await executeTool(domain, { op, ...args }, ctx);
           assert.equal(out.summary, "spy", `${domain}.${op} did not reach ${oldName}`);
@@ -360,7 +374,7 @@ async function main(): Promise<void> {
         return { ok: true, summary: "alias", content: "alias" };
       };
       try {
-        const ctx = reset();
+        const ctx = reset({ settings: POWER_SETTINGS });
         const args = sampleOldArgs(oldName);
         const out = await executeTool(oldName, args, ctx);
         assert.equal(out.summary, "alias", `${oldName} alias did not reach its handler`);
@@ -538,7 +552,7 @@ async function main(): Promise<void> {
   });
 
   await check("cdp ax dispatches through the debugger handler", async () => {
-    const ctx = reset();
+    const ctx = reset({ settings: POWER_SETTINGS });
     const out = await executeTool("cdp", { op: "ax", tabId: 7 }, ctx);
     assert.equal(out.ok, true);
     assert.deepEqual(calls.at(-1), { method: "cdp.ax", params: { tabId: 7 } });

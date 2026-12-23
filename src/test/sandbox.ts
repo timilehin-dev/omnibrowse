@@ -369,10 +369,10 @@ await check("a tool that needs approval is refused from the sandbox", async () =
 await check("a tool from an unmounted group is refused", async () => {
   const driver = new SandboxDriver();
   driver.bindContext(makeToolContext(async () => ({})));
-  const reply = await callTool(driver, "page_eval", { code: "1" });
+  const reply = await callTool(driver, "schedule_create", {});
   assert.ok(reply, "no reply");
   assert.equal(reply.ok, false);
-  assert.match(reply.error ?? "", /group|cdp/i);
+  assert.match(reply.error ?? "", /group|schedule/i);
   driver.destroy();
 });
 

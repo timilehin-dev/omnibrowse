@@ -19,6 +19,34 @@ export type DecisionSettings = {
   confidenceThreshold: number;
 };
 
+export type PowerSettings = {
+  /** Master switch. The optional debugger permission is requested when this is enabled. */
+  enabled: boolean;
+  trustedInput: boolean;
+  evaluate: boolean;
+  upload: boolean;
+  fullshot: boolean;
+  pdf: boolean;
+  accessibility: boolean;
+  networkBodies: boolean;
+  emulation: boolean;
+};
+
+export type DataSettings = {
+  storage: boolean;
+  cookies: boolean;
+  history: boolean;
+  bookmarks: boolean;
+  downloads: boolean;
+  clipboard: boolean;
+  capture: boolean;
+};
+
+export type CapabilitySettings = {
+  power: PowerSettings;
+  data: DataSettings;
+};
+
 export type Settings = {
   baseUrl: string;
   apiKey: string;
@@ -30,6 +58,8 @@ export type Settings = {
   textProtocolFallback: boolean;
   maxSteps: number;
   approvalMode: "ask" | "allow-all";
+  /** User-controlled capability packs. Power mode is granted through an optional permission. */
+  capabilities: CapabilitySettings;
   /** How much an unattended run (schedule or detached task) may do without a human. */
   autonomy: "strict" | "standard" | "full";
   /** Empty disables semantic memory search. */
@@ -81,6 +111,28 @@ export const DEFAULT_SETTINGS: Settings = {
   textProtocolFallback: true,
   maxSteps: 30,
   approvalMode: "ask",
+  capabilities: {
+    power: {
+      enabled: false,
+      trustedInput: true,
+      evaluate: false,
+      upload: false,
+      fullshot: true,
+      pdf: true,
+      accessibility: true,
+      networkBodies: false,
+      emulation: true
+    },
+    data: {
+      storage: true,
+      cookies: true,
+      history: true,
+      bookmarks: true,
+      downloads: true,
+      clipboard: true,
+      capture: true
+    }
+  },
   autonomy: "standard",
   embeddingsModel: "",
   memoryExtraction: true,
@@ -110,3 +162,18 @@ export const DEFAULT_SETTINGS: Settings = {
   maxSpendPerRun: 0,
   maxConcurrentDetached: 2
 };
+
+/** Merge stored settings without dropping newly added nested defaults. */
+export function mergeSettings(stored?: Partial<Settings> | null): Settings {
+  const value = stored ?? {};
+  return {
+    ...DEFAULT_SETTINGS,
+    ...value,
+    routing: { ...DEFAULT_SETTINGS.routing, ...(value.routing ?? {}) },
+    decision: { ...DEFAULT_SETTINGS.decision, ...(value.decision ?? {}) },
+    capabilities: {
+      power: { ...DEFAULT_SETTINGS.capabilities.power, ...(value.capabilities?.power ?? {}) },
+      data: { ...DEFAULT_SETTINGS.capabilities.data, ...(value.capabilities?.data ?? {}) }
+    }
+  };
+}

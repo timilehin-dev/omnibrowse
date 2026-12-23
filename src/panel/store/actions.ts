@@ -1,6 +1,6 @@
 // User-facing panel actions.
 
-import { DEFAULT_SETTINGS, type HandoffAction, type Job, type Settings, type Task } from "../../shared/types";
+import { mergeSettings, type HandoffAction, type Job, type Settings, type Task } from "../../shared/types";
 import { chatStore, db, runStore, settingsStore } from "../../lib/db";
 import { busRequest, publish } from "../../shared/bus";
 import { rpc } from "../rpc";
@@ -11,7 +11,7 @@ import { activeBusy, patchChat, set, state, store, type View } from "./state";
 export const actions = {
   async init(): Promise<void> {
     const [chats, stored] = await Promise.all([chatStore.list(), settingsStore.load()]);
-    set({ chats, settings: { ...DEFAULT_SETTINGS, ...stored }, ready: true });
+    set({ chats, settings: mergeSettings(stored), ready: true });
     await refreshMeta();
     const first = chats[0];
     if (first) await actions.openChat(first.id);

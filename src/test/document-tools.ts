@@ -8,6 +8,14 @@ const { TOOLS } = await import("../tools/impl/documents");
 const { ALL_TOOLS } = await import("../tools/registry");
 const { requiresApproval } = await import("../runtime/policy");
 const { DEFAULT_SETTINGS } = await import("../shared/types");
+const VISION_SETTINGS = {
+  ...DEFAULT_SETTINGS,
+  vision: true,
+  capabilities: {
+    ...DEFAULT_SETTINGS.capabilities,
+    power: { ...DEFAULT_SETTINGS.capabilities.power, enabled: true, fullshot: true }
+  }
+};
 const { bytesToBase64 } = await import("../lib/documents");
 const { encodePng, pngInfo, stitchPng } = await import("../lib/documents/png");
 import type { ToolContext } from "../tools/defs";
@@ -82,7 +90,7 @@ await check("document_read attaches page 1 for a scanned attachment when vision 
       if (method === "cdp.screenshot") return shot;
       if (method === "tabs.close") return { closed: 9 };
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.equal((result.data as { scanned: boolean }).scanned, true);
@@ -130,7 +138,7 @@ await check("document_fetch attaches the first page of a scanned PDF when vision
       if (method === "tabs.create") return { tab: { id: 7 } };
       if (method === "cdp.screenshot") return shot;
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.equal((result.data as { scanned: boolean }).scanned, true);
@@ -162,7 +170,7 @@ await check("multi-page scanned PDFs capture and stitch up to three pages", asyn
       }
       if (method === "cdp.screenshot") return pages[shotIndex++]!;
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.deepEqual(methods, ["http.fetch", "tabs.create", "cdp.screenshot", "tabs.navigate", "cdp.screenshot", "tabs.navigate", "cdp.screenshot"]);
@@ -194,7 +202,7 @@ await check("a scanned PDF with no /Image marker still tries vision", async () =
       if (method === "tabs.create") return { tab: { id: 7 } };
       if (method === "cdp.screenshot") return pagePng(30);
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.equal((result.data as { scanned: boolean }).scanned, true);
@@ -216,7 +224,7 @@ await check("an encrypted PDF warns and never opens a vision tab", async () => {
         };
       }
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.deepEqual(methods, ["http.fetch"]);
@@ -241,7 +249,7 @@ await check("a blob attachment closes its internal tab after capture", async () 
       if (method === "cdp.screenshot") return pagePng(60);
       if (method === "tabs.close") return { closed: 11 };
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true })
+    }, VISION_SETTINGS)
   );
   assert.equal(result.ok, true);
   assert.equal((result.data as { attached: boolean }).attached, true);
@@ -267,7 +275,7 @@ await check("a failed screenshot reports scanned but not attached", async () => 
         throw new Error("no debugger");
       }
       throw new Error(`unexpected ${method}`);
-    }, { ...DEFAULT_SETTINGS, vision: true }, controller.signal)
+    }, VISION_SETTINGS, controller.signal)
   );
   assert.equal(result.ok, true);
   assert.equal((result.data as { scanned: boolean }).scanned, true);

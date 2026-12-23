@@ -4,6 +4,7 @@ import type { AgentEvents } from "../agent";
 import { busEvent, publish } from "../../shared/bus";
 import {
   DEFAULT_SETTINGS,
+  mergeSettings,
   type ApprovalRequest,
   type HandoffAction,
   type HandoffRequest,
@@ -60,7 +61,7 @@ export function rpc<T = unknown>(method: string, params?: Record<string, unknown
 export async function refreshSettings(): Promise<void> {
   try {
     const stored = await settingsStore.load();
-    settings = { ...DEFAULT_SETTINGS, ...stored };
+    settings = mergeSettings(stored);
   } catch (error) {
     console.warn("[host] could not load settings", error);
     settings = DEFAULT_SETTINGS;

@@ -1,6 +1,6 @@
 // The Settings view: model, providers, budgets and site policies.
 
-import { DEFAULT_SETTINGS, type DecisionSettings, type Settings } from "../../../shared/types";
+import { mergeSettings, type DecisionSettings, type Settings } from "../../../shared/types";
 import { actions, store } from "../../store";
 import { clear, h } from "../../dom";
 import { rpc } from "../../rpc";
@@ -16,8 +16,7 @@ import { SettingsBase } from "./base";
 export class SettingsView extends SettingsBase {
   constructor() {
     super();
-    this.draft = { ...store.get().settings };
-    this.draft.decision = { ...DEFAULT_SETTINGS.decision, ...this.draft.decision };
+    this.draft = mergeSettings(store.get().settings);
 
     const baseUrl = this.input("https://api.openai.com/v1", this.draft.baseUrl, (value) => (this.draft.baseUrl = value));
     const apiKey = this.input("sk-…", this.draft.apiKey, (value) => (this.draft.apiKey = value), "password");
@@ -167,6 +166,95 @@ export class SettingsView extends SettingsBase {
 
     const vision = this.checkbox("vision", this.draft.vision === true, (value) => {
       this.draft.vision = value;
+    });
+
+    let powerEnabled: HTMLInputElement;
+    const requestPower = async (checkbox: HTMLInputElement): Promise<void> => {
+      if (!chrome.permissions?.request) {
+        checkbox.checked = false;
+        this.draft.capabilities.power.enabled = false;
+        this.note.className = "save-note error";
+        this.note.textContent = "This build cannot request the debugger permission. Use the full GitHub build.";
+        return;
+      }
+      try {
+        const granted = await chrome.permissions.request({ permissions: ["debugger"] });
+        this.draft.capabilities.power.enabled = granted;
+        checkbox.checked = granted;
+        this.note.className = granted ? "save-note ok" : "save-note error";
+        this.note.textContent = granted
+          ? "Power mode enabled. Chrome granted the debugger permission."
+          : "Power mode was not enabled because the debugger permission was declined.";
+      } catch (error) {
+        checkbox.checked = false;
+        this.draft.capabilities.power.enabled = false;
+        this.note.className = "save-note error";
+        this.note.textContent = error instanceof Error ? error.message : String(error);
+      }
+    };
+    powerEnabled = this.checkbox("powerEnabled", this.draft.capabilities.power.enabled, (value) => {
+      if (!value) {
+        this.draft.capabilities.power.enabled = false;
+        void chrome.permissions?.remove({ permissions: ["debugger"] }).catch(() => undefined);
+        return;
+      }
+      void requestPower(powerEnabled);
+    });
+    if (this.draft.capabilities.power.enabled) {
+      void chrome.permissions?.contains({ permissions: ["debugger"] }).then((granted) => {
+        if (granted) return;
+        this.draft.capabilities.power.enabled = false;
+        powerEnabled.checked = false;
+        this.note.className = "save-note error";
+        this.note.textContent = "Power mode was on, but the debugger permission is not granted. Re-enable it to request the permission.";
+      }).catch(() => undefined);
+    }
+
+    const powerTrustedInput = this.checkbox("powerTrustedInput", this.draft.capabilities.power.trustedInput, (value) => {
+      this.draft.capabilities.power.trustedInput = value;
+    });
+    const powerEvaluate = this.checkbox("powerEvaluate", this.draft.capabilities.power.evaluate, (value) => {
+      this.draft.capabilities.power.evaluate = value;
+    });
+    const powerUpload = this.checkbox("powerUpload", this.draft.capabilities.power.upload, (value) => {
+      this.draft.capabilities.power.upload = value;
+    });
+    const powerFullshot = this.checkbox("powerFullshot", this.draft.capabilities.power.fullshot, (value) => {
+      this.draft.capabilities.power.fullshot = value;
+    });
+    const powerPdf = this.checkbox("powerPdf", this.draft.capabilities.power.pdf, (value) => {
+      this.draft.capabilities.power.pdf = value;
+    });
+    const powerAccessibility = this.checkbox("powerAccessibility", this.draft.capabilities.power.accessibility, (value) => {
+      this.draft.capabilities.power.accessibility = value;
+    });
+    const powerNetworkBodies = this.checkbox("powerNetworkBodies", this.draft.capabilities.power.networkBodies, (value) => {
+      this.draft.capabilities.power.networkBodies = value;
+    });
+    const powerEmulation = this.checkbox("powerEmulation", this.draft.capabilities.power.emulation, (value) => {
+      this.draft.capabilities.power.emulation = value;
+    });
+
+    const dataStorage = this.checkbox("dataStorage", this.draft.capabilities.data.storage, (value) => {
+      this.draft.capabilities.data.storage = value;
+    });
+    const dataCookies = this.checkbox("dataCookies", this.draft.capabilities.data.cookies, (value) => {
+      this.draft.capabilities.data.cookies = value;
+    });
+    const dataHistory = this.checkbox("dataHistory", this.draft.capabilities.data.history, (value) => {
+      this.draft.capabilities.data.history = value;
+    });
+    const dataBookmarks = this.checkbox("dataBookmarks", this.draft.capabilities.data.bookmarks, (value) => {
+      this.draft.capabilities.data.bookmarks = value;
+    });
+    const dataDownloads = this.checkbox("dataDownloads", this.draft.capabilities.data.downloads, (value) => {
+      this.draft.capabilities.data.downloads = value;
+    });
+    const dataClipboard = this.checkbox("dataClipboard", this.draft.capabilities.data.clipboard, (value) => {
+      this.draft.capabilities.data.clipboard = value;
+    });
+    const dataCapture = this.checkbox("dataCapture", this.draft.capabilities.data.capture, (value) => {
+      this.draft.capabilities.data.capture = value;
     });
 
     const fallbacksInput = h("textarea", {
@@ -366,6 +454,35 @@ export class SettingsView extends SettingsBase {
             maxDetached,
             "How many detached background runs (scheduled jobs, tasks, task_fanout sub-goals) may run at once. task_fanout queues up to 8 sub-goals and starts this many at a time; the rest begin as slots free, so none are dropped."
           ),
+
+          h("div", { class: "section-title", text: "Capabilities" }),
+          this.checkField(
+            "Power mode",
+            powerEnabled,
+            "Enable debugger-backed tools: trusted input, page evaluation, upload, exact full-page screenshots, PDF, accessibility, response bodies and emulation",
+            "Off by default. Enabling Power mode asks Chrome for the optional debugger permission. Chrome shows a debugging infobar while a tool is attached; OmniBrowse detaches after every call. Power mode is not available in the reduced store build."
+          ),
+          this.checkField("Trusted input", powerTrustedInput, "Use CDP for clicks and keys on pages that reject synthetic events", "Only used when a normal synthetic action cannot work. Requires Power mode."),
+          this.checkField("Page evaluation", powerEvaluate, "Run arbitrary JavaScript in the page for the last-resort probe", "Off by default even in Power mode. Prefer page_snapshot, page_text, page_attrs and page_find. Eval can read page data and must never be used in an unattended run."),
+          this.checkField("File upload", powerUpload, "Set a local file on a page input through CDP", "Off by default. Ask the user to choose the file instead when possible. Requires Power mode."),
+          this.checkField("Full-page screenshots", powerFullshot, "Capture beyond the viewport", "Requires Power mode. The standard screenshot tool captures the visible viewport."),
+          this.checkField("PDF export", powerPdf, "Print the page to PDF through CDP", "Requires Power mode. The user can still use the browser print dialog without it."),
+          this.checkField("Accessibility tree", powerAccessibility, "Read the full accessibility tree", "Requires Power mode. page_snapshot already provides a DOM/ARIA view for normal pages."),
+          this.checkField("Response bodies", powerNetworkBodies, "Read network response bodies through CDP", "Off by default. Network metadata (URL, status, type, timing) remains available without bodies."),
+          this.checkField("Emulation", powerEmulation, "Emulate viewport, user agent and device metrics", "Requires Power mode. Detach/re-attach keeps the requested overrides for the tab."),
+
+          h("div", { class: "section-title", text: "Data access" }),
+          h("div", {
+            class: "help",
+            text: "These toggles disable the matching tools without changing the manifest. The full build still declares the permissions; the store build requests the reduced set."
+          }),
+          this.checkField("Site storage", dataStorage, "Read or change localStorage, sessionStorage and site data", "Disables storage_get, storage_set, storage_clear and site_clear."),
+          this.checkField("Cookies", dataCookies, "Read or change cookies", "Disables cookie_get, cookie_set and cookie_clear."),
+          this.checkField("History", dataHistory, "Search or delete browsing history", "Disables history_search and history_delete."),
+          this.checkField("Bookmarks", dataBookmarks, "List or change bookmarks and the reading list", "Disables bookmark_list, bookmark_add, bookmark_remove and reading_list."),
+          this.checkField("Downloads", dataDownloads, "List, start or cancel downloads", "Disables download_list, download_start and download_cancel."),
+          this.checkField("Clipboard", dataClipboard, "Write to the clipboard", "Disables clipboard_write."),
+          this.checkField("Page capture", dataCapture, "Save a page as MHTML", "Disables page_mhtml."),
 
           h("div", { class: "section-title", text: "Safety" }),
           this.checkField("Page-text exfiltration guard", exfiltrationGuard, "Stop page text from being sent to another host or an outbound channel", "Tracks excerpts returned by page-reading tools for the run. Re-typing them on the same host is allowed; sending them to another site, the clipboard, a download or a search query needs approval, and is denied in unattended runs unless autonomy is Full."),

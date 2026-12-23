@@ -119,7 +119,8 @@ async function scannedPage(
   bytes: Uint8Array | undefined,
   totalPages: number | undefined
 ): Promise<ScannedCapture | null> {
-  if (!ctx.settings.vision) return null;
+  const power = ctx.settings.capabilities?.power;
+  if (!ctx.settings.vision || !power?.enabled || !power.fullshot) return null;
   const createdBlob = !url && bytes !== undefined;
   const source = url || (bytes ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" })) : "");
   if (!source) return null;
