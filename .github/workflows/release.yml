@@ -47,4 +47,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             omnibrowse-*.zip SHA256SUMS \
             --title "OmniBrowse ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --notes-file .github/release-notes.md
