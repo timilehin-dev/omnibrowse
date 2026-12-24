@@ -406,7 +406,7 @@ export class SettingsView extends SettingsBase {
             { class: "help" },
             h("span", {
               text:
-                "Use the Dark ink / Paper button in the nameplate to switch themes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings and Rules — shares this design."
+                "Use the Dusk theme / Paper light item in the overflow menu to switch palettes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings, Rules and Settings — is one tab away."
             })
           ),
 
@@ -416,7 +416,7 @@ export class SettingsView extends SettingsBase {
             { class: "help" },
             h("span", {
               text:
-                "Use the Dark ink / Paper button in the nameplate to switch themes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings and Rules — shares this design."
+                "Use the Dusk theme / Paper light item in the overflow menu to switch palettes. The desk keeps one surface: the side panel. Every notebook — Desk, History, Runs, Ledger, Clippings, Rules and Settings — is one tab away."
             })
           ),
 

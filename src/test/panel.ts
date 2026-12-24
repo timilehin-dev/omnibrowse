@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readPanelCss } from "./panel-css";
 import { readFileSync } from "node:fs";
 import "./dom-shim";
-import { DomNode, collectButtons, countByClass, findByClass } from "./dom-shim";
+import { DomNode, allByClass, collectButtons, countByClass, findByClass } from "./dom-shim";
 
+const { App } = await import("../panel/app");
 const { renderMarkdown } = await import("../panel/markdown");
 const { ChatView } = await import("../panel/views/chat");
 const { HistoryView } = await import("../panel/views/history");
@@ -62,6 +63,20 @@ check("refuses javascript links", () => {
   assert.equal(anchors.length, 0);
 });
 
+console.log("\nheader");
+
+check("every notebook is one tab in the compact masthead", () => {
+  const host = new DomNode("div");
+  new App(host as unknown as HTMLElement);
+  const tabs = collectButtons(host).filter((node) => node.className.includes("view-tab"));
+  assert.deepEqual(
+    tabs.map((node) => node.textContent),
+    ["Desk", "History", "Runs", "Ledger", "Clippings", "Rules", "Settings"]
+  );
+  assert.equal(findByClass(host, "view-select"), null, "the old dropdown is gone");
+  assert.ok(findByClass(host, "status-label"), "the status is written out, not only a dot");
+});
+
 console.log("\nchat view");
 
 check("renders the empty state with suggestions", () => {
@@ -103,6 +118,55 @@ check("quiet mode shows the user turn and the final deliverable only", () => {
   assert.match(text, /The price is \$10\./);
   assert.doesNotMatch(text, /Let me inspect the page/);
   assert.equal(countByClass(view.root, "step"), 0, "quiet mode hides tool steps");
+});
+
+check("quiet mode turns finished tool work into one ledger line", () => {
+  const view = new ChatView();
+  view.update({
+    ...baseState,
+    messages: [
+      { id: "a1", chatId: "c", seq: 1, role: "user", parts: [{ type: "text", text: "Find the price" }], createdAt: 0 },
+      {
+        id: "a2",
+        chatId: "c",
+        seq: 2,
+        role: "assistant",
+        parts: [{ type: "text", text: "Checking." }, toolPart("t1", "page_snapshot")],
+        createdAt: 1
+      },
+      { id: "a3", chatId: "c", seq: 3, role: "assistant", parts: [{ type: "text", text: "It is $10." }], createdAt: 2, final: true }
+    ]
+  });
+  const line = findByClass(view.root, "activity-line");
+  assert.ok(line, "activity line exists");
+  assert.equal(line?.hidden, false, "activity line is visible after the run");
+  assert.match(line?.textContent ?? "", /1 step/);
+  assert.match(line?.textContent ?? "", /last page_snapshot/);
+  assert.equal(countByClass(view.root, "step"), 0, "the transcript stays quiet");
+});
+
+check("the durable plan is a margin checklist, not a transcript card", () => {
+  const view = new ChatView();
+  view.update({
+    ...baseState,
+    plan: {
+      chatId: "c",
+      goal: "Find the current price",
+      updatedAt: 2,
+      items: [
+        { id: "p1", text: "Open the pricing page", status: "done", evidence: "pricing table visible", updatedAt: 1 },
+        { id: "p2", text: "Read the monthly price", status: "pending", updatedAt: 2 },
+        { id: "p3", text: "Compare annual billing", status: "skipped", blocker: "not offered", updatedAt: 2 }
+      ]
+    }
+  });
+  assert.equal(countByClass(view.root, "plan-card"), 0, "the plan is not a card");
+  const strip = findByClass(view.root, "plan-strip");
+  assert.ok(strip, "plan strip exists");
+  assert.equal(strip?.hidden, false, "plan strip is visible");
+  assert.equal(allByClass(strip!, "plan-row").length, 3);
+  assert.match(strip?.textContent ?? "", /1 \/ 3 done/);
+  assert.match(strip?.textContent ?? "", /now/);
 });
 
 check("a handoff card names the step and never asks for a secret", () => {
@@ -645,7 +709,7 @@ check("builds every field", () => {
   }
 });
 
-check("the chat view keeps the plan internal and the composer compact", () => {
+check("the composer stays compact and the plan stays out of the transcript", () => {
   const view = new ChatView();
   view.update(baseState);
   assert.equal(countByClass(view.root, "plan-card"), 0, "the plan must not be pinned in the transcript");
@@ -654,6 +718,7 @@ check("the chat view keeps the plan internal and the composer compact", () => {
   const box = findByClass(view.root, "composer-box");
   assert.ok(box, "composer box exists");
   assert.equal(countByClass(box, "attach-icon"), 1, "the plus button lives inside the input box");
+  assert.equal(countByClass(box, "composer-prompt"), 1, "the input carries the ledger prompt mark");
   assert.equal(countByClass(view.root, "status-pill"), 0, "no status pill next to the input");
 });
 

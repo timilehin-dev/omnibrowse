@@ -3,15 +3,16 @@
 .approval,
 .memory-card,
 .skill-card {
-  margin: 0 8px 6px;
-  padding: 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--accent);
-  background: var(--accent-soft);
+  margin: 0 12px 8px;
+  padding: 7px 0 7px 9px;
+  border-radius: 0;
+  border: 0;
+  border-left: 2px solid var(--accent);
+  background: transparent;
 }
 
 .memory-card,
-.skill-card { border-color: var(--sage); background: var(--sage-soft); }
+.skill-card { border-left-color: var(--sage); }
 
 .approval-title,
 .memory-title { margin: 0 0 4px; font-family: var(--display); font-size: 13px; color: var(--ink); }
@@ -23,5 +24,5 @@
 .approval .row,
 .memory-card .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 
-.approval.handoff { border-color: var(--sage); background: var(--sage-soft); }
+.approval.handoff { border-left-color: var(--sage); }
 .handoff-note { margin-top: 5px; font-size: 10px; color: var(--ink-muted); }

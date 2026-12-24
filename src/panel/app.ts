@@ -40,11 +40,11 @@ export class App {
   private readonly loading: HTMLElement;
   private readonly viewHost: HTMLElement;
   private readonly statusDot = h("span", { class: "status-dot", title: "Idle", "aria-label": "Agent idle" });
-  private readonly viewSelect = h("select", { class: "view-select", "aria-label": "Desk view" });
-  private readonly viewOptions = new Map<View, HTMLOptionElement>();
+  private readonly statusLabel = h("span", { class: "status-label", text: "Idle" });
+  private readonly viewTabs = new Map<View, { root: HTMLButtonElement; count: HTMLElement }>();
   private readonly menu = h("div", { class: "menu", hidden: true });
   private readonly pauseItem = h("button", { class: "menu-item", type: "button", text: "Pause run" });
-  private readonly themeItem = h("button", { class: "menu-item", type: "button", text: "Dark ink" });
+  private readonly themeItem = h("button", { class: "menu-item", type: "button", text: "Dusk theme" });
   private readonly reportItem = h("button", { class: "menu-item", type: "button", text: "Export report" });
   private readonly diagnosticsItem = h("button", { class: "menu-item", type: "button", text: "Download diagnostics" });
   private counts = { memories: 0, skills: 0, artifacts: 0, policies: 0 };
@@ -68,15 +68,23 @@ export class App {
       this.onboarding.root
     );
 
+    const tabs = h("nav", { class: "view-tabs", "aria-label": "Desk views" });
     for (const item of NOTEBOOKS) {
-      const option = h("option", { value: item.view, text: item.label });
-      this.viewOptions.set(item.view, option);
-      this.viewSelect.append(option);
+      const count = h("span", { class: "view-tab-count", text: "" });
+      const tab = h(
+        "button",
+        {
+          class: "view-tab",
+          type: "button",
+          "data-view": item.view,
+          onclick: () => actions.setView(item.view)
+        },
+        h("span", { text: item.label }),
+        count
+      );
+      this.viewTabs.set(item.view, { root: tab, count });
+      tabs.append(tab);
     }
-    this.viewSelect.addEventListener("change", () => {
-      actions.setView(this.viewSelect.value as View);
-      this.menu.hidden = true;
-    });
 
     this.pauseItem.addEventListener("click", () => {
       actions.stop();
@@ -84,7 +92,7 @@ export class App {
     });
     this.themeItem.addEventListener("click", () => {
       const dark = document.body.classList.toggle("ink");
-      this.themeItem.textContent = dark ? "Paper light" : "Dark ink";
+      this.themeItem.textContent = dark ? "Paper light" : "Dusk theme";
       this.menu.hidden = true;
     });
     this.reportItem.addEventListener("click", () => {
@@ -110,7 +118,8 @@ export class App {
       h("span", { class: "brand-mark", text: "◈", "aria-hidden": "true" }),
       h("span", { class: "brand-name", text: "OmniBrowse" }),
       this.statusDot,
-      this.viewSelect,
+      this.statusLabel,
+      h("span", { class: "nameplate-spacer" }),
       h("button", {
         class: "icon-btn small",
         type: "button",
@@ -135,7 +144,7 @@ export class App {
       this.menu
     );
 
-    host.replaceChildren(h("div", { class: "app" }, nameplate, this.viewHost, this.journal.root));
+    host.replaceChildren(h("div", { class: "app" }, nameplate, tabs, this.viewHost, this.journal.root));
     document.addEventListener("click", () => {
       this.menu.hidden = true;
     });
@@ -166,7 +175,7 @@ export class App {
       rpc<{ policies: SitePolicy[] }>("site.policy.list").then((r) => r.policies).catch(() => [] as SitePolicy[])
     ]);
     this.counts = { memories: memories.length, skills: skills.length, artifacts: userArtifacts(artifacts).length, policies: policies.length };
-    await Promise.all([this.ledger.refresh(), this.rules.refresh(), this.artifacts.refresh()]);
+    await Promise.all([this.ledger.refresh(), this.rules.refresh(), this.artifacts.refresh(), actions.refreshPlan()]);
     this.render(store.get());
   }
 
@@ -185,6 +194,7 @@ export class App {
     this.statusDot.title = statusText;
     this.statusDot.setAttribute("aria-label", `Agent ${statusText}`);
     this.statusDot.classList.toggle("busy", state.status !== "idle");
+    this.statusLabel.textContent = statusText;
 
     const countFor = (view: View): string => {
       switch (view) {
@@ -197,11 +207,15 @@ export class App {
       }
     };
     for (const item of NOTEBOOKS) {
-      const option = this.viewOptions.get(item.view);
+      const tab = this.viewTabs.get(item.view);
+      if (!tab) continue;
       const count = countFor(item.view);
-      if (option) option.textContent = count ? `${item.label} · ${count}` : item.label;
+      tab.count.textContent = count;
+      tab.count.hidden = !count;
+      const active = state.view === item.view;
+      tab.root.classList.toggle("active", active);
+      tab.root.setAttribute("aria-current", active ? "page" : "false");
     }
-    if (this.viewSelect.value !== state.view) this.viewSelect.value = state.view;
 
     this.pauseItem.textContent = state.status === "idle" && !state.sending ? "Pause run (idle)" : "Pause run";
     (this.pauseItem as HTMLButtonElement).disabled = state.status === "idle" && !state.sending;

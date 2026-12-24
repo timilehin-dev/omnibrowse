@@ -1,6 +1,7 @@
 // The chat view: header actions, suggestions and the message timeline.
 
 import type { Message, ToolPart } from "../../../shared/types";
+import type { Plan, PlanItem } from "../../../runtime/planner";
 import { actions, type State } from "../../store";
 import { clear, h } from "../../dom";
 import { createApprovalCard } from "../../components/approvalCard";
@@ -12,6 +13,29 @@ import { MessageNode } from "./message";
 import { Composer } from "./composer";
 
 const SUGGESTIONS = ["Summarise this page", "Find the pricing on this site", "Search this site and open the top result"];
+
+function formatMs(ms: number): string {
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+function activityLine(tools: ToolPart[]): { count: string; duration: string; last: string } {
+  const started = tools.map((tool) => tool.startedAt).filter((at) => at > 0);
+  const finished = tools.map((tool) => tool.finishedAt ?? 0).filter((at) => at > 0);
+  const from = started.length > 0 ? Math.min(...started) : 0;
+  const to = finished.length > 0 ? Math.max(...finished) : 0;
+  return {
+    count: `${tools.length} step${tools.length === 1 ? "" : "s"}`,
+    duration: from && to > from ? formatMs(to - from) : "",
+    last: tools[tools.length - 1]?.name ?? ""
+  };
+}
+
+function planRows(plan: Plan): Array<PlanItem & { current: boolean }> {
+  const current = plan.items.find((item) => item.status === "pending");
+  return plan.items
+    .filter((item) => item.status !== "obsolete")
+    .map((item) => ({ ...item, current: item.id === current?.id }));
+}
 
 /**
  * Deliverable-only transcript: user turns plus the one assistant message that
@@ -47,6 +71,8 @@ export class ChatView {
   private readonly thread: HTMLElement;
   private readonly working: HTMLElement;
   private readonly workingText: HTMLElement;
+  private readonly activity: HTMLElement;
+  private readonly plan: HTMLElement;
   private readonly empty: HTMLElement;
   private readonly noticeHost: HTMLElement;
   private readonly approvalHost: HTMLElement;
@@ -57,6 +83,8 @@ export class ChatView {
   private readonly composer: Composer;
   private readonly nodes = new Map<string, MessageNode>();
   private stick = true;
+  private activitySignature = "";
+  private planSignature = "";
   private noticeSignature = "";
   private approvalSignature = "";
   private handoffSignature = "";
@@ -73,9 +101,11 @@ export class ChatView {
       h("span", { class: "working-dot" }),
       this.workingText
     );
+    this.activity = h("div", { class: "activity-line", hidden: true });
+    this.plan = h("div", { class: "plan-strip", hidden: true });
     this.empty = this.buildEmpty();
 
-    this.scroller = h("div", { class: "scroller" }, this.thread, this.working, this.empty);
+    this.scroller = h("div", { class: "scroller" }, this.thread, this.working, this.activity, this.plan, this.empty);
     this.scroller.addEventListener("scroll", () => {
       this.stick = this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 64;
     });
@@ -141,6 +171,14 @@ export class ChatView {
           ? "Waiting for approval…"
           : "Working…"
       : "";
+
+    const runId = state.run?.id ?? [...state.messages].reverse().find((message) => message.runId)?.runId;
+    const runMessages = runId ? state.messages.filter((message) => message.runId === runId) : state.messages;
+    const tools = runMessages.flatMap((message) =>
+      message.parts.filter((part): part is ToolPart => part.type === "tool")
+    );
+    this.renderActivity(tools, quiet && !busy && hasMessages);
+    this.renderPlan(state.plan ?? null);
 
     // Group tool calls by decision: a new group starts at an assistant message
     // that carries text (the model thinking or deciding) or at the first
@@ -255,6 +293,56 @@ export class ChatView {
     this.composer.update(state);
 
     if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+  }
+
+  /** One quiet ledger line replaces the tool transcript in deliverable-only mode. */
+  private renderActivity(tools: ToolPart[], visible: boolean): void {
+    this.activity.hidden = !visible || tools.length === 0;
+    if (!visible || tools.length === 0) return;
+    const line = activityLine(tools);
+    const signature = `${tools[0]?.callId ?? ""}|${line.count}|${line.duration}|${line.last}`;
+    if (signature === this.activitySignature) return;
+    this.activitySignature = signature;
+    const children: Node[] = [
+      h("span", { class: "activity-mark", text: "✓" }),
+      h("span", { class: "activity-count", text: line.count })
+    ];
+    if (line.duration) children.push(h("span", { class: "activity-meta", text: line.duration }));
+    if (line.last) children.push(h("span", { class: "activity-meta", text: `last ${line.last}` }));
+    this.activity.replaceChildren(...children);
+  }
+
+  /** The durable plan is a margin checklist, not a card in the transcript. */
+  private renderPlan(plan: Plan | null): void {
+    const items = plan ? planRows(plan) : [];
+    this.plan.hidden = items.length === 0;
+    if (!plan || items.length === 0) return;
+    const signature = `${plan.chatId}|${plan.updatedAt}|${items.map((item) => `${item.id}:${item.status}:${item.current}`).join(",")}`;
+    if (signature === this.planSignature) return;
+    this.planSignature = signature;
+    this.plan.title = plan.goal;
+
+    const done = items.filter((item) => item.status === "done").length;
+    const rows = items.slice(0, 6).map((item, index) =>
+      h(
+        "div",
+        { class: `plan-row${item.current ? " current" : ""}` },
+        h("span", { class: "plan-num", text: String(index + 1).padStart(2, "0") }),
+        h("span", { class: "plan-text", text: item.text }),
+        h("span", { class: `plan-state ${item.status}`, text: item.current ? "now" : item.status })
+      )
+    );
+    const children: Node[] = [
+      h(
+        "div",
+        { class: "plan-head" },
+        h("span", { text: "Plan" }),
+        h("span", { class: "plan-progress", text: `${done} / ${items.length} done` })
+      ),
+      ...rows
+    ];
+    if (items.length > 6) children.push(h("div", { class: "plan-more", text: `${items.length - 6} more` }));
+    this.plan.replaceChildren(...children);
   }
 
   focus(): void {

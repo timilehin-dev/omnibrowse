@@ -25,7 +25,7 @@ export class Composer {
     this.input = h("textarea", {
       rows: 1,
       "aria-label": "Message",
-      placeholder: "Ask OmniBrowse to do something…"
+      placeholder: "Ask or give an instruction…"
     });
     this.input.addEventListener("input", () => {
       this.resize();
@@ -83,7 +83,15 @@ export class Composer {
       "div",
       { class: "composer" },
       this.attachmentRow,
-      h("div", { class: "composer-box" }, this.attachIcon, this.input, this.exportIcon, this.action),
+      h(
+        "div",
+        { class: "composer-box" },
+        h("span", { class: "composer-prompt", text: "›", "aria-hidden": "true" }),
+        this.attachIcon,
+        this.input,
+        this.exportIcon,
+        this.action
+      ),
       this.fileInput
     );
   }
@@ -96,12 +104,12 @@ export class Composer {
       this.busy = busy;
       this.action.className = busy ? "icon-send" : "icon-send primary";
     }
-    this.action.textContent = busy ? "Stop" : this.canContinue() ? "Continue" : "Send";
+    this.action.textContent = busy ? "Stop" : this.canContinue() ? "Continue" : "Run";
 
     this.exportIcon.hidden = !state.run || state.messages.length === 0;
     this.input.placeholder = state.activeChatId
       ? "Reply or give the next instruction…"
-      : "Ask OmniBrowse to do something…";
+      : "Ask or give an instruction…";
     this.action.disabled = !busy && !this.canContinue() && !this.input.value.trim() && this.attachments.length === 0;
   }
 
@@ -217,7 +225,7 @@ export class Composer {
 
   private refreshSendState(): void {
     if (this.busy) return;
-    this.action.textContent = this.canContinue() ? "Continue" : "Send";
+    this.action.textContent = this.canContinue() ? "Continue" : "Run";
     this.action.disabled = !this.canContinue() && !this.input.value.trim() && this.attachments.length === 0;
   }
 

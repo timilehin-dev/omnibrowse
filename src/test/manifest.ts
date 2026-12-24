@@ -145,15 +145,27 @@ await check("the step card fits five header cells in one row", () => {
   assert.match(css, /\.step-summary \{[^}]*text-overflow:\s*ellipsis/, "long step summaries truncate");
 });
 
-await check("view switching uses one compact dropdown", () => {
+await check("view switching uses one compact tab row", () => {
   const app = readFileSync("src/panel/app.ts", "utf8");
-  assert.match(app, /view-select/, "the header uses a view dropdown");
-  assert.match(app, /addEventListener\("change"/, "the dropdown switches views");
-  assert.match(app, /actions\.setView\(this\.viewSelect\.value/, "the selected view is applied");
-  assert.doesNotMatch(app, /class: "notebooks"/, "the oversized tab strip is gone");
+  assert.match(app, /class: "view-tabs"/, "the header uses a tab row");
+  assert.match(app, /class: "view-tab"/, "each notebook is a tab");
+  assert.match(app, /actions\.setView\(item\.view\)/, "clicking a tab switches views");
+  assert.doesNotMatch(app, /view-select/, "the old dropdown is gone");
+  assert.doesNotMatch(app, /class: "notebooks"/, "no oversized second navigation");
   for (const view of ["history", "jobs", "ledger", "clippings", "rules", "settings"]) {
     assert.ok(app.includes(`view: "${view}"`), `${view} must be reachable`);
   }
+});
+
+await check("the field ledger bundles its type and hairline parts", () => {
+  const css = readPanelCss();
+  assert.match(css, /@font-face/, "bundled fonts are declared");
+  assert.match(css, /\.view-tabs \{/, "the tab row is styled");
+  assert.match(css, /\.msg-label \{/, "messages carry a margin label");
+  assert.match(css, /\.activity-line \{/, "quiet mode has a ledger activity line");
+  assert.match(css, /\.plan-strip \{/, "the durable plan has a margin strip");
+  assert.doesNotMatch(css, /box-shadow/, "no floating card shadows");
+  assert.doesNotMatch(css, /backdrop-filter/, "no glass surface");
 });
 
 await check("the panel is the only extension UI surface", () => {

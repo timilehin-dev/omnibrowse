@@ -24,9 +24,15 @@ export function renderUserContent(text: string): DocumentFragment {
   return frag;
 }
 
+function clock(at: number): string {
+  return at ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
 export class MessageNode {
   readonly root: HTMLElement;
   private readonly isUser: boolean;
+  private readonly body: HTMLElement;
+  private readonly meta: HTMLElement;
   private readonly texts = new Map<string, { el: HTMLElement; text: string }>();
   private step: StepGroupView | null = null;
   private order = "";
@@ -34,7 +40,19 @@ export class MessageNode {
 
   constructor(message: Message) {
     this.isUser = message.role === "user";
-    this.root = h("div", { class: this.isUser ? "msg-user" : "msg-assistant" });
+    this.meta = h("span", { class: "msg-meta", text: this.isUser ? clock(message.createdAt) : "" });
+    this.body = h("div", { class: "msg-body" });
+    this.root = h(
+      "div",
+      { class: this.isUser ? "msg-user" : "msg-assistant" },
+      h(
+        "div",
+        { class: "msg-label" },
+        h("strong", { text: this.isUser ? "You" : "OmniBrowse" }),
+        this.meta
+      ),
+      this.body
+    );
   }
 
   /**
@@ -51,7 +69,7 @@ export class MessageNode {
         .join("\n");
       if (this.userText !== text) {
         this.userText = text;
-        this.root.replaceChildren(renderUserContent(text));
+        this.body.replaceChildren(renderUserContent(text));
       }
       return;
     }
@@ -80,6 +98,7 @@ export class MessageNode {
       if (!this.step) this.step = new StepGroupView();
       this.step.update(stepParts, stepIndex);
     }
+    this.meta.textContent = stepParts && stepParts.length > 0 ? `step ${stepIndex}` : "";
 
     // A tool-only turn that was folded into an earlier decision group has
     // nothing of its own to show.
@@ -98,6 +117,6 @@ export class MessageNode {
         if (entry) nodes.push(entry.el);
       }
     }
-    this.root.replaceChildren(...nodes);
+    this.body.replaceChildren(...nodes);
   }
 }

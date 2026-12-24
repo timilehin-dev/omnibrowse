@@ -6,10 +6,12 @@
 .row-actions { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
 .clipping-detail {
   margin-top: 8px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-subtle);
+  border-radius: 0;
+  background: transparent;
 }
 .clipping-detail-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .clipping-detail-head .list-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }

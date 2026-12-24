@@ -178,6 +178,9 @@ export const shim = {
   },
   getElementById() {
     return null;
+  },
+  addEventListener() {
+    /* the panel only uses this for click-outside menu dismissal */
   }
 };
 

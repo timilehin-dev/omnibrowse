@@ -45,6 +45,7 @@ async function copyStatic() {
   await write(`${outdir}/panel.css`, await readStyleSheet());
   await cp("src/offscreen/offscreen.html", `${outdir}/offscreen.html`);
   await cp("src/sandbox/sandbox.html", `${outdir}/sandbox.html`);
+  await cp("src/panel/fonts", `${outdir}/fonts`, { recursive: true });
   for (const size of [16, 32, 48, 128]) await cp(`src/icons/icon-${size}.png`, `${outdir}/icon-${size}.png`);
 }
 

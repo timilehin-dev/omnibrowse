@@ -3,6 +3,7 @@
 import { mergeSettings, type HandoffAction, type Job, type Settings, type Task } from "../../shared/types";
 import { chatStore, db, runStore, settingsStore } from "../../lib/db";
 import { busRequest, publish } from "../../shared/bus";
+import { loadPlan } from "../../runtime/planner";
 import { rpc } from "../rpc";
 import type { Chat, Run } from "../../shared/types";
 import { ensureHost, notice, refreshChats, refreshMeta } from "./events";
@@ -33,11 +34,21 @@ export const actions = {
   },
 
   newChat(): void {
-    set({ view: "chat", activeChatId: null, messages: [], run: null, status: "idle", sending: false, notice: null, handoff: null });
+    set({
+      view: "chat",
+      activeChatId: null,
+      messages: [],
+      run: null,
+      status: "idle",
+      sending: false,
+      notice: null,
+      handoff: null,
+      plan: null
+    });
   },
 
   async openChat(chatId: string): Promise<void> {
-    const messages = await chatStore.messages(chatId);
+    const [messages, plan] = await Promise.all([chatStore.messages(chatId), loadPlan(chatId).catch(() => null)]);
     let runtime = state.chatStates[chatId];
     if (!runtime) {
       const runs = await runStore.byChat(chatId).catch(() => [] as Run[]);
@@ -52,6 +63,7 @@ export const actions = {
       view: "chat",
       activeChatId: chatId,
       messages,
+      plan,
       notice: null,
       handoff: null,
       chatStates: { ...state.chatStates, [chatId]: runtime },
@@ -59,6 +71,19 @@ export const actions = {
       run: runtime.run,
       sending: runtime.sending
     });
+  },
+
+  /** Reload the durable plan for the active chat after the agent updates it. */
+  async refreshPlan(): Promise<void> {
+    const chatId = state.activeChatId;
+    if (!chatId) {
+      if (state.plan) set({ plan: null });
+      return;
+    }
+    const plan = await loadPlan(chatId).catch(() => null);
+    if (chatId !== state.activeChatId) return;
+    const changed = (plan?.updatedAt ?? 0) !== (state.plan?.updatedAt ?? 0);
+    if (changed) set({ plan });
   },
 
   async deleteChat(chatId: string): Promise<void> {
@@ -69,7 +94,7 @@ export const actions = {
     set({
       chats: await chatStore.list(),
       chatStates,
-      ...(isActive ? { activeChatId: null, messages: [], run: null, status: "idle", sending: false, handoff: null } : {})
+      ...(isActive ? { activeChatId: null, messages: [], run: null, plan: null, status: "idle", sending: false, handoff: null } : {})
     });
   },
 

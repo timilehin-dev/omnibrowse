@@ -16,6 +16,7 @@ import type {
   Task,
   ToolPart
 } from "../../shared/types";
+import type { Plan } from "../../runtime/planner";
 import { DEFAULT_SETTINGS } from "../../shared/types";
 import { chatStore, db, runStore, settingsStore } from "../../lib/db";
 import { busRequest, isBusEnvelope, publish, type HostEvent } from "../../shared/bus";
@@ -42,6 +43,7 @@ export type State = {
   learningReview: LearningReview | null;
   run: Run | null;
   sending: boolean;
+  plan: Plan | null;
   jobs: Job[];
   tasks: Task[];
   hostError: string | null;
@@ -64,6 +66,7 @@ export let state: State = {
   learningReview: null,
   run: null,
   sending: false,
+  plan: null,
   jobs: [],
   tasks: [],
   hostError: null,
