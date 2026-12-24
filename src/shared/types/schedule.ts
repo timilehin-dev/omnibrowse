@@ -43,4 +43,8 @@ export type Task = {
   result?: string;
   error?: string;
   depth: number;
+  /** The run that produced this task's latest result, so it can be continued. */
+  runId?: string;
+  /** The run's own status; `budget` and `over-budget` are resumable stops. */
+  runStatus?: RunStatus;
 };

@@ -131,18 +131,22 @@ export const actions = {
     void publish(busRequest({ kind: "run.cancel", chatId }));
   },
 
+  /** Resume a budget-stopped run in any chat, including a detached task. */
+  async continueRunFor(chatId: string, runId: string): Promise<void> {
+    await ensureHost();
+    await publish(busRequest({ kind: "run.continue", chatId, runId }));
+  },
+
   continueRun(): void {
     const chatId = state.activeChatId;
     const run = state.run;
     if (!chatId || !run || run.status === "running" || activeBusy()) return;
     patchChat(chatId, { sending: true, status: "thinking" });
     set({ notice: null });
-    void ensureHost()
-      .then(() => publish(busRequest({ kind: "run.continue", chatId, runId: run.id })))
-      .catch((error: unknown) => {
-        patchChat(chatId, { sending: false, status: "idle" });
-        notice(error instanceof Error ? error.message : String(error));
-      });
+    void actions.continueRunFor(chatId, run.id).catch((error: unknown) => {
+      patchChat(chatId, { sending: false, status: "idle" });
+      notice(error instanceof Error ? error.message : String(error));
+    });
   },
 
   respondApproval(approved: boolean): void {

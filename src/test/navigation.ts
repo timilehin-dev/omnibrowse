@@ -79,6 +79,9 @@ await check("the prompt tells the agent not to replace the user's tab", async ()
   const prompt = buildStablePrompt({ toolCatalog: "" });
   assert.match(prompt, /Never replace the user's current tab/);
   assert.match(prompt, /navigate does this by default/);
+  assert.match(prompt, /keep several tabs open/);
+  assert.match(prompt, /pass tabId to read or act on another tab/);
+  assert.match(prompt, /Independent read-only calls on different tabs/);
 });
 
 console.log(`\n${passed} navigation checks passed${process.exitCode ? " (with failures)" : ""}\n`);

@@ -5,7 +5,6 @@ import { busEvent, publish } from "../../shared/bus";
 import { db } from "../../lib/db";
 import { AgentSession } from "../agent";
 import { sandboxDriver } from "../sandbox/driver";
-import { lastAssistantText } from "./text";
 import {
   eventsFor,
   notifyFinished,
@@ -66,17 +65,7 @@ export function createResume(manager: TaskManager): { resumePendingRuns: () => P
     const status: RunStatus = lastRun?.status ?? "error";
     await publish(busEvent({ type: "chat", chatId }));
 
-    if (run.taskId) {
-      const task = await db.get<import("../../shared/types").Task>("tasks", run.taskId);
-      if (task && (task.status === "running" || task.status === "queued")) {
-        task.status = manager.taskStatusFor(status);
-        task.endedAt = Date.now();
-        task.error = status === "error" ? lastRun?.error ?? `Run ended with status ${status}.` : undefined;
-        task.result = status === "done" ? await lastAssistantText(chatId) : undefined;
-        await db.put("tasks", task);
-        await publish(busEvent({ type: "task", task }));
-      }
-    }
+    if (run.taskId) await manager.settleTask(run.taskId, status, lastRun ?? run);
 
     if (run.taskId && source === "schedule") await recordJobResult(run.taskId, status);
     await notifyFinished(source, run.goal, status, lastRun?.error);

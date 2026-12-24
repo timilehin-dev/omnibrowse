@@ -166,6 +166,26 @@ await check("only queued and running tasks offer Cancel", () => {
   assert.match(root.textContent ?? "", /failed/);
 });
 
+await check("a task stopped at its step budget offers Continue and names the stop", () => {
+  const view = new JobsView();
+  view.update(
+    jobsState(
+      [],
+      [task({ status: "error", runStatus: "budget", runId: "run-1", error: "Stopped after 30 steps", endedAt: now })]
+    )
+  );
+  const root = asDom(view.root);
+  const button = collectButtons(root).find((entry) => entry.textContent === "Continue");
+  assert.ok(button, "a budget-stopped task can be continued");
+  assert.equal(button.getAttribute("aria-label"), "Continue the task Audit the competitor pricing page");
+  assert.match(root.textContent ?? "", /stopped at budget/);
+  assert.equal(
+    collectButtons(root).some((entry) => entry.textContent === "Cancel"),
+    false,
+    "a settled task has no Cancel control"
+  );
+});
+
 console.log("\nledger view on the shared section list");
 
 async function ledgerView(): Promise<{ view: InstanceType<typeof LedgerView>; root: DomNode }> {

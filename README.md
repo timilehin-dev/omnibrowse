@@ -7,7 +7,7 @@ Ask in plain language. OmniBrowse reads the page, clicks, types, scrolls, switch
 ## Features
 
 - **Browser control** — semantic page snapshots, adaptive clicking, verified typing, scrolling, tab management, and post-action checks.
-- **Durable runs** — the offscreen host owns the run, not the panel. Interrupted runs resume from a per-step checkpoint.
+- **Durable runs** — the offscreen host owns the run, not the panel. Interrupted runs resume from a per-step checkpoint, and a run stopped at its step or spend budget continues from that checkpoint instead of restarting. Detached tasks that stop at budget get a Continue button too.
 - **Memory and skills** — site-scoped memories with BM25 retrieval, plus reusable markdown skills. Automatic extraction is review-only: proposals are not saved until you approve them.
 - **Schedules and tasks** — cron, intervals, one-shot jobs, optional catch-up after browser restart, and detached sub-tasks.
 - **Safety** — per-site `allow / ask / block` policy, approval gates, an exfiltration guard, and a **Your turn** card for login, 2FA, or payment steps.

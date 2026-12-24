@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { AgentSession } from "../runtime/agent";
 import { savePlan } from "../runtime/planner";
-import { saveCheckpoint, CHECKPOINT_VERSION } from "../runtime/checkpoint";
+import { loadCheckpoint, saveCheckpoint, CHECKPOINT_VERSION } from "../runtime/checkpoint";
 import { chatStore, runStore } from "../lib/db";
 import { DEFAULT_SETTINGS, type Part, type Settings, type Run, type RunStatus } from "../shared/types";
 import { runScenario, turnPayload, type Turn } from "./eval-harness";
@@ -666,6 +666,9 @@ await check("a resumed run continues from its checkpoint's committed step", asyn
     firstCalls = modelCalls;
     assert.equal(finalRun?.status, "budget", "the step budget continued from the checkpoint instead of resetting");
     assert.equal(finalRun?.steps, 3, "run.steps reflects the restored step number");
+    const kept = await loadCheckpoint(runId);
+    assert.ok(kept, "a budget stop keeps the checkpoint for Continue");
+    assert.equal(kept!.step, 3, "the checkpoint records the last committed step");
 
     // Continue grants a fresh block of steps on top of the current setting.
     modelCalls = 0;
@@ -676,7 +679,7 @@ await check("a resumed run continues from its checkpoint's committed step", asyn
   }
 
   assert.equal(firstCalls, 1, "only the one remaining step was allowed to call the model");
-  assert.ok(modelCalls >= 2, "Continue allowed more model calls");
+  assert.equal(modelCalls, 2, "Continue resumed at step 3 and used exactly the two new steps");
   assert.equal(finalRun?.status, "budget", "the continued run still stops at its extended budget");
   assert.equal(finalRun?.steps, 5, "Continue extended the step ceiling instead of resetting it");
   assert.equal(finalRun?.report?.confidence, "low", "the second budget stop records a fresh report");

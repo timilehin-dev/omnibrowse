@@ -1,6 +1,6 @@
 // Detached task creation, queuing and the host bridge.
 
-import type { Chat, RunStatus, Task, TaskStatus } from "../../shared/types";
+import type { Chat, Run, RunStatus, Task, TaskStatus } from "../../shared/types";
 import { busEvent, publish } from "../../shared/bus";
 import { chatStore, db } from "../../lib/db";
 import type { HostBridge, ToolContext } from "../../tools/defs";
@@ -82,6 +82,10 @@ export type TaskManager = {
   pumpDetached: () => void;
   buildSandboxContext: (chatId: string, source: RunSource) => ToolContext;
   taskStatusFor: (status: RunStatus) => TaskStatus;
+  /** Mark a task running again before a Continue action resumes its run. */
+  markTaskRunning: (taskId: string) => Promise<boolean>;
+  /** Persist a finished run's status/result onto its task row. */
+  settleTask: (taskId: string, status: RunStatus, run: Run | null) => Promise<void>;
 };
 
 export function createTaskManager(startRun: (input: {
@@ -91,34 +95,53 @@ export function createTaskManager(startRun: (input: {
   jobId?: string;
   taskId?: string;
 }) => Promise<{ run: import("../../shared/types").Run | null; error?: string }>): TaskManager {
+  async function markTaskRunning(taskId: string): Promise<boolean> {
+    const task = await db.get<Task>("tasks", taskId);
+    if (!task || task.status === "cancelled") return false;
+    task.status = "running";
+    task.startedAt = task.startedAt ?? Date.now();
+    task.endedAt = undefined;
+    task.error = undefined;
+    task.result = undefined;
+    task.runStatus = "running";
+    await db.put("tasks", task);
+    await publish(busEvent({ type: "task", task }));
+    return true;
+  }
+
+  async function settleTask(taskId: string, status: RunStatus, run: Run | null): Promise<void> {
+    const task = await db.get<Task>("tasks", taskId);
+    if (!task || task.status === "cancelled") return;
+    task.status = taskStatusFor(status);
+    task.runStatus = status;
+    if (run?.id) task.runId = run.id;
+    task.endedAt = Date.now();
+    task.error =
+      status === "done" || status === "cancelled"
+        ? undefined
+        : run?.error ?? `Run ended with status ${status}.`;
+    task.result = status === "done" ? await lastAssistantText(task.chatId) : undefined;
+    await db.put("tasks", task);
+    await publish(busEvent({ type: "task", task }));
+  }
+
   async function runDetachedTask(task: Task): Promise<void> {
     try {
       task.status = "running";
+      task.runStatus = "running";
       task.startedAt = Date.now();
+      task.endedAt = undefined;
+      task.error = undefined;
       await db.put("tasks", task);
       await publish(busEvent({ type: "task", task }));
 
       const started = await startRun({ chatId: task.chatId, text: task.goal, source: "task", taskId: task.id });
-
-      const fresh = await db.get<Task>("tasks", task.id);
-      if (!fresh) return;
-      if (fresh.status === "cancelled") return;
-
-      const status: RunStatus = started.run?.status ?? "error";
-      fresh.status = taskStatusFor(status);
-      fresh.endedAt = Date.now();
-      fresh.error =
-        status === "error" || status === "budget" || status === "over-budget" || status === "drift"
-          ? started.error ?? `Run ended with status ${status}.`
-          : undefined;
-      fresh.result = status === "done" ? await lastAssistantText(fresh.chatId) : undefined;
-
-      await db.put("tasks", fresh);
-      await publish(busEvent({ type: "task", task: fresh }));
+      await settleTask(task.id, started.run?.status ?? "error", started.run ?? null);
     } catch (error) {
       console.warn("[host] detached task failed", task.id, error);
       const message = error instanceof Error ? error.message : String(error);
       task.status = "error";
+      task.runStatus = "error";
       task.endedAt = Date.now();
       task.error = message;
       await db.put("tasks", task);
@@ -204,5 +227,5 @@ export function createTaskManager(startRun: (input: {
     }
   };
 
-  return { bridge, pumpDetached, buildSandboxContext, taskStatusFor };
+  return { bridge, pumpDetached, buildSandboxContext, taskStatusFor, markTaskRunning, settleTask };
 }

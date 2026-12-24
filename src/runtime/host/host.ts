@@ -140,6 +140,10 @@ async function continueRun(input: { chatId: string; runId: string }): Promise<St
   await refreshSettings();
   syncMcp(settings);
 
+  if (run.taskId && !(await manager.markTaskRunning(run.taskId))) {
+    return stop("That task was cancelled and cannot be continued.", "task cancelled", run);
+  }
+
   const source: RunSource = run.source ?? "panel";
   run.extraSteps = (run.extraSteps ?? 0) + Math.max(1, settings.maxSteps);
 
@@ -166,6 +170,7 @@ async function continueRun(input: { chatId: string; runId: string }): Promise<St
   }
 
   const final = lastRun ?? run;
+  if (final.taskId) await manager.settleTask(final.taskId, final.status, final);
   await publish(busEvent({ type: "chat", chatId }));
   await notifyFinished(source, final.goal, final.status, final.error);
   if (final.status === "done") void maybeTitleChat(chatId, final.goal, settings);

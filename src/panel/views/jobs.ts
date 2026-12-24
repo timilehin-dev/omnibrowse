@@ -1,6 +1,6 @@
 import type { Job, RunStatus, Schedule, Task, TaskStatus } from "../../shared/types";
 import { FlatList } from "../components/flatList";
-import { actions, type State } from "../store";
+import { actions, notice, type State } from "../store";
 import { h } from "../dom";
 
 const RUN_STATUS: Record<RunStatus, string> = {
@@ -111,7 +111,7 @@ export class JobsView {
     });
     this.tasks = new FlatList<Task>({
       idOf: (task) => task.id,
-      signatureOf: (task) => `${task.id}:${task.status}:${task.endedAt ?? 0}`,
+      signatureOf: (task) => `${task.id}:${task.status}:${task.runStatus ?? ""}:${task.runId ?? ""}:${task.endedAt ?? 0}`,
       rowClass: () => "list-row",
       rowContent: (task) => [this.taskMain(task)],
       empty: () =>
@@ -192,12 +192,21 @@ export class JobsView {
   }
 
   private taskMain(task: Task): HTMLElement {
-    const dot = h("span", { class: `dot ${task.status === "running" ? "running" : task.status === "error" ? "error" : ""}` });
+    const runStatus = task.runStatus;
+    const label = runStatus ? RUN_STATUS[runStatus] : TASK_STATUS[task.status];
+    const dotClass = runStatus
+      ? DOT[runStatus] ?? ""
+      : task.status === "running"
+        ? "running"
+        : task.status === "error"
+          ? "error"
+          : "";
+    const dot = h("span", { class: `dot ${dotClass}` });
     const meta = h(
       "span",
       { class: "list-meta" },
       dot,
-      h("span", { text: TASK_STATUS[task.status] }),
+      h("span", { text: label }),
       h("span", { text: "·" }),
       h("span", { text: `started ${formatWhen(task.startedAt)}` }),
       h("span", { text: "·" }),
@@ -223,6 +232,28 @@ export class JobsView {
             text: "Cancel",
             "aria-label": `Cancel the task ${excerpt(task.goal, 60)}`,
             onclick: () => send(`cancel the task with id ${task.id}`)
+          })
+        )
+      );
+    }
+
+    const resumable =
+      task.runId && (task.runStatus === "budget" || task.runStatus === "over-budget");
+    if (resumable) {
+      children.push(
+        h(
+          "div",
+          { class: "row", style: { marginTop: "6px" } },
+          h("button", {
+            class: "btn primary",
+            type: "button",
+            text: "Continue",
+            "aria-label": `Continue the task ${excerpt(task.goal, 60)}`,
+            onclick: () => {
+              void actions.continueRunFor(task.chatId, task.runId!).catch((error: unknown) => {
+                notice(error instanceof Error ? error.message : String(error));
+              });
+            }
           })
         )
       );

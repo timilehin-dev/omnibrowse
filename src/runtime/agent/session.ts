@@ -130,9 +130,17 @@ export class AgentSession {
   private finish(run: Run): void {
     this.running = false;
     this.controller = null;
-    clearProvenance(run.id);
-    clearEvidence(run.id);
-    void clearCheckpoint(run.id).catch(() => {});
+    // Keep the run's checkpoint, evidence and provenance only for the two
+    // stops Continue can resume (step budget and spend cap). Continue loads
+    // them to resume at the committed step with the plan, summary, counters and
+    // citable facts intact. A finished, cancelled, failed or drifted run has
+    // nothing left to resume, so its in-memory rings and checkpoint are freed.
+    const resumable = run.status === "budget" || run.status === "over-budget";
+    if (!resumable) {
+      clearProvenance(run.id);
+      clearEvidence(run.id);
+      void clearCheckpoint(run.id).catch(() => {});
+    }
     this.deps.events.onStatus("idle");
   }
 }
