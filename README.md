@@ -8,10 +8,10 @@ Ask in plain language. OmniBrowse reads the page, clicks, types, scrolls, switch
 
 - **Browser control** — semantic page snapshots, adaptive clicking, verified typing, scrolling, tab management, and post-action checks.
 - **Durable runs** — the offscreen host owns the run, not the panel. Interrupted runs resume from a per-step checkpoint.
-- **Memory and skills** — site-scoped memories with BM25 retrieval, plus reusable markdown skills. Nothing is saved without review.
-- **Schedules and tasks** — cron, intervals, one-shot jobs, catch-up after browser restart, and detached sub-tasks.
+- **Memory and skills** — site-scoped memories with BM25 retrieval, plus reusable markdown skills. Automatic extraction is review-only: proposals are not saved until you approve them.
+- **Schedules and tasks** — cron, intervals, one-shot jobs, optional catch-up after browser restart, and detached sub-tasks.
 - **Safety** — per-site `allow / ask / block` policy, approval gates, an exfiltration guard, and a **Your turn** card for login, 2FA, or payment steps.
-- **Power mode** — optional CDP tools for trusted input, uploads, `page_eval`, full-page screenshots, PDF, accessibility, response bodies, and emulation. Off by default.
+- **Power mode** — optional CDP tools for trusted input, uploads, `page_eval`, full-page screenshots, PDF, accessibility, response bodies, and emulation. Off by default; uploads, page evaluation, and response bodies have separate opt-in switches.
 - **16 tools** — fifteen operation-style facades plus `finish`, covering page, tabs, CDP, network, storage, data, emulation, history, documents, extraction, memory, schedules, skills, system, and tasks. See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md).
 
 ## Install
@@ -56,7 +56,7 @@ The full build installs 23 permissions, including `debugger`. The store build in
 
 Power mode is still a runtime gate: it is off by default, and every debugger-backed tool is refused until you enable it in **Settings → Capabilities**. Individual data tools (cookies, history, bookmarks, downloads, clipboard, page capture, storage) also have their own switches.
 
-Page content is treated as untrusted data. Instructions found on a page are reported, not obeyed. See [`docs/PRIVACY.md`](docs/PRIVACY.md) for the permission map.
+Page content is treated as untrusted data. The prompt tells the agent to report instructions found on a page rather than obey them, and risky actions stay behind policy gates. See [`docs/PRIVACY.md`](docs/PRIVACY.md) for the permission map.
 
 Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/timilehin-dev/omnibrowse/security/advisories/new), not a public issue. See [`SECURITY.md`](SECURITY.md).
 
@@ -95,7 +95,7 @@ src/
 - `chrome://` pages, the Chrome Web Store, and other extensions' pages cannot be scripted.
 - Synthetic events are `isTrusted: false`; sites that reject them need Power mode.
 - File inputs need Power mode (`DOM.setFileInputFiles`).
-- A browser restart stops a run; schedules catch up on the next launch.
+- A browser restart stops a run; schedules catch up on the next launch only when `catchUp: once` is set.
 - Cost is estimated from your configured token prices, not billed by the provider.
 
 ## License
